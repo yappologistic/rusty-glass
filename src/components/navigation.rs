@@ -1,0 +1,289 @@
+//! Where in the app one is, as a bar and as a rail.
+
+use std::fmt;
+
+use rune::{El, Icon, Live, Tx};
+
+use super::Ground;
+use crate::material3::{Role, Scheme, type_scale};
+use crate::{Group, Selection};
+
+/// `NavigationBarTokens.kt`: `ContainerHeight` and `ItemIconSize`; the space between icon and label
+/// is `ItemActiveIndicatorIconLabelSpace`, less what the marker takes at its ends.
+const BAR: f32 = 64.0;
+const ICON: f32 = 24.0;
+const GAP: f32 = 2.0;
+/// `NavigationRailCollapsedTokens.kt`, `NarrowContainerWidth`, and `NavigationRailBaselineItemTokens.kt`,
+/// `ContainerHeight`.
+const RAIL: f32 = 80.0;
+const RAIL_ITEM: f32 = 64.0;
+/// Room between the glass and the marker, so that their corners turn around one centre.
+const AROUND: f32 = 4.0;
+
+struct Item {
+    icon: &'static Icon,
+    chosen: &'static Icon,
+    label: String,
+}
+
+/// What a bar and a rail have in common.
+struct Places<'a> {
+    scheme: &'a Scheme,
+    key: String,
+    label: String,
+    selected: Option<usize>,
+    items: Vec<Item>,
+}
+
+impl<'a> Places<'a> {
+    fn new(scheme: &'a Scheme, key: &str, label: String, selected: Option<usize>) -> Self {
+        Self {
+            scheme,
+            key: key.to_owned(),
+            label,
+            selected,
+            items: Vec::new(),
+        }
+    }
+
+    /// Glass with a marker that glides from place to place. `lengths` are those of a place along
+    /// and across the bar.
+    fn el<S: 'static>(
+        self,
+        group: &mut Group,
+        vertical: bool,
+        backward: bool,
+        [length, thickness]: [f32; 2],
+        choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
+    ) -> El {
+        let count = self.items.len();
+        let glass = self.scheme.glass();
+        let stage = group.stage().clone();
+        let radius = length.min(thickness) * 0.5;
+        #[expect(clippy::cast_precision_loss, reason = "a handful of places")]
+        let along = length * count as f32 + 2.0 * AROUND;
+        let across = thickness + 2.0 * AROUND;
+        let (width, height) = if vertical {
+            (across, along)
+        } else {
+            (along, across)
+        };
+        let piece = group
+            .piece(&self.key, glass)
+            .size(width, height)
+            .radius(radius + AROUND);
+        let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
+        let (fill, ink) = ground.chosen(Role::SecondaryContainer);
+        let turn = move |index: usize| {
+            if backward {
+                count.saturating_sub(index + 1)
+            } else {
+                index
+            }
+        };
+        let selected = self.selected.filter(|index| *index < count);
+        let mut marks = Selection::new(&stage, &self.key, selected.map(turn), ground.ink())
+            .label(self.label)
+            .thickness(thickness)
+            .marker(fill, ink);
+        if vertical {
+            marks = marks.vertical();
+        }
+        let mut items: Vec<_> = self.items.into_iter().enumerate().collect();
+        if backward {
+            items.reverse();
+        }
+        for (index, item) in items {
+            let icon = if selected == Some(index) {
+                item.chosen
+            } else {
+                item.icon
+            };
+            let name = item.label.clone();
+            marks = marks.cell(length, item.label, move |ink| {
+                place(icon, &name, length, ink)
+            });
+        }
+        let marks = marks.on_choose(move |state: &mut S, index, tx| choose(state, turn(index), tx));
+        let marks = rune::row().role("navigation").child(marks);
+        piece.child(marks).el()
+    }
+}
+
+/// An icon over its name.
+fn place(icon: &'static Icon, name: &str, width: f32, ink: &Live<rune::Color>) -> El {
+    rune::col()
+        .items_center()
+        .gap(GAP)
+        .child(rune::icon(icon, ICON).live_text_color(ink))
+        .child(
+            rune::text(name.to_owned())
+                .font(type_scale::LABEL_MEDIUM)
+                .max_w((width - 2.0 * AROUND).max(0.0))
+                .truncate()
+                .live_text_color(ink),
+        )
+}
+
+macro_rules! places {
+    ($name:ident) => {
+        impl<'a> $name<'a> {
+            /// No places yet, `selected` counted from 0, and `label` for screen readers.
+            pub fn new(
+                scheme: &'a Scheme,
+                key: &str,
+                label: impl Into<String>,
+                selected: usize,
+            ) -> Self {
+                Self::made(Places::new(scheme, key, label.into(), Some(selected)))
+            }
+
+            /// Adds a place. `chosen` is its icon while one is there, which Material fills.
+            #[must_use]
+            pub fn item(
+                mut self,
+                icon: &'static Icon,
+                chosen: &'static Icon,
+                label: impl Into<String>,
+            ) -> Self {
+                self.places.items.push(Item {
+                    icon,
+                    chosen,
+                    label: label.into(),
+                });
+                self
+            }
+        }
+
+        impl fmt::Debug for $name<'_> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.debug_struct(stringify!($name))
+                    .field("key", &self.places.key)
+                    .field("selected", &self.places.selected)
+                    .field("items", &self.places.items.len())
+                    .finish_non_exhaustive()
+            }
+        }
+    };
+}
+
+/// A navigation bar for three to five places, for the foot of a narrow window
+/// (`NavigationBarTokens.kt`).
+///
+/// Material's bar goes from edge to edge. On glass it floats: content runs past it on all sides.
+/// The marker is Material's indicator, large enough for the name as well, and glides over the
+/// icons, which change colour exactly where it covers them. Tab goes to the bar, and the arrow keys
+/// go from place to place.
+///
+/// ```
+/// use rune::{Color, El, Icon, row};
+/// use rusty_glass::Stage;
+/// use rusty_glass::components::NavigationBar;
+/// use rusty_glass::material3::Seed;
+///
+/// static HOME: Icon = Icon { name: "home", view: 24.0, body: "<path d='M4 11l8-7 8 7v9H4z'/>" };
+///
+/// struct App { glass: Stage, page: usize }
+///
+/// fn navigation(app: &App) -> El {
+///     let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+///     let mut group = app.glass.group("navigation");
+///     let bar = NavigationBar::new(&scheme, "pages", "Pages", app.page)
+///         .item(&HOME, &HOME, "Home")
+///         .item(&HOME, &HOME, "Search")
+///         .on_choose(&mut group, |app: &mut App, page, _| app.page = page);
+///     group.el(row().child(bar))
+/// }
+/// # let _ = navigation(&App { glass: Stage::new(), page: 0 });
+/// ```
+pub struct NavigationBar<'a> {
+    places: Places<'a>,
+    item_width: f32,
+    backward: bool,
+}
+
+places!(NavigationBar);
+
+impl<'a> NavigationBar<'a> {
+    fn made(places: Places<'a>) -> Self {
+        Self {
+            places,
+            item_width: 80.0,
+            backward: false,
+        }
+    }
+
+    /// How wide each place is, in points: 80 without this.
+    #[must_use]
+    pub fn item_width(mut self, points: f32) -> Self {
+        self.item_width = points.max(super::TARGET);
+        self
+    }
+
+    /// The first place is at the right. For a window laid out in that direction.
+    #[must_use]
+    pub fn right_to_left(mut self, backward: bool) -> Self {
+        self.backward = backward;
+        self
+    }
+
+    /// The bar as a piece of glass in `group`. `choose` is told which place was pressed.
+    pub fn on_choose<S: 'static>(
+        self,
+        group: &mut Group,
+        choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
+    ) -> El {
+        let place = [self.item_width, BAR - 2.0 * AROUND];
+        self.places.el(group, false, self.backward, place, choose)
+    }
+}
+
+/// A navigation rail for three to seven places, for the side of a window from
+/// [`WindowClass::Medium`](crate::material3::WindowClass::Medium) on
+/// (`NavigationRailCollapsedTokens.kt`, `NavigationRailBaselineItemTokens.kt`).
+///
+/// The same as a [`NavigationBar`], with its places under each other. It floats beside the content,
+/// 80 wide.
+///
+/// ```
+/// use rune::{Color, El, Icon, row};
+/// use rusty_glass::Stage;
+/// use rusty_glass::components::NavigationRail;
+/// use rusty_glass::material3::Seed;
+///
+/// static HOME: Icon = Icon { name: "home", view: 24.0, body: "<path d='M4 11l8-7 8 7v9H4z'/>" };
+///
+/// struct App { glass: Stage, page: usize }
+///
+/// fn navigation(app: &App) -> El {
+///     let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+///     let mut group = app.glass.group("navigation");
+///     let rail = NavigationRail::new(&scheme, "pages", "Pages", app.page)
+///         .item(&HOME, &HOME, "Home")
+///         .item(&HOME, &HOME, "Search")
+///         .on_choose(&mut group, |app: &mut App, page, _| app.page = page);
+///     group.el(row().child(rail))
+/// }
+/// # let _ = navigation(&App { glass: Stage::new(), page: 0 });
+/// ```
+pub struct NavigationRail<'a> {
+    places: Places<'a>,
+}
+
+places!(NavigationRail);
+
+impl<'a> NavigationRail<'a> {
+    fn made(places: Places<'a>) -> Self {
+        Self { places }
+    }
+
+    /// The rail as a piece of glass in `group`. `choose` is told which place was pressed.
+    pub fn on_choose<S: 'static>(
+        self,
+        group: &mut Group,
+        choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
+    ) -> El {
+        let place = [RAIL_ITEM, RAIL - 2.0 * AROUND];
+        self.places.el(group, true, false, place, choose)
+    }
+}

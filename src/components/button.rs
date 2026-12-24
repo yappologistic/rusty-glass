@@ -1,0 +1,608 @@
+//! Buttons, of glass or on it.
+
+use std::fmt;
+
+use rune::{Color, El, HasPopup, Icon, IntoPressHandler, TextStyle, TxHandler};
+
+use super::{Ground, RING, reach};
+use crate::Group;
+use crate::group::Piece;
+use crate::material::Glass;
+use crate::material3::{MotionScheme, Role, Scheme, shape, state, type_scale};
+
+/// Material's five sizes of a button, by the height of what is seen of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Size {
+    /// 32, in a target of 48.
+    ExtraSmall,
+    /// 40, in a target of 48.
+    #[default]
+    Small,
+    /// 56.
+    Medium,
+    /// 96.
+    Large,
+    /// 136.
+    ExtraLarge,
+}
+
+/// What a [`Size`] stands for, from `ButtonSmallTokens.kt`, `IconButtonSmallTokens.kt` and their
+/// four siblings each.
+struct Numbers {
+    height: f32,
+    /// Beside the icon of an icon button that is narrow, usual and wide.
+    beside: [f32; 3],
+    /// The icon of an icon button, and that of a button with words.
+    icon: [f32; 2],
+    /// At the ends of a button with words, and between its icon and the words.
+    ends: f32,
+    gap: f32,
+    words: TextStyle,
+    /// The corners of one that is chosen or square.
+    square: f32,
+    /// The corners of one that lies on glass, under a press.
+    pressed: f32,
+}
+
+impl Size {
+    const fn numbers(self) -> Numbers {
+        match self {
+            Self::ExtraSmall => Numbers {
+                height: 32.0,
+                beside: [4.0, 6.0, 10.0],
+                icon: [20.0, 20.0],
+                ends: 12.0,
+                gap: 4.0,
+                words: type_scale::LABEL_LARGE,
+                square: shape::MEDIUM,
+                pressed: shape::SMALL,
+            },
+            Self::Small => Numbers {
+                height: 40.0,
+                beside: [4.0, 8.0, 14.0],
+                icon: [24.0, 20.0],
+                ends: 16.0,
+                gap: 8.0,
+                words: type_scale::LABEL_LARGE,
+                square: shape::MEDIUM,
+                pressed: shape::SMALL,
+            },
+            Self::Medium => Numbers {
+                height: 56.0,
+                beside: [12.0, 16.0, 24.0],
+                icon: [24.0, 24.0],
+                ends: 24.0,
+                gap: 8.0,
+                words: type_scale::TITLE_MEDIUM,
+                square: shape::LARGE,
+                pressed: shape::MEDIUM,
+            },
+            Self::Large => Numbers {
+                height: 96.0,
+                beside: [16.0, 32.0, 48.0],
+                icon: [32.0, 32.0],
+                ends: 48.0,
+                gap: 12.0,
+                words: type_scale::HEADLINE_SMALL,
+                square: shape::EXTRA_LARGE,
+                pressed: shape::LARGE,
+            },
+            Self::ExtraLarge => Numbers {
+                height: 136.0,
+                beside: [32.0, 48.0, 72.0],
+                icon: [40.0, 40.0],
+                ends: 64.0,
+                gap: 16.0,
+                words: type_scale::HEADLINE_LARGE,
+                square: shape::EXTRA_LARGE,
+                pressed: shape::LARGE,
+            },
+        }
+    }
+
+    /// The height of the button in points.
+    pub const fn height(self) -> f32 {
+        self.numbers().height
+    }
+}
+
+/// How wide an icon button is for its height.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Width {
+    /// Higher than wide, for the quiet neighbours of the main one.
+    Narrow,
+    /// As wide as high.
+    #[default]
+    Uniform,
+    /// Wider than high, for the main one of a row.
+    Wide,
+}
+
+/// What an icon button and one with words have in common.
+struct Common<'a> {
+    scheme: &'a Scheme,
+    key: String,
+    label: String,
+    size: Size,
+    square: bool,
+    color: Role,
+    glass: Option<Glass>,
+    checked: Option<bool>,
+    expanded: Option<bool>,
+    disabled: bool,
+    behind: Option<String>,
+    shown: bool,
+    words: Option<Color>,
+    press: Option<TxHandler>,
+}
+
+impl<'a> Common<'a> {
+    fn new(scheme: &'a Scheme, key: &str, label: String) -> Self {
+        Self {
+            scheme,
+            key: key.to_owned(),
+            label,
+            size: Size::default(),
+            square: false,
+            color: Role::Surface,
+            glass: None,
+            checked: None,
+            expanded: None,
+            disabled: false,
+            behind: None,
+            shown: true,
+            words: None,
+            press: None,
+        }
+    }
+
+    /// The role it has now. A switch that is off is quiet, and one that is on has a colour.
+    fn role(&self, on: Role) -> Role {
+        match (self.checked, self.color) {
+            (Some(false), _) => Role::Surface,
+            (Some(true), Role::Surface) => on,
+            (_, color) => color,
+        }
+    }
+
+    /// Corners at rest. Material turns the shape round to show a choice: a round button gets
+    /// corners, and a square one loses them.
+    fn corners(&self) -> f32 {
+        let numbers = self.size.numbers();
+        if self.square == (self.checked == Some(true)) {
+            shape::full(numbers.height)
+        } else {
+            numbers.square
+        }
+    }
+
+    /// The piece of glass, without what stands on it.
+    fn piece<'g>(&self, group: &'g mut Group, words: bool) -> Piece<'g> {
+        let role = self.role(Role::Primary);
+        let glass = self.glass.unwrap_or_else(|| {
+            let fill = self.scheme.fill(role);
+            let glass = if words {
+                fill.glass()
+            } else {
+                fill.glass_icon()
+            };
+            // Thin glass has more of the colours behind it than of its own.
+            if role == Role::Surface {
+                glass
+            } else {
+                glass.prominent()
+            }
+        });
+        let mut piece = group
+            .piece(&self.key, glass)
+            .radius(self.corners())
+            .label(&*self.label)
+            .shown(self.shown)
+            .disabled(self.disabled);
+        if let Some(parent) = &self.behind {
+            piece = piece.behind(parent);
+        }
+        if let Some(press) = &self.press {
+            piece = piece.on_press(press.clone());
+        }
+        piece
+    }
+
+    /// What it says of itself beside its name.
+    fn describe(&self, mut el: El) -> El {
+        if let Some(checked) = self.checked {
+            el = el.checked(checked);
+        }
+        if let Some(open) = self.expanded {
+            el = el.expanded(open).has_popup(HasPopup::Menu);
+        }
+        el
+    }
+
+    /// The solid button that lies on a piece. `content` gets the ink.
+    fn on(self, ground: &Ground<'_>, width: f32, content: impl FnOnce(Ink<'_>) -> El) -> El {
+        let numbers = self.size.numbers();
+        let (height, role) = (numbers.height, self.role(Role::Secondary));
+        let own = (role != Role::Surface).then(|| ground.chosen(role));
+        let line = own.map_or_else(|| ground.line(), |(_, ink)| ink);
+        let shade = |share: f32| match own {
+            Some((fill, ink)) => state::layer(fill, ink, share),
+            None => ground.fill(share),
+        };
+        let rest = own.map_or(Color::TRANSPARENT, |(fill, _)| fill);
+        let radius = self.corners();
+        let mut face = rune::row()
+            .h(height)
+            .center()
+            .radius(radius)
+            .motion(MotionScheme::EXPRESSIVE.fast_spatial)
+            .fill(rest)
+            .focus_ring_for(&*self.key, RING[0], RING[1], line);
+        if width > 0.0 {
+            face = face.w(width);
+        }
+        if ground.env().show_borders {
+            face = face.border(1.0, ground.quiet());
+        }
+        if !self.disabled {
+            face = face
+                .group_fill(shade(state::HOVER))
+                // The shape a press takes: the same size with tighter corners. It lies under what
+                // stands on the button and over its fill.
+                .child(
+                    rune::el()
+                        .absolute(0.0, 0.0)
+                        .w_full()
+                        .h_full()
+                        .radius(numbers.pressed)
+                        .a11y_hidden()
+                        .fill(Color::TRANSPARENT)
+                        .group_press()
+                        .press_fill(shade(state::PRESSED)),
+                );
+        }
+        let content = content(
+            own.map(|(_, ink)| ink)
+                .or(self.words)
+                .map_or(Ink::Live(ground), Ink::Fixed),
+        );
+        let content = if self.disabled {
+            content.opacity(state::DISABLED)
+        } else {
+            content
+        };
+        let mut button = rune::row()
+            .key(&*self.key)
+            .min_h(super::TARGET)
+            .min_w(super::TARGET)
+            .center()
+            .role("button")
+            .label(&*self.label)
+            .disabled(self.disabled)
+            .focusable(true)
+            .press_on_return()
+            .no_focus_ring()
+            .hover_group()
+            .press_group()
+            .child(face.child(content));
+        button = self.describe(button);
+        match self.press {
+            Some(press) => button.on_press(press),
+            None => button,
+        }
+    }
+}
+
+/// The ink on a button that lies on glass: that of the glass, which can change, or of its fill.
+#[derive(Clone, Copy)]
+enum Ink<'a> {
+    Live(&'a Ground<'a>),
+    Fixed(Color),
+}
+
+impl Ink<'_> {
+    fn paint(self, el: El) -> El {
+        match self {
+            Self::Live(ground) => el.live_text_color(ground.ink()),
+            Self::Fixed(ink) => el.color(ink),
+        }
+    }
+}
+
+/// The methods that both buttons have.
+macro_rules! common {
+    ($name:ident) => {
+        impl $name<'_> {
+            /// How large it is.
+            #[must_use]
+            pub fn size(mut self, size: Size) -> Self {
+                self.common.size = size;
+                self
+            }
+
+            /// Corners in place of round ends.
+            #[must_use]
+            pub fn square(mut self) -> Self {
+                self.common.square = true;
+                self
+            }
+
+            /// Its colour, or the one it has while it is [`checked`](Self::checked).
+            #[must_use]
+            pub fn color(mut self, role: Role) -> Self {
+                self.common.color = role;
+                self
+            }
+
+            /// Glass of the app's own instead of one from the scheme, such as
+            /// [`Glass::clear`] over a picture.
+            #[must_use]
+            pub fn glass(mut self, glass: Glass) -> Self {
+                self.common.glass = Some(glass);
+                self
+            }
+
+            /// Makes it a switch and says whether it is on. One that is on has a colour, and
+            /// corners where the others are round.
+            #[must_use]
+            pub fn checked(mut self, checked: bool) -> Self {
+                self.common.checked = Some(checked);
+                self
+            }
+
+            /// It opens a menu, and says whether that is open.
+            #[must_use]
+            pub fn expanded(mut self, open: bool) -> Self {
+                self.common.expanded = Some(open);
+                self
+            }
+
+            /// Greys it out and stops it from answering.
+            #[must_use]
+            pub fn disabled(mut self, disabled: bool) -> Self {
+                self.common.disabled = disabled;
+                self
+            }
+
+            /// It comes out from behind the piece `parent` of the same group: see
+            /// [`Piece::behind`].
+            #[must_use]
+            pub fn behind(mut self, parent: &str) -> Self {
+                self.common.behind = Some(parent.to_owned());
+                self
+            }
+
+            /// Whether it is there: see [`Piece::shown`]. For one of glass.
+            #[must_use]
+            pub fn shown(mut self, shown: bool) -> Self {
+                self.common.shown = shown;
+                self
+            }
+
+            /// What a press does. Any handler that [`El::on_press`] takes.
+            #[must_use]
+            pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
+                self.common.press = Some(handler.into_tx_handler());
+                self
+            }
+        }
+
+        impl fmt::Debug for $name<'_> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.debug_struct(stringify!($name))
+                    .field("key", &self.common.key)
+                    .field("size", &self.common.size)
+                    .field("checked", &self.common.checked)
+                    .finish_non_exhaustive()
+            }
+        }
+    };
+}
+
+/// A button with one symbol (`IconButtonSmallTokens.kt` and the other four).
+///
+/// ```
+/// use rune::{Color, El, Icon, row};
+/// use rusty_glass::Stage;
+/// use rusty_glass::components::{IconButton, Size, Width};
+/// use rusty_glass::material3::{Role, Seed};
+///
+/// static PLAY: Icon = Icon { name: "play", view: 24.0, body: "<path d='M8 5v14l11-7z'/>" };
+/// static NEXT: Icon = Icon { name: "next", view: 24.0, body: "<path d='M6 6l9 6-9 6z'/>" };
+///
+/// struct Player { glass: Stage, playing: bool }
+///
+/// /// The next button comes out of the play button while something plays.
+/// fn transport(player: &Player) -> El {
+///     let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(true);
+///     let mut group = player.glass.group("transport");
+///     let play = IconButton::new(&scheme, "play", &PLAY, "Play")
+///         .size(Size::Large)
+///         .width(Width::Wide)
+///         .color(Role::Primary)
+///         .square()
+///         .on_press(|player: &mut Player| player.playing = !player.playing)
+///         .el(&mut group);
+///     let next = IconButton::new(&scheme, "next", &NEXT, "Next")
+///         .size(Size::Large)
+///         .width(Width::Narrow)
+///         .behind("play")
+///         .shown(player.playing)
+///         .on_press(|_: &mut Player| {})
+///         .el(&mut group);
+///     group.el(row().gap(8.0).child(play).child(next))
+/// }
+/// # let _ = transport(&Player { glass: Stage::new(), playing: true });
+/// ```
+pub struct IconButton<'a> {
+    common: Common<'a>,
+    icon: &'static Icon,
+    icon_checked: Option<&'static Icon>,
+    width: Width,
+}
+
+common!(IconButton);
+
+impl<'a> IconButton<'a> {
+    /// A button that does something each time. `label` is its name, and its tooltip. `key` tells it
+    /// from the others in its group.
+    pub fn new(
+        scheme: &'a Scheme,
+        key: &str,
+        icon: &'static Icon,
+        label: impl Into<String>,
+    ) -> Self {
+        Self {
+            common: Common::new(scheme, key, label.into()),
+            icon,
+            icon_checked: None,
+            width: Width::default(),
+        }
+    }
+
+    /// How wide it is for its height.
+    #[must_use]
+    pub fn width(mut self, width: Width) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// The icon while it is [`checked`](Self::checked). Material shows the filled one there.
+    #[must_use]
+    pub fn icon_checked(mut self, icon: &'static Icon) -> Self {
+        self.icon_checked = Some(icon);
+        self
+    }
+
+    /// The key of its piece.
+    pub(super) fn key(&self) -> &str {
+        &self.common.key
+    }
+
+    fn icon(&self) -> El {
+        let [size, _] = self.common.size.numbers().icon;
+        let chosen = self
+            .icon_checked
+            .filter(|_| self.common.checked == Some(true));
+        rune::icon(chosen.unwrap_or(self.icon), size)
+    }
+
+    fn across(&self) -> f32 {
+        let Numbers { beside, icon, .. } = self.common.size.numbers();
+        let ([narrow, uniform, wide], [icon, _]) = (beside, icon);
+        let beside = match self.width {
+            Width::Narrow => narrow,
+            Width::Uniform => uniform,
+            Width::Wide => wide,
+        };
+        icon + 2.0 * beside
+    }
+
+    /// The button as a piece of glass in `group`.
+    pub fn el(self, group: &mut Group) -> El {
+        let (width, height) = (self.across(), self.common.size.height());
+        let piece = self.common.piece(group, false).size(width, height);
+        reach(piece.inked(self.icon()), [width, height], |button| {
+            self.common.describe(button).help(&*self.common.label)
+        })
+    }
+
+    /// The button on a piece of glass, in the way of an ordinary Material button.
+    pub fn on(self, ground: &Ground<'_>) -> El {
+        let (icon, width) = (self.icon(), self.across());
+        let label = self.common.label.clone();
+        self.common
+            .on(ground, width, |ink| ink.paint(icon))
+            .help(label)
+    }
+}
+
+/// A button with words, and an icon before them if it has one (`ButtonSmallTokens.kt` and the other
+/// four).
+///
+/// ```
+/// use rune::{Color, El, row};
+/// use rusty_glass::Stage;
+/// use rusty_glass::components::{Button, Size};
+/// use rusty_glass::material3::{Role, Seed};
+///
+/// struct App { glass: Stage }
+///
+/// fn actions(app: &App) -> El {
+///     let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+///     let mut group = app.glass.group("actions");
+///     let save = Button::new(&scheme, "save", "Save")
+///         .size(Size::Medium)
+///         .color(Role::Primary)
+///         .on_press(|_: &mut App| {})
+///         .el(&mut group);
+///     group.el(row().child(save))
+/// }
+/// # let _ = actions(&App { glass: Stage::new() });
+/// ```
+pub struct Button<'a> {
+    common: Common<'a>,
+    icon: Option<&'static Icon>,
+}
+
+common!(Button);
+
+impl<'a> Button<'a> {
+    /// A button named by what it says. `key` tells it from the others in its group.
+    pub fn new(scheme: &'a Scheme, key: &str, label: impl Into<String>) -> Self {
+        Self {
+            common: Common::new(scheme, key, label.into()),
+            icon: None,
+        }
+    }
+
+    /// An icon before the words.
+    #[must_use]
+    pub fn icon(mut self, icon: &'static Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// An ink of its own for one that lies on glass and has no colour.
+    pub(super) fn words(mut self, ink: Option<Color>) -> Self {
+        self.common.words = ink;
+        self
+    }
+
+    /// The button as a piece of glass in `group`.
+    pub fn el(self, group: &mut Group) -> El {
+        let height = self.common.size.height();
+        let piece = self.common.piece(group, true);
+        let ink = piece.ink();
+        let content = content(self.icon, &self.common.label, self.common.size, |el| {
+            el.live_text_color(&ink)
+        });
+        reach(piece.child(content), [0.0, height], |button| {
+            let button = button.h(height).min_w(super::TARGET);
+            self.common.describe(button)
+        })
+    }
+
+    /// The button on a piece of glass, in the way of an ordinary Material button. Without a
+    /// [`color`](Self::color) it is a text button.
+    pub fn on(self, ground: &Ground<'_>) -> El {
+        let (icon, words, size) = (self.icon, self.common.label.clone(), self.common.size);
+        self.common.on(ground, 0.0, move |ink| {
+            content(icon, &words, size, |el| ink.paint(el))
+        })
+    }
+}
+
+/// What stands on a button with words.
+fn content(icon: Option<&'static Icon>, words: &str, size: Size, ink: impl Fn(El) -> El) -> El {
+    let numbers = size.numbers();
+    let [_, side] = numbers.icon;
+    rune::row()
+        .items_center()
+        .gap(numbers.gap)
+        .px(numbers.ends)
+        .children(icon.map(|icon| ink(rune::icon(icon, side))))
+        .child(ink(rune::text(words.to_owned())
+            .font(numbers.words)
+            .nowrap()))
+}

@@ -1,5 +1,6 @@
 //! What the crate promises, checked through its public API.
 
+mod components;
 mod conditions;
 mod history;
 mod large;

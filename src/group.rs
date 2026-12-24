@@ -66,6 +66,11 @@ impl Group {
         }
     }
 
+    /// The stage this group is drawn on.
+    pub fn stage(&self) -> &Stage {
+        &self.stage
+    }
+
     /// The colour for what stands on the piece `key`, at every moment, also while its glass
     /// changes colour. Give it to `live_text_color`. `None` before the piece was written.
     pub fn ink(&self, key: &str) -> Option<Live<Color>> {
@@ -293,6 +298,33 @@ impl Piece<'_> {
     pub fn ink(&self) -> Live<Color> {
         let group = &*self.group;
         group.stage.reserve(group.id, &self.key, &self.spec).1.ink
+    }
+
+    /// Room beside a small piece, `wide` and `high` points more than the piece in all, where a press
+    /// is one on the piece. It has to lie under the piece and has no place in the layout.
+    pub(crate) fn beside(&self, [wide, high]: [f32; 2]) -> El {
+        let group = &*self.group;
+        let id = group.stage.reserve(group.id, &self.key, &self.spec).0;
+        let (x, y) = (wide * 0.5, high * 0.5);
+        let room =
+            rune::el()
+                .role("none")
+                .a11y_hidden()
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+        let Some(press) = self.press.clone().filter(|_| self.spec.shown) else {
+            return room;
+        };
+        let (stage, group) = (group.stage.clone(), group.id);
+        let (pressing, hovering) = (stage.clone(), stage.clone());
+        room.on_press(press)
+            .disabled(self.spec.disabled)
+            .on_pressing_change_any(move |down, _| pressing.press(group, id, down))
+            .on_hover_change_any(move |over, _| hovering.hover(group, id, over))
+            .on_pointer_move_any(move |at, tx| {
+                if !stage.touch(group, id, [at.x - x, at.y - y]) {
+                    tx.live_only();
+                }
+            })
     }
 
     /// The element. Lay it out like any other. Handlers for hover, press and pointer movement are

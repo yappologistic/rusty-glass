@@ -1,0 +1,365 @@
+//! A menu that opens out of its button.
+
+use std::fmt;
+use std::rc::Rc;
+
+use rune::{Color, El, Icon, IntoPressHandler, Tx, TxHandler};
+
+use super::{Ground, IconButton, RING};
+use crate::Group;
+use crate::material3::{Role, Scheme, shape, state, type_scale};
+
+/// Makes the handler of choice number so and so.
+pub(super) type Choose = Rc<dyn Fn(usize) -> TxHandler>;
+
+pub(super) fn chooser<S: 'static>(choose: impl Fn(&mut S, usize, &mut Tx) + 'static) -> Choose {
+    let choose = Rc::new(choose);
+    Rc::new(move |index| {
+        let choose = Rc::clone(&choose);
+        (move |state: &mut S, tx: &mut Tx| choose(state, index, tx)).into_tx_handler()
+    })
+}
+
+/// One line of a [`Menu`].
+#[derive(Clone, Debug)]
+pub struct MenuItem {
+    label: String,
+    icon: Option<&'static Icon>,
+    hint: Option<String>,
+    checked: Option<bool>,
+    disabled: bool,
+    apart: bool,
+}
+
+impl MenuItem {
+    /// A line that says `label`.
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            icon: None,
+            hint: None,
+            checked: None,
+            disabled: false,
+            apart: false,
+        }
+    }
+
+    /// An icon before the words. The words of lines without one stand under those of the others.
+    #[must_use]
+    pub fn icon(mut self, icon: &'static Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// A few quiet words at its end, such as the key that does the same.
+    #[must_use]
+    pub fn hint(mut self, words: impl Into<String>) -> Self {
+        self.hint = Some(words.into());
+        self
+    }
+
+    /// Makes it one of several choices, and says whether it is the one in force.
+    #[must_use]
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = Some(checked);
+        self
+    }
+
+    /// Greys it out and stops it from answering.
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Starts a new part of the menu, with a line above it.
+    #[must_use]
+    pub fn apart(mut self) -> Self {
+        self.apart = true;
+        self
+    }
+}
+
+/// `SegmentedMenuTokens.kt`: `GroupPadding`, `ItemLeadingSpace`, `ItemBetweenSpace`,
+/// `ItemLeadingIconSize`. The space around the lines takes away from the one at their ends.
+const AROUND: f32 = 4.0;
+const ENDS: f32 = 12.0;
+const BETWEEN: f32 = 12.0;
+const ICON: f32 = 20.0;
+/// The line between two parts, and the space on both sides of it.
+const LINE: f32 = 1.0;
+const APART: f32 = 4.0;
+/// How strong that line is in the ink of the glass. It is no control, and needs no contrast.
+const LINE_SHARE: f32 = 0.24;
+
+/// A menu of glass that comes out of its button, a drop that lets go and spreads, and goes back
+/// into it (`SegmentedMenuTokens.kt`).
+///
+/// It takes the keyboard while it is open: the arrow keys go from line to line, letters jump, and
+/// Escape or a press beside it calls [`on_dismiss`](Self::on_dismiss). Keep it in the view while it
+/// is closed, or it cannot go back. The element is as large as with the menu open, with the button
+/// at its top and the menu under it.
+///
+/// Lines are 48 high and not Material's 44, so that each is a full target.
+///
+/// ```
+/// use rune::{Color, El, Icon, row};
+/// use rusty_glass::Stage;
+/// use rusty_glass::components::{IconButton, Menu, MenuItem};
+/// use rusty_glass::material3::Seed;
+///
+/// static MORE: Icon = Icon { name: "more", view: 24.0, body: "<path d='M10 10h4v4h-4z'/>" };
+///
+/// struct Files { glass: Stage, open: bool }
+///
+/// fn more(files: &Files) -> El {
+///     let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+///     let mut group = files.glass.group("more");
+///     let button = IconButton::new(&scheme, "more", &MORE, "More")
+///         .on_press(|files: &mut Files| files.open = true);
+///     let menu = Menu::new(&scheme, "file menu", button, files.open)
+///         .item(MenuItem::new("Rename").hint("F2"))
+///         .item(MenuItem::new("Delete").apart())
+///         .on_choose(|files: &mut Files, _index, _| files.open = false)
+///         .on_dismiss(|files: &mut Files| files.open = false)
+///         .el(&mut group);
+///     group.el(row().child(menu))
+/// }
+/// # let _ = more(&Files { glass: Stage::new(), open: true });
+/// ```
+pub struct Menu<'a> {
+    scheme: &'a Scheme,
+    key: String,
+    button: IconButton<'a>,
+    open: bool,
+    width: f32,
+    start: bool,
+    items: Vec<MenuItem>,
+    choose: Option<Choose>,
+    dismiss: Option<TxHandler>,
+}
+
+impl fmt::Debug for Menu<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Menu")
+            .field("key", &self.key)
+            .field("open", &self.open)
+            .field("items", &self.items)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a> Menu<'a> {
+    /// A menu that comes out of `button` and is `open` or not.
+    pub fn new(scheme: &'a Scheme, key: &str, button: IconButton<'a>, open: bool) -> Self {
+        Self {
+            scheme,
+            key: key.to_owned(),
+            button,
+            open,
+            width: 224.0,
+            start: false,
+            items: Vec::new(),
+            choose: None,
+            dismiss: None,
+        }
+    }
+
+    /// How wide it is, in points. 224 without this. Material goes from 112 to 280.
+    #[must_use]
+    pub fn width(mut self, points: f32) -> Self {
+        self.width = points;
+        self
+    }
+
+    /// The menu begins where its button begins. Without this both end together, for a button at
+    /// the end of a bar.
+    #[must_use]
+    pub fn at_start(mut self) -> Self {
+        self.start = true;
+        self
+    }
+
+    /// Adds a line.
+    #[must_use]
+    pub fn item(mut self, item: MenuItem) -> Self {
+        self.items.push(item);
+        self
+    }
+
+    /// A line was pressed: which one, counted from 0.
+    #[must_use]
+    pub fn on_choose<S: 'static>(
+        mut self,
+        choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
+    ) -> Self {
+        self.choose = Some(chooser(choose));
+        self
+    }
+
+    /// Escape, or a press beside the open menu.
+    #[must_use]
+    pub fn on_dismiss<S: 'static>(mut self, dismiss: impl Fn(&mut S) + 'static) -> Self {
+        self.dismiss = Some(dismiss.into_tx_handler());
+        self
+    }
+
+    /// The button and its menu, as pieces of glass in `group`.
+    pub fn el(self, group: &mut Group) -> El {
+        let glass = self.scheme.glass();
+        let stage = group.stage().clone();
+        let parent = self.button.key().to_owned();
+        let button = self.button.expanded(self.open).el(group);
+        let parts = self
+            .items
+            .iter()
+            .filter(|item| item.apart)
+            .fold(0.0, |n, _| n + 1.0);
+        let lines = self.items.iter().fold(0.0, |n, _| n + super::TARGET);
+        let height = 2.0 * AROUND + lines + parts * (LINE + 2.0 * APART);
+        let piece = group
+            .piece(&self.key, glass)
+            .size(self.width, height)
+            .radius(shape::LARGE)
+            .behind(&parent)
+            .opens()
+            .shown(self.open);
+        let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
+        let mut list = rune::col()
+            .w_full()
+            .padding(AROUND)
+            .role("menu")
+            .focus_group();
+        let icons = self.items.iter().any(|item| item.icon.is_some());
+        for (index, item) in self.items.into_iter().enumerate() {
+            if item.apart {
+                list = list.child(
+                    rune::el()
+                        .h(LINE)
+                        .mx(ENDS)
+                        .my(APART)
+                        .fill(ground.fill(LINE_SHARE))
+                        .a11y_hidden(),
+                );
+            }
+            let press = self.choose.as_ref().map(|choose| choose(index));
+            list = list.child(line(
+                &ground,
+                &format!("{}/{index}", self.key),
+                item,
+                icons,
+                press,
+            ));
+        }
+        if self.open {
+            // The panel stays in the view when it closes. This goes, and the button gets the
+            // keyboard back.
+            list = list.child(
+                rune::el()
+                    .key(format!("{}/open", self.key))
+                    .absolute(0.0, 0.0)
+                    .a11y_hidden()
+                    .on_unmount_any(move |tx| {
+                        let ring = tx.focus_visible();
+                        tx.return_focus(&*parent, ring);
+                    }),
+            );
+        }
+        let mut panel = piece.child(list).el();
+        if let (true, Some(dismiss)) = (self.open, self.dismiss) {
+            panel = panel.modal_handler(true, dismiss);
+        }
+        let whole = rune::col().gap(super::GAP).child(button).child(panel);
+        if self.start {
+            whole.items_start()
+        } else {
+            whole.items_end()
+        }
+    }
+}
+
+/// A line of the menu.
+fn line(
+    ground: &Ground<'_>,
+    key: &str,
+    item: MenuItem,
+    icons: bool,
+    press: Option<TxHandler>,
+) -> El {
+    let chosen = (item.checked == Some(true)).then(|| ground.chosen(Role::SecondaryContainer));
+    let paint = |el: El, quiet: bool| match (chosen, quiet) {
+        (Some((_, ink)), _) => el.color(ink),
+        (None, true) => el.color(ground.quiet()),
+        (None, false) => el.live_text_color(ground.ink()),
+    };
+    let shade = |share: f32| match chosen {
+        Some((fill, ink)) => state::layer(fill, ink, share),
+        None => ground.fill(share),
+    };
+    let ring = chosen.map_or_else(|| ground.quiet(), |(_, ink)| ink);
+    let sign = match item.icon {
+        Some(icon) => Some(paint(rune::icon(icon, ICON), false)),
+        None => icons.then(|| rune::el().size(ICON, ICON)),
+    };
+    // Read after the name, and not as a part of it.
+    let more = item.hint.clone();
+    let mut content = rune::row()
+        .w_full()
+        .items_center()
+        .gap(BETWEEN)
+        .children(sign)
+        .child(paint(
+            rune::text(&*item.label)
+                .font(type_scale::BODY_LARGE)
+                .truncate()
+                .grow(1.0),
+            false,
+        ))
+        .children(item.hint.map(|hint| {
+            paint(
+                rune::text(hint)
+                    .font(type_scale::LABEL_MEDIUM)
+                    .nowrap()
+                    .a11y_hidden(),
+                true,
+            )
+        }));
+    if item.disabled {
+        content = content.opacity(state::DISABLED);
+    }
+    let mut line = rune::row()
+        .key(key.to_owned())
+        .w_full()
+        .h(super::TARGET)
+        .px(ENDS)
+        .items_center()
+        .radius(shape::inside(shape::LARGE, AROUND))
+        .fill(chosen.map_or(Color::TRANSPARENT, |(fill, _)| fill))
+        .role(if item.checked.is_some() {
+            "menuitemradio"
+        } else {
+            "menuitem"
+        })
+        .label(item.label)
+        .disabled(item.disabled)
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(RING[0], RING[1], ring)
+        .child(content);
+    if let Some(more) = more {
+        line = line.description(more);
+    }
+    if let Some(checked) = item.checked {
+        line = line.checked(checked).focus_selected(checked);
+    }
+    if item.disabled {
+        return line;
+    }
+    line = line
+        .hover_fill(shade(state::HOVER))
+        .press_fill(shade(state::PRESSED));
+    match press {
+        Some(press) => line.on_press(press),
+        None => line,
+    }
+}

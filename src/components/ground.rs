@@ -1,0 +1,179 @@
+//! What a control on glass has to know of the glass.
+
+use rune::{Color, Live};
+
+use crate::colour;
+use crate::env::{Air, Env};
+use crate::material::{BODY_CONTRAST, Glass, SYMBOL_CONTRAST};
+use crate::material3::{Role, Scheme, state};
+use crate::stage::Stage;
+
+/// The glass that solid controls lie on: its ink, and opaque colours that can be told from it and
+/// read on it, whatever moves behind.
+///
+/// [`Toolbar`](super::Toolbar) makes one for what it carries. For a piece of the app's own:
+///
+/// ```
+/// use rune::{Color, El, row};
+/// use rusty_glass::Stage;
+/// use rusty_glass::components::{Ground, Slider};
+/// use rusty_glass::material3::Seed;
+///
+/// struct Player { glass: Stage, volume: f32 }
+///
+/// fn volume(player: &Player) -> El {
+///     let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+///     let glass = scheme.glass();
+///     let mut group = player.glass.group("volume");
+///     let piece = group.piece("volume", glass).size(312.0, 64.0).pill();
+///     let ground = Ground::new(&scheme, &player.glass, glass, &piece.ink());
+///     let slider = Slider::new("level", "Volume", player.volume)
+///         .width(264.0)
+///         .on_change(|player: &mut Player, volume, _| player.volume = volume)
+///         .on(&ground);
+///     let piece = piece.child(slider).el();
+///     group.el(row().child(piece))
+/// }
+/// # let _ = volume(&Player { glass: Stage::new(), volume: 0.4 });
+/// ```
+#[derive(Clone, Debug)]
+pub struct Ground<'a> {
+    scheme: &'a Scheme,
+    env: Env,
+    glass: Glass,
+    ink: Live<Color>,
+}
+
+impl<'a> Ground<'a> {
+    /// The ground that a piece of `glass` is, whose ink is `ink`: see
+    /// [`Piece::ink`](crate::Piece::ink).
+    pub fn new(scheme: &'a Scheme, stage: &Stage, glass: Glass, ink: &Live<Color>) -> Self {
+        Self {
+            scheme,
+            env: stage.env(),
+            glass,
+            ink: ink.clone(),
+        }
+    }
+
+    /// The scheme everything on it is coloured from.
+    pub fn scheme(&self) -> &'a Scheme {
+        self.scheme
+    }
+
+    /// The glass itself.
+    pub fn glass(&self) -> Glass {
+        self.glass
+    }
+
+    /// The conditions it was made under.
+    pub fn env(&self) -> &Env {
+        &self.env
+    }
+
+    /// The ink for icons and words that stand on the bare glass. It follows changes of the glass.
+    pub fn ink(&self) -> &Live<Color> {
+        &self.ink
+    }
+
+    /// A quieter ink for second lines. It can be read on a [`fill`](Self::fill) as well.
+    pub fn quiet(&self) -> Color {
+        self.env.ink_on(&self.glass, state::PRESSED, QUIET)
+    }
+
+    /// An opaque surface with `share` of the ink in it, such as [`state::HOVER`]. It takes the place
+    /// of a state layer.
+    pub fn fill(&self, share: f32) -> Color {
+        self.env.fill(&self.glass, share)
+    }
+
+    /// The full ink as it is now, for what cannot follow the glass, such as a focus ring.
+    pub fn line(&self) -> Color {
+        self.env.ink_at(&self.glass, 1.0)
+    }
+
+    /// The surface under what is chosen, and the ink on it. With increased contrast it is the ink of
+    /// the glass, and what stands on it has the tone.
+    pub fn chosen(&self, role: Role) -> (Color, Color) {
+        if self.env.increased_contrast {
+            return self.env.chosen(&self.glass, 1.0);
+        }
+        let fill = self.scheme.fill(role);
+        (fill.color, fill.ink)
+    }
+
+    /// `color` for a thing that lies on the bare glass and has to be seen there, such as the track
+    /// of a slider: moved toward the ink until it has 3 to 1 over any backdrop, which is what a
+    /// graphic needs. With increased contrast it is the ink.
+    pub fn accent(&self, color: Color) -> Color {
+        let look = Air::from(&self.env).look(&self.glass);
+        if self.env.increased_contrast {
+            return colour::decode(look.ink);
+        }
+        let color = colour::encode(color);
+        (0..=100_u8)
+            .map(|percent| colour::mix(color, look.ink, f32::from(percent) / 100.0))
+            .find(|color| look.worst(*color) >= SYMBOL_CONTRAST * LIGHT)
+            .map_or(colour::decode(look.ink), colour::decode)
+    }
+}
+
+/// For the parts of a control that lie on one another.
+impl Ground<'_> {
+    /// `color` for a few words on the bare glass, if they can be read over any backdrop in it.
+    pub(super) fn words(&self, color: Color) -> Option<Color> {
+        let look = Air::from(&self.env).look(&self.glass);
+        let read = look.worst(colour::encode(color)) >= BODY_CONTRAST;
+        (read && !self.env.increased_contrast).then_some(color)
+    }
+
+    /// `ink` for a thing on `fill`, or black or white where it could not be seen there.
+    pub(super) fn over(fill: Color, ink: Color) -> Color {
+        let under = colour::encode(fill);
+        if colour::contrast(under, colour::encode(ink)) >= SYMBOL_CONTRAST {
+            ink
+        } else {
+            colour::decode(colour::pole(under))
+        }
+    }
+}
+
+/// What an accent has to spare for the light that lies on the glass as it is drawn.
+const LIGHT: f32 = 1.04;
+
+/// Strength of the ink of second lines.
+const QUIET: f32 = 0.75;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::material3::{Seed, Style};
+
+    #[test]
+    fn an_accent_can_be_seen_over_anything_and_is_kept_where_it_can() {
+        let mut kept = 0;
+        for style in Style::ALL {
+            for seed in [0x0067_50a4, 0x00ff_e000, 0x0000_7a3d, 0x00ff_ffff] {
+                for dark in [false, true] {
+                    let scheme = Seed::new(Color::srgb(seed)).style(style).scheme(dark);
+                    for strength in [0.0, 0.5, 1.0] {
+                        let stage = Stage::new();
+                        let env = Env {
+                            strength,
+                            ..Env::default()
+                        };
+                        stage.set_env(env);
+                        let glass = scheme.glass();
+                        let ink = Live::new(glass.ink());
+                        let ground = Ground::new(&scheme, &stage, glass, &ink);
+                        let accent = ground.accent(scheme.primary);
+                        let worst = Air::from(&env).look(&glass).worst(colour::encode(accent));
+                        assert!(worst >= SYMBOL_CONTRAST - 2e-3, "{style:?} {dark}: {worst}");
+                        kept += usize::from(accent.hex() == scheme.primary.hex());
+                    }
+                }
+            }
+        }
+        assert!(kept > 60, "only {kept} accents are the scheme's own");
+    }
+}

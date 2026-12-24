@@ -1,0 +1,172 @@
+//! A message that passes.
+
+use std::fmt;
+
+use rune::{El, IntoPressHandler, LiveRegion, TxHandler};
+
+use super::fab::CLOSE;
+use super::{Button, Ground, IconButton, TARGET};
+use crate::Group;
+use crate::material3::{Role, Scheme, type_scale};
+
+/// `Snackbar.kt`: `HorizontalSpacing`, `HorizontalSpacingButtonSide` and `SnackbarVerticalPadding`.
+const START: f32 = 16.0;
+const END: f32 = 8.0;
+const ABOVE: f32 = 14.0;
+
+/// A message about what just happened, with one answer at most (`SnackbarTokens.kt`): it comes out
+/// from behind the bar it belongs to, like a drop, and goes back there.
+///
+/// It is strong glass in the colours of the opposite theme, as Material's is opaque in them, and
+/// has round ends in place of corners of 4, because it stands beside other glass.
+///
+/// When it is to go, write it with `shown` false and the same words until it has gone. Whoever
+/// shows it decides for how long: Material says 4 to 10 seconds, and until it is answered if it has
+/// an action.
+///
+/// ```
+/// use rune::{Color, El, col};
+/// use rusty_glass::Stage;
+/// use rusty_glass::components::{Snackbar, Toolbar};
+/// use rusty_glass::material3::Seed;
+///
+/// struct Mail { glass: Stage, archived: bool }
+///
+/// fn foot(mail: &Mail) -> El {
+///     let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+///     let mut group = mail.glass.group("foot");
+///     let bar = Toolbar::new(&scheme, "bar", "Message").el(&mut group);
+///     let message = Snackbar::new(&scheme, "archived", "Conversation archived", mail.archived)
+///         .behind("bar")
+///         .action("Undo", |mail: &mut Mail| mail.archived = false)
+///         .el(&mut group);
+///     group.el(col().gap(8.0).child(message).child(bar))
+/// }
+/// # let _ = foot(&Mail { glass: Stage::new(), archived: true });
+/// ```
+pub struct Snackbar<'a> {
+    scheme: &'a Scheme,
+    key: String,
+    words: String,
+    shown: bool,
+    width: f32,
+    behind: Option<String>,
+    action: Option<(String, TxHandler)>,
+    dismiss: Option<(String, TxHandler)>,
+}
+
+impl fmt::Debug for Snackbar<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Snackbar")
+            .field("key", &self.key)
+            .field("words", &self.words)
+            .field("shown", &self.shown)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a> Snackbar<'a> {
+    /// A message that says `words` and is there or not.
+    pub fn new(scheme: &'a Scheme, key: &str, words: impl Into<String>, shown: bool) -> Self {
+        Self {
+            scheme,
+            key: key.to_owned(),
+            words: words.into(),
+            shown,
+            width: 344.0,
+            behind: None,
+            action: None,
+            dismiss: None,
+        }
+    }
+
+    /// How wide it is, in points: 344 without this. Material goes to 600.
+    #[must_use]
+    pub fn width(mut self, points: f32) -> Self {
+        self.width = points;
+        self
+    }
+
+    /// It comes out from behind the piece `parent` of the same group. Without this it forms where
+    /// it stands.
+    #[must_use]
+    pub fn behind(mut self, parent: &str) -> Self {
+        self.behind = Some(parent.to_owned());
+        self
+    }
+
+    /// The one answer to it, a word or two.
+    #[must_use]
+    pub fn action<M>(
+        mut self,
+        label: impl Into<String>,
+        handler: impl IntoPressHandler<M>,
+    ) -> Self {
+        self.action = Some((label.into(), handler.into_tx_handler()));
+        self
+    }
+
+    /// A button that closes it, named `label` for screen readers.
+    #[must_use]
+    pub fn dismiss<M>(
+        mut self,
+        label: impl Into<String>,
+        handler: impl IntoPressHandler<M>,
+    ) -> Self {
+        self.dismiss = Some((label.into(), handler.into_tx_handler()));
+        self
+    }
+
+    /// The message as a piece of glass in `group`.
+    pub fn el(self, group: &mut Group) -> El {
+        let glass = self.scheme.fill(Role::Inverse).glass().prominent();
+        let stage = group.stage().clone();
+        let mut piece = group
+            .piece(&self.key, glass)
+            .radius(TARGET * 0.5)
+            .quick()
+            .shown(self.shown);
+        if let Some(parent) = &self.behind {
+            piece = piece.behind(parent);
+        }
+        let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
+        let ends = if self.action.is_some() || self.dismiss.is_some() {
+            END
+        } else {
+            START
+        };
+        let content = rune::row()
+            .w_full()
+            .min_h(TARGET)
+            .items_center()
+            .pl(START)
+            .pr(ends)
+            .child(
+                rune::text(self.words)
+                    .font(type_scale::BODY_MEDIUM)
+                    .live_text_color(ground.ink())
+                    .wrap()
+                    .max_lines(2)
+                    .py(ABOVE)
+                    .min_w(0.0)
+                    .grow(1.0),
+            )
+            .children(self.action.map(|(label, press)| {
+                Button::new(self.scheme, &format!("{}/action", self.key), label)
+                    .words(ground.words(self.scheme.inverse_primary))
+                    .on_press(press)
+                    .on(&ground)
+            }))
+            .children(self.dismiss.map(|(label, press)| {
+                IconButton::new(self.scheme, &format!("{}/dismiss", self.key), &CLOSE, label)
+                    .on_press(press)
+                    .on(&ground)
+            }));
+        piece
+            .child(content)
+            .el()
+            .w(self.width)
+            .role("status")
+            .live_region(LiveRegion::Polite)
+    }
+}

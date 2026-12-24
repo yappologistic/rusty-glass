@@ -1,0 +1,335 @@
+//! A value between two others.
+
+use std::fmt;
+use std::rc::Rc;
+
+use rune::{Direction, Drag, El, Phase, Tx};
+
+use super::{Ground, RING, TARGET};
+use crate::material3::{MotionScheme, state};
+
+/// `SliderTokens.kt`: the track, the handle, the room between the two, and the dot at the end.
+const TRACK: f32 = 16.0;
+const HANDLE: [f32; 2] = [4.0, 44.0];
+const HELD: f32 = 2.0;
+const GAP: f32 = 6.0;
+const STOP: f32 = 4.0;
+/// `Slider.kt`, `TrackInsideCornerSize`.
+const INSIDE: f32 = 2.0;
+/// The share of the ink in the part of the track beyond the handle.
+const REST: f32 = 0.24;
+
+/// Gives the element its handlers. They know the state of the app, and the slider does not.
+type Wire = Box<dyn FnOnce(El, Scale, f32) -> El>;
+
+/// The values a slider goes through.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Scale {
+    low: f32,
+    high: f32,
+    step: Option<f32>,
+}
+
+impl Scale {
+    /// `value` within the ends, on a step if there are any, and never no number at all.
+    fn fit(self, value: f32) -> f32 {
+        let (low, high) = (self.low, self.high.max(self.low));
+        let value = if value.is_nan() { low } else { value };
+        let value = match self.step {
+            Some(step) if step > 0.0 => low + ((value - low) / step).round() * step,
+            _ => value,
+        };
+        value.max(low).min(high)
+    }
+
+    fn share(self, value: f32) -> f32 {
+        let room = self.high - self.low;
+        if room > 0.0 {
+            ((self.fit(value) - self.low) / room).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// The value for a pointer `along` points from the beginning of a slider that is `width` long.
+    fn at(self, along: f32, width: f32) -> f32 {
+        let [handle, _] = HANDLE;
+        let room = (width - handle).max(1.0);
+        let share = ((along - handle * 0.5) / room).clamp(0.0, 1.0);
+        self.fit(self.low + (self.high - self.low) * share)
+    }
+
+    /// What one press of an arrow key adds: a step, or a hundredth of the way (`Slider.kt`).
+    fn nudge(self) -> f32 {
+        self.step
+            .filter(|step| *step > 0.0)
+            .unwrap_or((self.high - self.low) * 0.01)
+    }
+}
+
+/// A slider that lies on glass, in Material's expressive form (`SliderTokens.kt`): a thick track
+/// that parts around an upright handle, a dot where the value stops, and a handle that is half as
+/// wide while it is held.
+///
+/// Both parts of the track are opaque. The part before the handle has the scheme's accent, moved
+/// toward the ink of the glass where it could not be seen over everything.
+///
+/// The arrow keys move it by a [`step`](Self::step), Page Up and Page Down by ten, Home and End to
+/// its ends. A press beside the handle takes it there, and a press on it moves nothing yet.
+///
+/// See the example at [`Ground`].
+pub struct Slider {
+    key: String,
+    label: String,
+    value: f32,
+    scale: Scale,
+    width: f32,
+    spoken: Option<String>,
+    disabled: bool,
+    wire: Option<Wire>,
+}
+
+impl fmt::Debug for Slider {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Slider")
+            .field("key", &self.key)
+            .field("value", &self.value)
+            .field("scale", &self.scale)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Slider {
+    /// A slider named `label` that stands at `value`, between 0 and 1.
+    pub fn new(key: &str, label: impl Into<String>, value: f32) -> Self {
+        Self {
+            key: key.to_owned(),
+            label: label.into(),
+            value,
+            scale: Scale {
+                low: 0.0,
+                high: 1.0,
+                step: None,
+            },
+            width: 200.0,
+            spoken: None,
+            disabled: false,
+            wire: None,
+        }
+    }
+
+    /// The least and the greatest value.
+    #[must_use]
+    pub fn range(mut self, low: f32, high: f32) -> Self {
+        self.scale.low = low;
+        self.scale.high = high;
+        self
+    }
+
+    /// It stops at every `step` from the least value on.
+    #[must_use]
+    pub fn step(mut self, step: f32) -> Self {
+        self.scale.step = Some(step);
+        self
+    }
+
+    /// How long it is, in points: 200 without this.
+    #[must_use]
+    pub fn width(mut self, points: f32) -> Self {
+        self.width = points;
+        self
+    }
+
+    /// What a screen reader says for the value, such as "2 minutes 10". Without this it says the
+    /// number.
+    #[must_use]
+    pub fn spoken(mut self, words: impl Into<String>) -> Self {
+        self.spoken = Some(words.into());
+        self
+    }
+
+    /// Greys it out and stops it from answering.
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// The value was moved. The last argument is false while a pointer still holds the handle, for
+    /// work that should wait until it lets go. A drag that is taken back, with Escape, moves the
+    /// value back to where it was.
+    #[must_use]
+    pub fn on_change<S: 'static>(mut self, change: impl Fn(&mut S, f32, bool) + 'static) -> Self {
+        self.wire = Some(Box::new(move |el, scale, value| {
+            wire(el, scale, value, &Rc::new(change))
+        }));
+        self
+    }
+
+    /// The slider on its ground.
+    pub fn on(self, ground: &Ground<'_>) -> El {
+        let [handle, height] = HANDLE;
+        let share = self.scale.share(self.value);
+        let accent = ground.accent(ground.scheme().primary);
+        let round = TRACK * 0.5;
+        let track = |share: f32, part: El| {
+            rune::row()
+                .flex_basis(0.0)
+                .grow(share)
+                .min_w(0.0)
+                .h(TRACK)
+                .clip_x()
+                .child(part.h(TRACK).a11y_hidden())
+        };
+        // Each part of the track keeps the gap from the handle, and is gone where there is no room
+        // for more than that.
+        let before = rune::el()
+            .pin(Some(0.0), Some(0.0), Some(GAP), None)
+            .corners([round, INSIDE, INSIDE, round])
+            .fill(accent);
+        let stop = rune::el()
+            .size(STOP, STOP)
+            .pin(
+                None,
+                Some((TRACK - STOP) * 0.5),
+                Some((TRACK - STOP) * 0.5),
+                None,
+            )
+            .radius(STOP * 0.5)
+            .fill(ground.line());
+        let after = rune::el()
+            .pin(Some(GAP), Some(0.0), Some(0.0), None)
+            .corners([INSIDE, round, round, INSIDE])
+            .fill(ground.fill(REST))
+            .clip_x()
+            .child(stop);
+        let grip = rune::el()
+            .size(handle, height)
+            .shrink_by(0.0)
+            .radius(handle * 0.5)
+            .fill(accent)
+            .motion(MotionScheme::EXPRESSIVE.fast_effects)
+            .group_press_scale_xy(HELD / handle, 1.0);
+        let (low, high) = (self.scale.low, self.scale.high.max(self.scale.low));
+        let mut line = rune::row()
+            .size(self.width, TARGET)
+            .items_center()
+            .child(track(share, before))
+            .child(grip)
+            .child(track(1.0 - share, after));
+        if self.disabled {
+            line = line.layer_opacity(state::DISABLED);
+        }
+        let mut slider = rune::row()
+            .key(&*self.key)
+            .size(self.width, TARGET)
+            .role("slider")
+            .label(self.label)
+            .range_value(
+                f64::from(self.scale.fit(self.value)),
+                f64::from(low),
+                f64::from(high),
+            )
+            .range_step(f64::from(self.scale.nudge()))
+            .disabled(self.disabled)
+            .focusable(true)
+            .radius(round)
+            .focus_ring(RING[0], RING[1], ground.line())
+            .press_group()
+            .child(line);
+        if let Some(words) = self.spoken {
+            slider = slider.a11y_value(words);
+        }
+        match self.wire {
+            Some(wire) if !self.disabled => wire(slider, self.scale, self.value),
+            _ => slider,
+        }
+    }
+}
+
+fn wire<S: 'static, F: Fn(&mut S, f32, bool) + 'static>(
+    slider: El,
+    scale: Scale,
+    value: f32,
+    change: &Rc<F>,
+) -> El {
+    let hand = || Rc::clone(change);
+    let (dragged, stepped, ended, set) = (hand(), hand(), hand(), hand());
+    slider
+        .on_drag(move |state: &mut S, drag, tx| {
+            drag_to(scale, value, drag, tx, |to, done| {
+                dragged(state, to, done);
+            });
+        })
+        .on_step(move |state: &mut S, steps, _| {
+            #[expect(clippy::cast_precision_loss, reason = "one or ten steps")]
+            let to = scale.fit(value + steps as f32 * scale.nudge());
+            stepped(state, to, true);
+        })
+        .on_step_limit(move |state: &mut S, last, _| {
+            ended(
+                state,
+                scale.fit(if last { scale.high } else { scale.low }),
+                true,
+            );
+        })
+        .on_set_value(move |state: &mut S, to, _| {
+            #[expect(clippy::cast_possible_truncation, reason = "a number on a slider")]
+            set(state, scale.fit(to as f32), true);
+        })
+}
+
+/// One event of a drag. A press on the handle takes hold of it where it is, and one beside it
+/// brings it there.
+fn drag_to(scale: Scale, value: f32, drag: &mut Drag, tx: &mut Tx, change: impl FnOnce(f32, bool)) {
+    let backward = drag.direction() == Direction::Rtl;
+    let (x, width) = (drag.x, drag.w);
+    let along = if backward { width - x } else { x };
+    if drag.phase == Phase::Down {
+        let [handle, _] = HANDLE;
+        let middle = handle * 0.5 + scale.share(value) * (width - handle).max(1.0);
+        let off = along - middle;
+        // The gaps belong to the handle: nobody hits 4 points.
+        let held = off.abs() <= handle * 0.5 + GAP;
+        // Kept for the rest of the drag: how far from its middle it is held, and where it was.
+        drag.set_data_xy([if held { off } else { 0.0 }, value]);
+        if held {
+            return;
+        }
+    }
+    let [off, before] = drag.data_xy();
+    // The handle is where the pointer is, and not on its way there.
+    tx.instant();
+    if drag.cancelled() {
+        change(before, true);
+    } else {
+        change(scale.at(along - off, width), drag.phase == Phase::Up);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_value_stays_within_its_ends_and_on_its_steps() {
+        let scale = |low, high, step| Scale { low, high, step };
+        let plain = scale(0.0, 1.0, None);
+        for (value, fitted) in [(-1.0, 0.0), (0.3, 0.3), (7.0, 1.0), (f32::NAN, 0.0)] {
+            assert!((plain.fit(value) - fitted).abs() < 1e-6, "{value}");
+        }
+        let steps = scale(1.0, 2.0, Some(0.3));
+        for (value, fitted) in [(1.1, 1.0), (1.2, 1.3), (1.99, 1.9), (2.0, 1.9)] {
+            assert!((steps.fit(value) - fitted).abs() < 1e-5, "{value}");
+        }
+        // Ends that make no sense, and a width that does not either.
+        for odd in [scale(3.0, 1.0, None), scale(1.0, 1.0, Some(0.0))] {
+            assert!(odd.share(2.0).abs() < 1e-6);
+            assert!(odd.at(f32::NAN, 0.0).is_finite());
+        }
+        // The handle's middle goes from 2 to 98 on a slider 100 long.
+        assert!((plain.at(2.0, 100.0)).abs() < 1e-6);
+        assert!((plain.at(50.0, 100.0) - 0.5).abs() < 1e-6);
+        assert!((plain.at(98.0, 100.0) - 1.0).abs() < 1e-6);
+    }
+}
