@@ -243,13 +243,15 @@ impl GlassPass {
         self.painter.release();
     }
 
-    /// Drops the textures when the window is hidden or memory is short. The next frame makes them
-    /// again. Returns whether there were any.
+    /// Drops the textures when the window is hidden or memory is short, and at any other time those
+    /// that the last frame did not use. The next frame makes them again. Returns whether there were
+    /// any.
     pub fn trim_caches(&mut self, trim: CacheTrim) -> bool {
-        match trim {
-            CacheTrim::Rest { all: true } | CacheTrim::MemoryWarning { .. } => self.painter.trim(),
-            _ => false,
-        }
+        let all = matches!(
+            trim,
+            CacheTrim::Rest { all: true } | CacheTrim::MemoryWarning { .. }
+        );
+        self.painter.trim(all)
     }
 }
 

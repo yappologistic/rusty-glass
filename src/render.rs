@@ -41,12 +41,23 @@
 //!
 //! For each group: `n` steps down and `n - 1` up in half floats, over the group's own region of
 //! the window, then one instanced draw into the window. The blur keeps its width in points at
-//! any scale because `n` follows the scale and the deepest step mixes two levels.
+//! any scale because `n` follows the scale and the deepest step mixes two levels. Where no pixel
+//! would show the blurred picture, the steps up are left out.
+//!
+//! The first step down reads and writes three quarters of all that the blur does, so what counts
+//! is the size of the region, not `n`. A pass clears and stores its whole target, also what lies
+//! outside its scissor, and on a card that draws in tiles that goes through memory. So a group gets
+//! textures of about its own size, not those of the largest group.
+//!
+//! Smaller formats were weighed. Eight bits a channel round once more in every step, and the
+//! material strengthens colour up to 2.8 times after that: flat pages would show bands. Packed
+//! floats without alpha cannot tell where nothing lies behind the glass.
 
 use rune::compose::DeviceKey;
 use rune::render::{EffectPhase, EffectSite};
 use rune::wgpu;
 
+use crate::cpu::shoulder;
 use crate::motion::interpolate;
 
 /// Most pieces in one group. The uniform block has room for as many.
@@ -61,17 +72,25 @@ const WIDTHS: [f32; LEVELS] = [1.7, 3.8, 7.7, 15.5, 31.1, 62.2];
 const HALF_FLOAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// The largest alignment wgpu asks of a dynamic uniform offset.
 const ALIGN: u64 = 256;
-const STEP_FLOATS: usize = 8;
+const ALIGN_BYTES: usize = 256;
+/// Eight floats.
+const STEP_BYTES: u64 = 32;
 const HEAD_FLOATS: usize = 28;
 const SHAPE_FLOATS: usize = 28;
 const GROUP_BYTES: u64 = ((HEAD_FLOATS + SHAPE_FLOATS * MAX_PIECES) * 4) as u64;
-/// Room for one group: its steps, then its shapes.
-const STRIDE: u64 = ALIGN * (2 * LEVELS as u64) + GROUP_BYTES.next_multiple_of(ALIGN);
-/// Frames for which textures may be larger than needed. A menu that opens again soon finds them.
-const ROOMY_FRAMES: u32 = 240;
-/// Regions start and end on this many pixels, so that the coarse texels of the blur stay where
-/// they are while a group moves and the frost does not crawl.
-const GRID: f32 = 64.0;
+/// Where the steps of a group begin, after its shapes.
+const STEPS: u64 = GROUP_BYTES.next_multiple_of(ALIGN);
+/// Room for one group: its shapes, then its steps.
+const STRIDE: u64 = STEPS + ALIGN * (2 * LEVELS as u64 - 1);
+/// Frames for which textures are kept that no group uses, or only a much smaller one. A menu that
+/// opens again soon finds them.
+const IDLE_FRAMES: u32 = 240;
+/// Most sets of textures at a time.
+const SETS: usize = 4;
+/// Sides of a texture are a multiple of this, so that a group that grows a little fits.
+const ROOM: u32 = 32;
+/// Formats that are drawn to at a time: the window's, and that of the layers a group may lie in.
+const FORMATS: usize = 3;
 
 /// One piece, in device pixels of the window.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -114,9 +133,11 @@ pub(crate) struct Draw {
     pub style: Style,
 }
 
+/// Everything that does not depend on the size of anything. Only the last step draws into a target of
+/// the window, so only its pipeline is made for a format.
 struct Pipelines {
-    format: wgpu::TextureFormat,
-    glass: wgpu::RenderPipeline,
+    glass: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    glass_module: wgpu::ShaderModule,
     down: wgpu::RenderPipeline,
     up: wgpu::RenderPipeline,
     glass_layout: wgpu::BindGroupLayout,
@@ -128,29 +149,61 @@ struct Pipelines {
 /// frame asks for them. That is all: a pipeline of the driver's own memory costs a fraction of a
 /// millisecond, and handing these over would need the window's device before there is a window.
 pub(crate) fn warm(device: &wgpu::Device) {
-    drop(Pipelines::new(device, wgpu::TextureFormat::Bgra8Unorm));
+    let mut pipelines = Pipelines::new(device);
+    pipelines.need(device, wgpu::TextureFormat::Bgra8Unorm);
 }
 
+/// One of the textures of a set: a chain and a level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Level {
+    Down(usize),
+    Up(usize),
+}
+
+/// What a bind group reads, besides the uniforms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reads {
+    Step { source: Level, base: Level },
+    Glass { frost: Level, ambient: Level },
+}
+
+/// Two chains of textures, and the bind groups made for them.
 struct Textures {
     size: [u32; 2],
     down: Vec<wgpu::TextureView>,
     up: Vec<wgpu::TextureView>,
+    /// One for each way they have been read. There are 26.
+    groups: Vec<(Reads, wgpu::BindGroup)>,
+    /// Frames since a group used them. 0 in the frame that does.
+    idle: u32,
+    /// How often they were used for a group that is much smaller.
+    loose: u32,
 }
 
 /// GPU resources, made on first use and kept while the device lives. What they hold is bounded:
-/// two chains of textures no larger than half the window, rounded up to the grid, and
-/// uniforms of [`STRIDE`] bytes for each group of the fullest frame, up to a power of two. Textures are shared by all
-/// groups: each group is blurred and drawn before the next one is blurred.
+/// at most [`SETS`] sets of textures, each no larger than half the window, rounded up, and uniforms
+/// of [`STRIDE`] bytes for each group of the fullest of the last frames, up to a power of two. Groups of about
+/// the same size share their textures: each group is blurred and drawn before the next one is
+/// blurred.
 #[derive(Default)]
 pub(crate) struct Painter {
     device: Option<DeviceKey>,
-    /// Largest region of this frame, and frames since the textures were last needed whole.
-    asked: [u32; 2],
-    roomy: u32,
     pipelines: Option<Pipelines>,
-    textures: Option<Textures>,
+    textures: Vec<Textures>,
+    /// And for how many groups there is room.
     uniforms: Option<(wgpu::Buffer, usize)>,
-    bound: Option<(u32, wgpu::BindGroup, u32)>,
+    /// Frames for which there was room for twice the groups or more.
+    spare: u32,
+    bound: Option<Bound>,
+    /// Kept for its memory: the uniforms of one group.
+    block: Vec<u8>,
+}
+
+/// What the second half of painting a slot takes from the first.
+struct Bound {
+    slot: u32,
+    group: wgpu::BindGroup,
+    offset: u32,
 }
 
 /// Blur of a given width: steps down, and the share of the deepest against the one before.
@@ -178,14 +231,23 @@ impl Painter {
             self.device = Some(key);
         }
         self.bound = None;
-        self.shrink();
-        if groups > 0
-            && self
-                .uniforms
-                .as_ref()
-                .is_none_or(|(_, room)| *room < groups)
-        {
-            let room = groups.next_power_of_two();
+        age(&mut self.textures);
+        let has = self.uniforms.as_ref().map_or(0, |(_, room)| *room);
+        let room = if groups == 0 {
+            0
+        } else {
+            groups.next_power_of_two()
+        };
+        self.spare = if room < has { self.spare + 1 } else { 0 };
+        if room > has || self.spare > IDLE_FRAMES {
+            self.spare = 0;
+            self.uniforms = None;
+            // They hold the old buffer.
+            for textures in &mut self.textures {
+                textures.groups.clear();
+            }
+        }
+        if room > 0 && self.uniforms.is_none() {
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("glass uniforms"),
                 size: STRIDE * room as u64,
@@ -196,40 +258,26 @@ impl Painter {
         }
     }
 
-    /// Lets textures go that are more than twice what the last frames asked for.
-    fn shrink(&mut self) {
-        let asked = std::mem::take(&mut self.asked);
-        let Some(textures) = &self.textures else {
-            return;
-        };
-        let area = |[w, h]: [u32; 2]| u64::from(w) * u64::from(h);
-        if area(asked) * 2 >= area(textures.size) {
-            self.roomy = 0;
-            return;
-        }
-        self.roomy += 1;
-        if self.roomy > ROOMY_FRAMES {
-            self.roomy = 0;
-            self.textures = None;
-        }
-    }
-
     pub(crate) fn texture_bytes(&self) -> u64 {
-        self.textures.as_ref().map_or(0, |textures| {
-            let [w, h] = textures.size.map(u64::from);
-            // Eight bytes a texel, two chains, each a third larger than its first level.
-            w * h * 8 * 2 * 4 / 3
-        })
+        self.textures.iter().map(Textures::bytes).sum()
     }
 
     pub(crate) fn release(&mut self) {
         *self = Self::default();
     }
 
-    /// Drops what the next frame can make again quickly. Returns whether there was any.
-    pub(crate) fn trim(&mut self) -> bool {
+    /// Drops what the next frame can make again quickly: all of it, or only what the last frame did
+    /// not use. A window at rest has no next frame in which it would go by itself. Returns whether
+    /// there was any.
+    pub(crate) fn trim(&mut self, all: bool) -> bool {
         self.bound = None;
-        self.textures.take().is_some()
+        let before = self.textures.len();
+        self.textures.retain(|textures| !all && textures.idle == 0);
+        let dropped = self.textures.len() < before;
+        if self.textures.is_empty() {
+            self.uniforms = None;
+        }
+        dropped
     }
 
     /// Draws the group at `site`. `index` is its place among the groups of this frame.
@@ -243,15 +291,15 @@ impl Painter {
     ) {
         match phase {
             EffectPhase::Backdrop(encoder) => {
-                self.blur(device, queue, encoder, site, (index, draw));
+                self.bound = self.blur(device, queue, encoder, site, (index, draw));
             }
             EffectPhase::Draw(pass) => {
-                if let (Some(pipelines), Some((slot, group, offset))) =
-                    (&self.pipelines, &self.bound)
-                    && *slot == site.index
+                if let (Some(pipelines), Some(bound)) = (&self.pipelines, &self.bound)
+                    && bound.slot == site.index
+                    && let Some(pipeline) = pipelines.glass(site.format)
                 {
-                    pass.set_pipeline(&pipelines.glass);
-                    pass.set_bind_group(0, group, &[*offset]);
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(0, &bound.group, &[bound.offset]);
                     let count = draw.shapes.len().min(MAX_PIECES);
                     pass.draw(0..4, 0..u32::try_from(count).unwrap_or(0));
                 }
@@ -266,47 +314,34 @@ impl Painter {
         encoder: &mut wgpu::CommandEncoder,
         site: &EffectSite<'_>,
         (index, draw): (usize, &Draw),
-    ) {
-        let Some(backdrop) = site.backdrop else {
-            return;
-        };
-        let Some((region, valid)) = region(site, &draw.shapes) else {
-            return;
-        };
-        if self
-            .pipelines
-            .as_ref()
-            .is_none_or(|p| p.format != site.format)
-        {
-            self.pipelines = Some(Pipelines::new(device, site.format));
-        }
-        let size = [pixels(region[2]) / 2, pixels(region[3]) / 2];
-        self.asked = [self.asked[0].max(size[0]), self.asked[1].max(size[1])];
-        if self
-            .textures
-            .as_ref()
-            .is_none_or(|t| t.size[0] < size[0] || t.size[1] < size[1])
-        {
-            let had = self.textures.as_ref().map_or([0, 0], |t| t.size);
-            self.textures = Some(Textures::new(
-                device,
-                [size[0].max(had[0]), size[1].max(had[1])],
-            ));
-        }
-        let (Some(pipelines), Some(textures), Some((uniforms, _))) =
-            (&self.pipelines, &self.textures, &self.uniforms)
-        else {
-            return;
-        };
-        let start = STRIDE * index as u64;
+    ) -> Option<Bound> {
+        let backdrop = site.backdrop?;
         let (levels, share) = plan(draw.style.frost * site.scale);
         let (far, _) = plan(draw.style.around * site.scale);
+        let levels = if shows_frost(draw) { levels } else { 1 };
+        let deepest = levels.max(far);
+        let (region, valid) = region(site, draw, float(1_u32 << deepest))?;
+        let pipelines = self.pipelines.get_or_insert_with(|| Pipelines::new(device));
+        pipelines.need(device, site.format);
+        let half = |length: u32| (length / 2).next_multiple_of(ROOM);
+        let size = [region[2], region[3]].map(|v| half(pixels(v)));
+        let [_, _, w, h] = site.scissor;
+        let most = [w, h].map(|v| half(v.saturating_add(2 << deepest)));
+        let textures = fitting(&mut self.textures, device, size, most)?;
+        let (uniforms, _) = self.uniforms.as_ref()?;
+        let start = STRIDE * index as u64;
+        self.block.clear();
+        pack(
+            &mut self.block,
+            site,
+            draw,
+            region,
+            1.0 / float(1_u32 << far),
+        );
+
         let mut steps = Steps {
-            device,
             encoder,
-            pipelines,
-            uniforms,
-            data: Vec::with_capacity(2 * LEVELS),
+            block: &mut self.block,
             start,
             encoded: site.srgb_blend,
         };
@@ -314,74 +349,143 @@ impl Painter {
             let shrink = float(1_u32 << (level + 1));
             [0.0, 0.0, region[2] / shrink, region[3] / shrink]
         };
-        let mut source = (
-            backdrop,
-            valid,
-            [region[0] - site.origin[0], region[1] - site.origin[1]],
+        // The window's picture is another one every time the window is resized, so what reads it is
+        // not kept.
+        let first = pipelines.reads(device, uniforms, [backdrop, backdrop], None);
+        let offset = [region[0] - site.origin[0], region[1] - site.origin[1]];
+        let target = textures.down.first()?;
+        steps.run(
+            &pipelines.down,
+            &first,
+            (valid, offset),
+            (target, part(0)),
+            1.0,
         );
-        for (level, target) in textures.down.iter().take(levels.max(far)).enumerate() {
-            steps.run(&pipelines.down, source, None, (target, part(level)), 1.0);
-            source = (target, part(level), [0.0, 0.0]);
-            steps.encoded = false;
-        }
-        let (Some(ambient), Some(deepest)) =
-            (textures.down.get(far - 1), textures.down.get(levels - 1))
-        else {
-            return;
-        };
-        source = (deepest, part(levels - 1), [0.0, 0.0]);
-        let mut mix = share;
-        for level in (0..levels - 1).rev() {
-            let (Some(target), Some(base)) = (textures.up.get(level), textures.down.get(level))
-            else {
-                return;
-            };
-            steps.run(
-                &pipelines.up,
+        steps.encoded = false;
+        for level in 1..deepest {
+            let source = Level::Down(level - 1);
+            let reads = Reads::Step {
                 source,
-                Some(base),
-                (target, part(level)),
-                mix,
-            );
-            source = (target, part(level), [0.0, 0.0]);
-            mix = 1.0;
+                base: source,
+            };
+            let group = textures.group(device, pipelines, uniforms, reads)?;
+            let from = (part(level - 1), [0.0; 2]);
+            let target = (textures.down.get(level)?, part(level));
+            steps.run(&pipelines.down, &group, from, target, 1.0);
         }
-        let frost = source.0;
-        let data = steps.data;
-        for (step, values) in data.iter().enumerate() {
-            queue.write_buffer(uniforms, start + ALIGN * step as u64, &bytes(values));
+        let mut frost = Level::Down(levels - 1);
+        for level in (0..levels - 1).rev() {
+            let base = Level::Down(level);
+            let reads = Reads::Step {
+                source: frost,
+                base,
+            };
+            let group = textures.group(device, pipelines, uniforms, reads)?;
+            let from = (part(level + 1), [0.0; 2]);
+            let target = (textures.up.get(level)?, part(level));
+            // Only the deepest step up mixes two levels.
+            let share = if level + 2 == levels { share } else { 1.0 };
+            steps.run(&pipelines.up, &group, from, target, share);
+            frost = Level::Up(level);
         }
-        let at = start + ALIGN * (2 * LEVELS as u64);
-        let shrink = 1.0 / float(1_u32 << far);
-        queue.write_buffer(uniforms, at, &bytes(&pack(site, draw, region, shrink)));
-        let Some(sharp) = textures.down.first() else {
-            return;
-        };
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("glass"),
-            layout: &pipelines.glass_layout,
-            entries: &[
-                uniform(uniforms, GROUP_BYTES),
-                view(1, sharp),
-                view(2, frost),
-                view(3, ambient),
-                sampler(4, &pipelines.sampler),
-            ],
-        });
-        self.bound = Some((site.index, group, u32::try_from(at).unwrap_or(0)));
+        queue.write_buffer(uniforms, start, &self.block);
+        let ambient = Level::Down(far - 1);
+        let reads = Reads::Glass { frost, ambient };
+        Some(Bound {
+            slot: site.index,
+            group: textures.group(device, pipelines, uniforms, reads)?,
+            offset: u32::try_from(start).ok()?,
+        })
     }
 }
 
-/// The part of the window a group reads, on the grid, and the part of the backdrop that is
-/// fresh, in the backdrop's own pixels.
-fn region(site: &EffectSite<'_>, shapes: &[Shape]) -> Option<(Area, Area)> {
+/// Whether the blurred picture can be seen in any pixel of the group. It lies under the tone and
+/// lights the rim. The glass of someone who asked for more contrast has neither.
+fn shows_frost(draw: &Draw) -> bool {
+    let solid = |shape: &Shape| shape.tone[3] >= 1.0 && shape.fx[1] >= 1.0;
+    draw.style.rim > 0.0 || draw.style.lens > 0.0 || !draw.shapes.iter().all(solid)
+}
+
+/// Starts a frame: lets go of what no group used for long.
+fn age(sets: &mut Vec<Textures>) {
+    sets.retain_mut(|set| {
+        set.idle += 1;
+        set.idle <= IDLE_FRAMES
+    });
+}
+
+/// Textures of at least `size`. Where those of the last frame got too small, new ones have room to
+/// grow toward `most`, which is all the group may ever cover: a menu that opens would need larger
+/// ones every few frames.
+///
+/// Textures of more than twice the area are taken as well, or a menu that closes would need new ones
+/// too, but not for long: a small group beside a large one gets its own.
+fn fitting<'a>(
+    sets: &'a mut Vec<Textures>,
+    device: &wgpu::Device,
+    size: [u32; 2],
+    most: [u32; 2],
+) -> Option<&'a mut Textures> {
+    let area = |[w, h]: [u32; 2]| u64::from(w) * u64::from(h);
+    let full = sets.len() >= SETS;
+    let best = sets
+        .iter_mut()
+        .enumerate()
+        .filter(|(_, set)| set.size[0] >= size[0] && set.size[1] >= size[1])
+        .min_by_key(|(_, set)| area(set.size));
+    let found = if let Some((index, set)) = best {
+        if area(set.size) > 2 * area(size) {
+            set.loose += 1;
+        }
+        if set.loose <= IDLE_FRAMES || full {
+            index
+        } else {
+            set.loose = 0;
+            if set.idle > 0 {
+                // Unless another group of this frame still wants them, they go with it.
+                set.idle = IDLE_FRAMES;
+            }
+            sets.push(Textures::new(device, size));
+            sets.len() - 1
+        }
+    } else {
+        // What the last frame did not need is of a size that has passed. While a window is resized
+        // the sets of every size on the way must not add up.
+        sets.retain(|set| set.idle <= 1);
+        let mut size = size;
+        if sets.iter().any(|set| set.idle == 1) {
+            let [w, h] = size;
+            size = [w.max(most[0].min(w + w / 2)), h.max(most[1].min(h + h / 2))]
+                .map(|side| side.next_multiple_of(ROOM));
+        }
+        if sets.len() >= SETS {
+            // One that is large enough for whatever the oldest one was for takes its place.
+            let (index, old) = sets.iter().enumerate().max_by_key(|(_, set)| set.idle)?;
+            size = [old.size[0].max(size[0]), old.size[1].max(size[1])];
+            sets.remove(index);
+        }
+        sets.push(Textures::new(device, size));
+        sets.len() - 1
+    };
+    let set = sets.get_mut(found)?;
+    set.idle = 0;
+    Some(set)
+}
+
+/// The part of the window a group reads, and the part of the backdrop that is fresh, in the
+/// backdrop's own pixels.
+///
+/// It starts and ends on a multiple of `grid`, the size of the coarsest texels of the blur, so that
+/// they stay where they are while a group moves and the frost does not crawl.
+fn region(site: &EffectSite<'_>, draw: &Draw, grid: f32) -> Option<(Area, Area)> {
     let bleed = BLEED * site.scale;
     let mut lo = [f32::MAX; 2];
     let mut hi = [f32::MIN; 2];
-    for shape in shapes {
+    for shape in &draw.shapes {
         let [x, y, w, h] = shape.rect;
-        lo = [lo[0].min(x - w - bleed), lo[1].min(y - h - bleed)];
-        hi = [hi[0].max(x + w + bleed), hi[1].max(y + h + bleed)];
+        let around = bleed.max(beyond(shape, draw.style, site.scale));
+        lo = [lo[0].min(x - w - around), lo[1].min(y - h - around)];
+        hi = [hi[0].max(x + w + around), hi[1].max(y + h + around)];
     }
     // The copy covers the slot's clipped rectangle with its bleed, and nothing past the target.
     let [x, y, w, h] = site.scissor.map(float);
@@ -394,19 +498,32 @@ fn region(site: &EffectSite<'_>, shapes: &[Shape]) -> Option<(Area, Area)> {
     if hi[0] <= lo[0] || hi[1] <= lo[1] {
         return None;
     }
-    let lo = lo.map(|v| (v / GRID).floor() * GRID);
-    let hi = hi.map(|v| (v / GRID).ceil() * GRID);
+    // Beyond the copy its last row and column go on. The first texel there shows them alone, so one
+    // is taken along.
+    let lo = lo.map(|v| ((v - 2.0) / grid).floor() * grid);
+    let hi = hi.map(|v| ((v + 2.0) / grid).ceil() * grid);
     Some(([lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1]], valid))
 }
 
-fn pack(site: &EffectSite<'_>, draw: &Draw, region: Area, ambient: f32) -> Vec<f32> {
+/// How far outside of a small piece its lens looks: the rim takes the picture from up to five times
+/// its depth away, across the piece and out on the other side. `drop_shift` in the shader.
+fn beyond(shape: &Shape, style: Style, scale: f32) -> f32 {
+    let half = shape.rect[2].min(shape.rect[3]);
+    let depth = shoulder(half, shape.radii, style.liquid, scale);
+    let pressed = shape.fx[2] / 0.16;
+    let far = 5.0 + 0.6 * (style.liquid - 1.0).max(0.0) + 2.0 * pressed;
+    // The colours lie up to a tenth farther apart, and a pixel covers a stretch of the picture.
+    1.2 * depth * far * style.liquid.min(1.0) * style.lens - 2.0 * half
+}
+
+/// Writes the uniforms of a group, up to where its steps begin.
+fn pack(out: &mut Vec<u8>, site: &EffectSite<'_>, draw: &Draw, region: Area, ambient: f32) {
     let style = draw.style;
     let count = draw.shapes.len().min(MAX_PIECES);
-    let mut out = Vec::with_capacity(HEAD_FLOATS + SHAPE_FLOATS * MAX_PIECES);
-    out.extend(site.origin);
-    out.extend(site.size.map(float));
-    out.extend(region);
-    out.extend([
+    write(out, &site.origin);
+    write(out, &site.size.map(float));
+    write(out, &region);
+    let numbers = [
         site.scale,
         u16::try_from(count).map_or(0.0, f32::from),
         if site.srgb_blend { 1.0 } else { 0.0 },
@@ -417,10 +534,11 @@ fn pack(site: &EffectSite<'_>, draw: &Draw, region: Area, ambient: f32) -> Vec<f
         BLEED * site.scale,
         ambient,
         style.liquid,
-    ]);
-    out.extend(site.fade_stops);
-    out.extend(site.instance.clip);
-    out.extend(site.instance.fade.map(f32::from_bits));
+    ];
+    write(out, &numbers);
+    write(out, &site.fade_stops);
+    write(out, &site.instance.clip);
+    write(out, &site.instance.fade.map(f32::from_bits));
     for shape in draw.shapes.iter().take(MAX_PIECES) {
         for part in [
             shape.rect,
@@ -431,11 +549,10 @@ fn pack(site: &EffectSite<'_>, draw: &Draw, region: Area, ambient: f32) -> Vec<f
             shape.touch,
             shape.more,
         ] {
-            out.extend(part);
+            write(out, &part);
         }
     }
-    out.resize(HEAD_FLOATS + SHAPE_FLOATS * MAX_PIECES, 0.0);
-    out
+    out.resize(usize::try_from(STEPS).unwrap_or(0), 0);
 }
 
 /// Whole pixels in a length that is not negative.
@@ -456,17 +573,16 @@ fn float(pixels: u32) -> f32 {
     pixels as f32
 }
 
-fn bytes(values: &[f32]) -> Vec<u8> {
-    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+fn write(out: &mut Vec<u8>, values: &[f32]) {
+    out.extend(values.iter().flat_map(|v| v.to_le_bytes()));
 }
 
 /// Records the blur, one render pass per step.
 struct Steps<'a> {
-    device: &'a wgpu::Device,
     encoder: &'a mut wgpu::CommandEncoder,
-    pipelines: &'a Pipelines,
-    uniforms: &'a wgpu::Buffer,
-    data: Vec<[f32; STEP_FLOATS]>,
+    /// The uniforms of the group, which each step adds its own to.
+    block: &'a mut Vec<u8>,
+    /// Where they will lie in the buffer.
     start: u64,
     /// Whether the source of the next step holds encoded values, as the picture of a window that
     /// blends in sRGB does. Light is blurred, not its encoding, so the first step decodes them.
@@ -477,33 +593,28 @@ impl Steps<'_> {
     fn run(
         &mut self,
         pipeline: &wgpu::RenderPipeline,
-        (source, area, offset): (&wgpu::TextureView, Area, [f32; 2]),
-        base: Option<&wgpu::TextureView>,
+        group: &wgpu::BindGroup,
+        (area, offset): (Area, [f32; 2]),
         (target, part): (&wgpu::TextureView, Area),
         share: f32,
     ) {
         let [x, y, w, h] = area;
-        let at = self.start + ALIGN * self.data.len() as u64;
-        self.data.push([
-            offset[0],
-            offset[1],
-            share,
-            if self.encoded { 1.0 } else { 0.0 },
-            x + 0.5,
-            y + 0.5,
-            x + w - 0.5,
-            y + h - 0.5,
-        ]);
-        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("glass blur"),
-            layout: &self.pipelines.step_layout,
-            entries: &[
-                uniform(self.uniforms, (STEP_FLOATS * 4) as u64),
-                view(1, source),
-                view(2, base.unwrap_or(source)),
-                sampler(3, &self.pipelines.sampler),
+        let at = self.start + self.block.len() as u64;
+        write(
+            self.block,
+            &[
+                offset[0],
+                offset[1],
+                share,
+                if self.encoded { 1.0 } else { 0.0 },
+                x + 0.5,
+                y + 0.5,
+                x + w - 0.5,
+                y + h - 0.5,
             ],
-        });
+        );
+        self.block
+            .resize(self.block.len().next_multiple_of(ALIGN_BYTES), 0);
         let mut pass = self.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("glass blur"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -522,7 +633,7 @@ impl Steps<'_> {
         });
         pass.set_scissor_rect(0, 0, pixels(part[2]).max(1), pixels(part[3]).max(1));
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &group, &[u32::try_from(at).unwrap_or(0)]);
+        pass.set_bind_group(0, group, &[u32::try_from(at).unwrap_or(0)]);
         pass.draw(0..3, 0..1);
     }
 }
@@ -576,12 +687,56 @@ impl Textures {
             size,
             down: (0..LEVELS).map(level).collect(),
             up: (0..LEVELS - 1).map(level).collect(),
+            groups: Vec::new(),
+            idle: 0,
+            loose: 0,
         }
+    }
+
+    /// Eight bytes a texel, in every level of both chains.
+    fn bytes(&self) -> u64 {
+        let level = |index: usize| -> u64 {
+            let sides = self.size.map(|v| u64::from((v >> index).max(1)));
+            sides.iter().product::<u64>() * 8
+        };
+        (0..self.down.len()).map(level).sum::<u64>() + (0..self.up.len()).map(level).sum::<u64>()
+    }
+
+    fn view(&self, level: Level) -> Option<&wgpu::TextureView> {
+        match level {
+            Level::Down(index) => self.down.get(index),
+            Level::Up(index) => self.up.get(index),
+        }
+    }
+
+    /// The bind group for `reads`, made when it is first asked for.
+    fn group(
+        &mut self,
+        device: &wgpu::Device,
+        pipelines: &Pipelines,
+        uniforms: &wgpu::Buffer,
+        reads: Reads,
+    ) -> Option<wgpu::BindGroup> {
+        if let Some((_, group)) = self.groups.iter().find(|(made, _)| *made == reads) {
+            return Some(group.clone());
+        }
+        let group = match reads {
+            Reads::Step { source, base } => {
+                let views = [self.view(source)?, self.view(base)?];
+                pipelines.reads(device, uniforms, views, None)
+            }
+            Reads::Glass { frost, ambient } => {
+                let views = [self.down.first()?, self.view(frost)?];
+                pipelines.reads(device, uniforms, views, self.view(ambient))
+            }
+        };
+        self.groups.push((reads, group.clone()));
+        Some(group)
     }
 }
 
 impl Pipelines {
-    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+    fn new(device: &wgpu::Device) -> Self {
         rune::gpu::register_wgsl_compiler();
         let block = |size: u64| wgpu::BindGroupLayoutEntry {
             binding: 0,
@@ -627,12 +782,7 @@ impl Pipelines {
         );
         let step_layout = layout(
             "glass blur",
-            &[
-                block((STEP_FLOATS * 4) as u64),
-                texture(1),
-                texture(2),
-                sampling(3),
-            ],
+            &[block(STEP_BYTES), texture(1), texture(2), sampling(3)],
         );
         let module = |label, source: String| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -645,50 +795,12 @@ impl Pipelines {
             [rune::render::CLIP_WGSL, include_str!("glass.wgsl")].concat(),
         );
         let blur = module("glass blur", include_str!("blur.wgsl").to_owned());
-        let pipeline = |module: &wgpu::ShaderModule, entry, layout, format, over: bool| {
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(entry),
-                bind_group_layouts: &[Some(layout)],
-                immediate_size: 0,
-            });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module,
-                    entry_point: Some("vs"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module,
-                    entry_point: Some(entry),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: over.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: if over {
-                        wgpu::PrimitiveTopology::TriangleStrip
-                    } else {
-                        wgpu::PrimitiveTopology::TriangleList
-                    },
-                    ..wgpu::PrimitiveState::default()
-                },
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
+        let step = |entry| pipeline(device, &blur, entry, &step_layout, HALF_FLOAT, false);
         Self {
-            format,
-            glass: pipeline(&glass, "fs", &glass_layout, format, true),
-            down: pipeline(&blur, "down", &step_layout, HALF_FLOAT, false),
-            up: pipeline(&blur, "up", &step_layout, HALF_FLOAT, false),
+            glass: Vec::new(),
+            down: step("down"),
+            up: step("up"),
+            glass_module: glass,
             glass_layout,
             step_layout,
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
@@ -699,6 +811,108 @@ impl Pipelines {
             }),
         }
     }
+
+    /// The pipeline that draws the glass into targets of `format`.
+    fn glass(&self, format: wgpu::TextureFormat) -> Option<&wgpu::RenderPipeline> {
+        self.glass
+            .iter()
+            .find_map(|(made, pipeline)| (*made == format).then_some(pipeline))
+    }
+
+    /// Makes that pipeline if there is none. A window and the layers in it can have different
+    /// formats, so those used last are kept side by side.
+    fn need(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
+        if self.glass(format).is_some() {
+            return;
+        }
+        if self.glass.len() >= FORMATS {
+            self.glass.remove(0);
+        }
+        let (module, layout) = (&self.glass_module, &self.glass_layout);
+        let made = pipeline(device, module, "fs", layout, format, true);
+        self.glass.push((format, made));
+    }
+
+    /// A bind group over `uniforms`: of the last draw if there is a texture for the light around,
+    /// and else of a step.
+    fn reads(
+        &self,
+        device: &wgpu::Device,
+        uniforms: &wgpu::Buffer,
+        [first, second]: [&wgpu::TextureView; 2],
+        ambient: Option<&wgpu::TextureView>,
+    ) -> wgpu::BindGroup {
+        let make = |label, layout, entries: &[wgpu::BindGroupEntry<'_>]| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout,
+                entries,
+            })
+        };
+        let (first, second) = (view(1, first), view(2, second));
+        if let Some(ambient) = ambient {
+            let block = uniform(uniforms, GROUP_BYTES);
+            let entries = [
+                block,
+                first,
+                second,
+                view(3, ambient),
+                sampler(4, &self.sampler),
+            ];
+            make("glass", &self.glass_layout, &entries)
+        } else {
+            let block = uniform(uniforms, STEP_BYTES);
+            let entries = [block, first, second, sampler(3, &self.sampler)];
+            make("glass blur", &self.step_layout, &entries)
+        }
+    }
+}
+
+fn pipeline(
+    device: &wgpu::Device,
+    module: &wgpu::ShaderModule,
+    entry: &str,
+    layout: &wgpu::BindGroupLayout,
+    format: wgpu::TextureFormat,
+    over: bool,
+) -> wgpu::RenderPipeline {
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(entry),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(entry),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("vs"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some(entry),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: over.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: if over {
+                wgpu::PrimitiveTopology::TriangleStrip
+            } else {
+                wgpu::PrimitiveTopology::TriangleList
+            },
+            ..wgpu::PrimitiveState::default()
+        },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 #[cfg(test)]
@@ -732,6 +946,10 @@ pub(crate) mod screens {
     cells[id.x] = vec4(p + pull(f, matter(p)) * cells[id.x].z, f.d, 0.0);
 }
 ";
+
+    fn bytes(values: &[f32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
 
     /// One of the entry points above, ready to run many times.
     pub(crate) struct Kernel<'a> {
@@ -856,6 +1074,85 @@ pub(crate) mod screens {
             out[17] = 1.0;
         }
         out
+    }
+
+    #[test]
+    fn groups_get_textures_of_about_their_own_size() {
+        let Some(gpu) = Gpu::test_headless() else {
+            return;
+        };
+        let area = |[w, h]: [u32; 2]| w * h;
+        // A wide group, a tall one, two small ones, and more shapes than there are sets.
+        let all = [
+            [224, 64],
+            [64, 160],
+            [64, 64],
+            [32, 64],
+            [480, 32],
+            [32, 480],
+        ];
+        for count in 1..=all.len() {
+            let mut sets = Vec::new();
+            let mut found = Vec::new();
+            for _ in 0..3 * IDLE_FRAMES {
+                age(&mut sets);
+                found.clear();
+                for &size in &all[..count] {
+                    let set = fitting(&mut sets, &gpu.device, size, size).unwrap();
+                    assert!(set.size[0] >= size[0] && set.size[1] >= size[1]);
+                    found.push((size, set.size));
+                    assert!(sets.len() <= SETS);
+                }
+            }
+            for &(size, given) in &found {
+                let own = area(given) <= 2 * area(size);
+                assert!(count > SETS || own, "{given:?} for {size:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn room_for_many_groups_goes_when_they_do() {
+        let Some(gpu) = Gpu::test_headless() else {
+            return;
+        };
+        let renderer = rune::render::Renderer::new(&gpu.device, wgpu::TextureFormat::Bgra8Unorm);
+        let key = renderer.device_key();
+        let mut painter = Painter::default();
+        let room = |painter: &Painter| painter.uniforms.as_ref().map_or(0, |(_, room)| *room);
+        for (groups, wanted) in [(9, 16), (3, 4), (0, 0), (1, 1)] {
+            for _ in 0..=IDLE_FRAMES {
+                painter.begin(&gpu.device, key, groups);
+                assert!(room(&painter) >= groups);
+            }
+            assert_eq!(room(&painter), wanted);
+        }
+    }
+
+    #[test]
+    fn a_window_and_its_layers_keep_their_pipelines() {
+        let Some(gpu) = Gpu::test_headless() else {
+            return;
+        };
+        let window = wgpu::TextureFormat::Bgra8Unorm;
+        let mut pipelines = Pipelines::new(&gpu.device);
+        pipelines.need(&gpu.device, window);
+        pipelines.need(&gpu.device, HALF_FLOAT);
+        let formats = |pipelines: &Pipelines| -> Vec<_> {
+            pipelines.glass.iter().map(|(format, _)| *format).collect()
+        };
+        for format in [window, HALF_FLOAT, window] {
+            pipelines.need(&gpu.device, format);
+            assert_eq!(formats(&pipelines), [window, HALF_FLOAT]);
+        }
+        for format in [
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureFormat::Bgra8UnormSrgb,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+        ] {
+            pipelines.need(&gpu.device, format);
+            assert!(pipelines.glass(format).is_some() && pipelines.glass.len() <= FORMATS);
+        }
     }
 
     /// Numbers from 0 to 1 that look random and are the same in every run.

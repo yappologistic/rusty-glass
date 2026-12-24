@@ -134,7 +134,8 @@ mod screens {
         rig.frames(2);
         let small = bytes(&rig);
         // Half the window in each direction rounded up to 64 pixels, half floats, two chains.
-        assert!(small > 0 && small <= 160 * 160 * 8 * 2 * 4 / 3, "{small}");
+        let most = 160 * 160 * 8 * 2 * 4 / 3;
+        assert!(small > 0 && small <= most, "{small}");
         // Every size on the way must not add up.
         for step in 0..40_u8 {
             let size = 240.0 + f32::from(step) * 20.0;
@@ -142,7 +143,8 @@ mod screens {
             rig.frames(1);
         }
         let large = bytes(&rig);
-        assert!(large > small && large < 9 * small, "{small} to {large}");
+        // At twice the scale the same glass has four times the pixels.
+        assert!(large > small && large < 4 * most, "{small} to {large}");
         rig.stepper.resize((240.0, 260.0), 1.0).unwrap();
         rig.frames(250);
         assert_eq!(bytes(&rig), small);

@@ -9,6 +9,7 @@ mod material3;
 mod odd;
 mod opening;
 mod outline;
+mod resources;
 mod rig;
 mod screens;
 mod smooth;
