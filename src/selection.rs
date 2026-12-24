@@ -12,7 +12,7 @@
 use std::fmt;
 use std::rc::{Rc, Weak};
 
-use rune::{Color, El, Live, Tx};
+use rune::{Color, Direction, El, Live, Tx};
 
 use crate::env::Env;
 use crate::motion::{LEAD, TRAIL, Value};
@@ -30,7 +30,8 @@ struct Cell {
     make: Make,
 }
 
-/// A row or column of choices with one marked.
+/// A row or column of choices with one marked. A row runs from left to right in the order it is
+/// written, also where Rune mirrors what is around it: write it the other way round there.
 ///
 /// ```
 /// use rune::{Color, El, TextStyle, text};
@@ -267,6 +268,8 @@ impl Selection {
         }
         // The first two are pictures of the third, which has the names and takes the presses.
         line()
+            // The marker is placed from the left, so nothing here may be mirrored.
+            .dir(Direction::Ltr)
             .child(
                 below
                     .absolute(0.0, 0.0)

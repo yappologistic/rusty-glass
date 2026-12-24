@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use rune::compose::CpuFrame;
 use rune::render::cpu_boot::CpuPainter;
-use rune::{App, AppSpec, Color, Cx, El, Key, KeyEvent, Mods, Runtime, TouchPhase};
+use rune::{App, AppSpec, Color, Cx, Direction, El, Key, KeyEvent, Mods, Runtime, TouchPhase};
 use rusty_glass::{Env, Glass, GlassPass, Selection, Stage};
 
 use crate::rig::{Dice, grey};
@@ -509,6 +509,47 @@ fn a_press_ends_when_the_button_is_no_longer_there_to_end_it() {
             let new = fresh.paint(0.0, true);
             let off = old.iter().zip(&new).map(|(a, b)| a.abs_diff(*b)).max();
             assert!(off < Some(3), "way {way}, down {down}: off by {off:?}");
+        }
+    }
+}
+
+/// Rune mirrors rows where text runs from right to left. The marker has to go with its choice.
+#[test]
+fn a_marker_covers_its_choice_from_right_to_left() {
+    #[derive(Default)]
+    struct One(Stage, usize, bool);
+    let view = |state: &One, _: &mut Cx<One>| {
+        let mut group = state.0.group("bar");
+        let bar = group.piece("bar", Glass::regular(Color::WHITE, Color::BLACK));
+        let mut choices = Selection::new(&state.0, "tabs", Some(state.1), &bar.ink());
+        choices = choices.marker(Color::srgb(0x00ff_0000), Color::WHITE);
+        for length in [40.0, 70.0, 100.0] {
+            choices = choices.cell(length, "cell", |_| rune::el());
+        }
+        let choices = choices.on_choose(|state: &mut One, index, _| state.1 = index);
+        let bar = bar.size(220.0, 48.0).child(choices).el();
+        let page = rune::el().w_full().h_full().fill(grey(0.5));
+        let page = page.child(rune::row().absolute(20.0, 20.0).child(group.el(bar)));
+        page.dir([Direction::Ltr, Direction::Rtl][usize::from(state.2)])
+    };
+    for mirrored in [false, true] {
+        for index in 0..3 {
+            let state = One(Stage::new(), index, mirrored);
+            let mut rig = Bare::new(state, view, |state| &state.0);
+            rig.rest();
+            let (x, y) = rig.runtime.find(&format!("tabs/{index}")).unwrap();
+            let pixels = rig.paint(0.0, true);
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a point in a small window"
+            )]
+            let at = (y as usize * 360 + x as usize) * 4;
+            let [blue, green, red] = [pixels[at], pixels[at + 1], pixels[at + 2]];
+            assert!(
+                red > 200 && green < 60 && blue < 60,
+                "{index}, {mirrored}: no marker"
+            );
         }
     }
 }
