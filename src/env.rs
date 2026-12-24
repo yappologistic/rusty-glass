@@ -16,7 +16,7 @@ pub(crate) const FROSTED: f32 = 0.25;
 /// [`Stage::set_env`](crate::Stage::set_env).
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "four independent answers of the system"
+    reason = "independent answers of the system"
 )]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Env {
@@ -26,6 +26,11 @@ pub struct Env {
     pub reduced_transparency: bool,
     /// Glass is solid with an outline in its ink.
     pub increased_contrast: bool,
+    /// Every piece has a thin outline in its ink and stays the glass it is, for people who want to
+    /// see where a control ends. macOS 27 has this as a setting of its own, Show Borders
+    /// (<https://developer.apple.com/documentation/swiftui/environmentvalues/accessibilityshowborders>).
+    /// Rune does not ask the system for it, so [`Env::of`] says no and the application may offer it.
+    pub show_borders: bool,
     /// Glass recedes in a window that is not in use.
     pub focused: bool,
     /// How much glass, from 0 to 1. At 0 it is as solid as with
@@ -46,6 +51,7 @@ impl Default for Env {
             reduced_motion: false,
             reduced_transparency: false,
             increased_contrast: false,
+            show_borders: false,
             focused: true,
             strength: TUNED,
             ring: Color::WHITE,
@@ -60,6 +66,7 @@ impl Env {
             reduced_motion: cx.is_reduced_motion(),
             reduced_transparency: cx.system_reduced_transparency(),
             increased_contrast: cx.system_increased_contrast(),
+            show_borders: false,
             focused: cx.window_focused(),
             strength: TUNED,
             ring,
@@ -110,34 +117,42 @@ pub(crate) struct Air {
     focus: f32,
     /// 1 when the outline of increased contrast is there.
     outline: f32,
+    /// 1 when the thin line round every piece is there.
+    line: f32,
 }
 
 impl From<&Env> for Air {
     fn from(env: &Env) -> Self {
-        let [strength, focus, outline] = Weather::targets(env);
+        let [strength, focus, outline, line] = Weather::targets(env);
         Self {
             reduced_motion: env.reduced_motion,
             contrast: env.increased_contrast,
             strength,
             focus,
             outline,
+            line,
         }
     }
 }
 
 /// The values of [`Air`] on their springs.
 #[derive(Debug, Default)]
-pub(crate) struct Weather(Option<[Value; 3]>);
+pub(crate) struct Weather(Option<[Value; 4]>);
 
 impl Weather {
-    fn targets(env: &Env) -> [f32; 3] {
+    fn targets(env: &Env) -> [f32; 4] {
         let strength = if env.reduced_transparency || !env.strength.is_finite() {
             0.0
         } else {
             env.strength.clamp(0.0, 1.0)
         };
         let part = |on: bool| if on { 1.0 } else { 0.0 };
-        [strength, part(env.focused), part(env.increased_contrast)]
+        [
+            strength,
+            part(env.focused),
+            part(env.increased_contrast),
+            part(env.show_borders),
+        ]
     }
 
     /// Takes over new targets. The first ones are there at once: nothing was seen before.
@@ -167,7 +182,8 @@ impl Weather {
     pub(crate) fn air(&self, env: &Env) -> Air {
         let mut air = Air::from(env);
         if let Some(values) = &self.0 {
-            [air.strength, air.focus, air.outline] = values.map(|value| value.at.clamp(0.0, 1.0));
+            [air.strength, air.focus, air.outline, air.line] =
+                values.map(|value| value.at.clamp(0.0, 1.0));
         }
         air
     }
@@ -219,7 +235,7 @@ impl Air {
             liquid: along([0.0, 0.0, 1.0, 2.0], self.strength) * glass,
             rim: along(RIM, self.strength) * rim * glass,
             shadow,
-            border: BORDER * self.outline,
+            border: (BORDER * self.outline).max(LINE * self.line),
             frost: frost * along(FROST, self.strength),
             around: frost,
         }
@@ -228,6 +244,8 @@ impl Air {
 
 /// Points of the outline in the ink that increased contrast draws.
 const BORDER: f32 = 1.5;
+/// The same for people who only want to see the edges.
+const LINE: f32 = 1.0;
 
 #[cfg(test)]
 mod tests {

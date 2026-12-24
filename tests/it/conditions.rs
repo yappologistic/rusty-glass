@@ -232,3 +232,30 @@ fn light_under_a_press_goes_on_into_the_piece_beside() {
     assert!(near > 8.0, "only {near} beside the press");
     assert!(far < near * 0.5, "{far} at the far end, {near} beside");
 }
+
+#[test]
+fn borders_are_shown_without_taking_the_glass_away() {
+    let glass = Glass::regular(grey(0.97), grey(0.09));
+    let Some(mut rig) = rig(glass) else {
+        return;
+    };
+    let bare = show(&mut rig, 4, glass, at(0.5));
+    let lined = show(
+        &mut rig,
+        4,
+        glass,
+        Env {
+            show_borders: true,
+            ..at(0.5)
+        },
+    );
+    let x = BAR[0] + BAR[1] * 0.5;
+    for y in [TOP, TOP + HEIGHT - 1.0] {
+        let line = contrast(lined.colour(x + 0.5, y + 0.5), grey(0.09));
+        assert!(line < 1.5, "the line is not in the ink at {y}: {line}");
+    }
+    for y in 4..48_u8 {
+        let at = |picture: &Picture| picture.level(x, TOP + f32::from(y) + 0.5);
+        assert!((at(&bare) - at(&lined)).abs() < 1.0, "it changed at {y}");
+    }
+}
