@@ -1,4 +1,9 @@
-//! A soft end for content that scrolls under a bar.
+//! The end of content that scrolls under a bar: a soft one or a hard one.
+//!
+//! Soft is for glass that floats over a list and brings its own ground. Hard is for text that stands
+//! beside the glass with nothing under it, for the pinned head of a table, and for a bar with many
+//! controls. Use one of them in a list, never both, and none where nothing scrolls under anything
+//! (<https://developer.apple.com/design/human-interface-guidelines/scroll-views#Scroll-edge-effects>).
 //!
 //! Rune can fade the end of a scrolled list with a mask, which costs a layer the size of the
 //! list, or blur it, which costs a pyramid. This lays a gradient of the page's own colour over
@@ -19,6 +24,10 @@ const LAST: f32 = 16.0;
 /// Stops along a fade. The curve is a smoothstep, which has no visible start or end, and 6
 /// straight pieces of it cannot be told from it.
 const STOPS: u8 = 6;
+
+/// Opacity of the hard end. Quiet text in 0.75 of sRGB on a page of 0.1, or the other way round,
+/// keeps 4.5 to 1 on it, whatever scrolls underneath, and something can still be seen to scroll.
+const HARD: f32 = 0.94;
 
 /// Which end of the scrolled area.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,12 +64,34 @@ pub fn scroll_edge(edge: Edge, surface: Color, height: f32, beyond: f32) -> El {
         .chain([(1.0, surface)])
         .collect();
     // An angle of pi runs from top to bottom.
-    let (angle, area) = match edge {
-        Edge::Top => (0.0, rune::el().pin(Some(0.0), Some(0.0), Some(0.0), None)),
-        Edge::Bottom => (PI, rune::el().pin(Some(0.0), None, Some(0.0), Some(0.0))),
+    let angle = match edge {
+        Edge::Top => 0.0,
+        Edge::Bottom => PI,
     };
-    area.h(height)
-        .linear_gradient(angle, &stops)
+    strip(edge, height).linear_gradient(angle, &stops)
+}
+
+/// The hard end of a scrolled area, full width and `height` points high: the page's own colour, nearly
+/// opaque and even from the end to a straight boundary.
+///
+/// Put it where [`scroll_edge`] would be, and let it end where the bar does. `surface` is the
+/// colour of the page. The page's own ink can be read on it over any content. It takes no input.
+pub fn hard_scroll_edge(edge: Edge, surface: Color, height: f32) -> El {
+    strip(edge, height.max(1.0)).fill(Color {
+        a: surface.a * HARD,
+        ..surface
+    })
+}
+
+/// An area at that end which takes no input.
+fn strip(edge: Edge, height: f32) -> El {
+    let (top, bottom) = match edge {
+        Edge::Top => (Some(0.0), None),
+        Edge::Bottom => (None, Some(0.0)),
+    };
+    rune::el()
+        .pin(Some(0.0), top, Some(0.0), bottom)
+        .h(height)
         .inert()
         .a11y_hidden()
 }

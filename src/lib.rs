@@ -16,7 +16,7 @@ pub mod shape;
 mod stage;
 
 pub use compositor::{GlassCompositor, GlassPass, Warming, warm};
-pub use edge::{Edge, scroll_edge};
+pub use edge::{Edge, hard_scroll_edge, scroll_edge};
 pub use env::Env;
 pub use group::{Group, Piece};
 pub use material::{BODY_CONTRAST, Glass, SYMBOL_CONTRAST, Variant};

@@ -1,7 +1,7 @@
 //! What glass does with the page under it and with what the person asked for, in pixels.
 
 use rune::{Color, El};
-use rusty_glass::{BODY_CONTRAST, Env, Glass, SYMBOL_CONTRAST, Variant};
+use rusty_glass::{BODY_CONTRAST, Edge, Env, Glass, SYMBOL_CONTRAST, Variant, hard_scroll_edge};
 
 use crate::rig::{Dice, Picture, Rig, State, contrast, grey};
 
@@ -257,5 +257,52 @@ fn borders_are_shown_without_taking_the_glass_away() {
     for y in 4..48_u8 {
         let at = |picture: &Picture| picture.level(x, TOP + f32::from(y) + 0.5);
         assert!((at(&bare) - at(&lined)).abs() < 1.0, "it changed at {y}");
+    }
+}
+
+/// A page of `paper` with content of the opposite end of the scale under both ends.
+fn ended(paper: Color, content: Color) -> El {
+    rune::el()
+        .w_full()
+        .h_full()
+        .child(
+            rune::el()
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .fill(content),
+        )
+        .child(hard_scroll_edge(Edge::Top, paper, 40.0))
+        .child(hard_scroll_edge(Edge::Bottom, paper, 30.0))
+}
+
+#[test]
+fn a_hard_end_is_even_and_can_be_written_on() {
+    // On light paper and on dark, with an ink as quiet as a theme's secondary text.
+    let light: fn(&State) -> El = |_| ended(grey(0.97), Color::BLACK);
+    let dark: fn(&State) -> El = |_| ended(grey(0.10), Color::WHITE);
+    for (view, paper, ink) in [
+        (light, grey(0.97), grey(0.30)),
+        (dark, grey(0.10), grey(0.75)),
+    ] {
+        let Some(mut rig) = Rig::new(SIZE, 1.0, |state| state.view = view) else {
+            return;
+        };
+        let picture = rig.picture();
+        let level = |y: f32| picture.level(150.0, y + 0.5);
+        for (from, to) in [(0_u8, 40_u8), (86, 116)] {
+            for y in from..to {
+                assert!((level(f32::from(y)) - level(f32::from(from))).abs() < 1.5);
+                let found = contrast(picture.colour(150.0, f32::from(y) + 0.5), ink);
+                assert!(found >= BODY_CONTRAST, "{found} at {y}");
+            }
+        }
+        // It ends at once, and what scrolls there is not touched.
+        for (inside, outside) in [(39.0, 40.0), (86.0, 85.0)] {
+            assert!((level(inside) - level(outside)).abs() > 180.0);
+            assert!((level(outside) - level(60.0)).abs() < 1.0);
+        }
+        // Something can still be seen to scroll.
+        assert!(contrast(picture.colour(150.0, 20.0), paper) > 1.02);
     }
 }
