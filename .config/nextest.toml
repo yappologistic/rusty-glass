@@ -1,0 +1,13 @@
+[profile.default]
+test-threads = 4
+slow-timeout = { period = "30s", terminate-after = 4 }
+retries = 0
+fail-fast = false
+
+[test-groups]
+# Headless GPU renders: one at a time, they share the adapter.
+gpu = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'test(/screens::/)'
+test-group = 'gpu'

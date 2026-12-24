@@ -1,0 +1,18 @@
+# Build output
+/target
+
+# Editors, profiling and patch leftovers
+*.swp
+*~
+.idea/
+.vscode/
+.zed/
+perf.data*
+*.orig
+*.rej
+
+# Local environment and secrets
+.env
+.env.*
+*.pem
+*.key
