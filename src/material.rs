@@ -29,6 +29,12 @@
 //! Liquid glass moves bright and dark content by different shares. What is far from the ink stays
 //! nearly as it is, and what is close to it is squeezed together. That also makes detail behind a
 //! line of text quieter without blurring it.
+//!
+//! Where dark glass lies on a white page, or light glass on a black one, there is no picture to show,
+//! and a thin tone over it is a grey that belongs to neither. There the glass takes more of its tone, up
+//! to half of what is left. That can only move it away from the ink. Apple says of tinted glass that
+//! its tones follow the brightness of what is behind it
+//! (<https://developer.apple.com/videos/play/wwdc2025/219/>).
 
 use rune::Color;
 
@@ -42,6 +48,11 @@ pub const BODY_CONTRAST: f32 = 4.5;
 /// Least contrast of a symbol on icon glass and on clear glass over any backdrop: WCAG 2.2 success criterion
 /// 1.4.11 for graphics (<https://www.w3.org/TR/WCAG22/#non-text-contrast>).
 pub const SYMBOL_CONTRAST: f32 = 3.0;
+
+/// The contrast to aim at, as a share of the promise, so that the promise is kept in the pixels. They
+/// are dithered, rounded to 255 levels, and carry the last of the light from the rim. Together that is
+/// up to two and a half levels, which take 4 percent.
+const SPARE: f32 = 1.04;
 
 /// Density of frosted regular glass. About half of the backdrop is enough to see that something
 /// moves behind the glass and which colour it has.
@@ -250,13 +261,14 @@ impl Look {
     /// not the density, because the lift always helps. With a tone that is itself close to the
     /// limit more density helps so little that it would leap from almost none to almost all.
     fn hold(&mut self) {
-        if self.worst(self.ink) >= self.floor {
+        let aim = SPARE * self.floor;
+        if self.worst(self.ink) >= aim {
             return;
         }
         let (mut low, mut high) = (self.lift, 1.0);
         for _ in 0..20 {
             self.lift = f32::midpoint(low, high);
-            if self.worst(self.ink) >= self.floor {
+            if self.worst(self.ink) >= aim {
                 high = self.lift;
             } else {
                 low = self.lift;
@@ -296,13 +308,15 @@ impl Look {
 
     /// The look of the same glass for people who asked for less transparency.
     fn solid(&self) -> Self {
-        Self {
+        let mut look = Self {
             density: self.density.max(SOLID),
             clear: 0.0,
             soft: 1.0,
             pool: 0.0,
             ..*self
-        }
+        };
+        look.hold();
+        look
     }
 
     /// See [`Glass::fill`].
@@ -318,12 +332,21 @@ impl Look {
     }
 
     /// See [`Glass::ink_at`]. `fill` is what else than bare glass can lie under the ink.
+    ///
+    /// On a page that is its opposite, under the pointer and in a pool, glass takes more of its
+    /// tone than the look says. So a quiet ink has to be read on the tone as well, which can lie
+    /// nearer to the ink than the lifted backdrop does.
     pub(crate) fn ink_at(&self, strength: f32, fill: Option<Encoded>) -> Color {
         let mut strength = strength.clamp(0.0, 1.0);
+        let aim = SPARE * self.floor;
         loop {
             let ink = colour::mix(self.tone, self.ink, strength);
-            let filled = fill.is_none_or(|fill| colour::contrast(fill, ink) >= self.floor);
-            if strength >= 1.0 || (filled && self.worst(ink) >= self.floor) {
+            // A strength of 1 is the ink of the glass, whatever room it leaves.
+            let filled = [Some(self.tone), fill]
+                .into_iter()
+                .flatten()
+                .all(|under| colour::contrast(under, ink) >= aim);
+            if strength >= 1.0 || (filled && self.worst(ink) >= aim) {
                 return colour::decode(ink);
             }
             strength = (strength + 0.01).min(1.0);
@@ -398,6 +421,7 @@ impl Glass {
             };
         }
         look.thicken();
+        look.hold();
         Self::between(variant, look)
     }
 
@@ -469,6 +493,7 @@ impl Glass {
             Variant::Clear => (0.0, 0.0),
         };
         self.frosted.density = self.frosted.density.max(least);
+        self.frosted.hold();
         for (look, least) in [(&mut self.look, least), (&mut self.full, full)] {
             look.density = look.density.max(least);
             // A denser tone needs less of the other step.

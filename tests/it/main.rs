@@ -1,5 +1,6 @@
 //! What the crate promises, checked through its public API.
 
+mod conditions;
 mod large;
 mod material;
 mod material3;

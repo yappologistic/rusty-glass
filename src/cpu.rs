@@ -219,11 +219,13 @@ fn glass(
             * style.lens
             * (1.0 - clear)
             * (1.0 - lerp(0.6, 0.92, liquid) * against);
-    let pool = pool * (smoothstep(0.0, 0.6, inside / half) + 2.4 * against.powi(4));
+    let apart = opposed(bright, side) * (1.0 - clear);
+    let pool = pool * lerp(smoothstep(0.0, 0.6, inside / half), 1.0, apart);
+    let dense = 1.0 - (1.0 - (density + pool).min(1.0)) * (1.0 - OPPOSED * apart);
     let before = e.map(|v| v * dim);
     e = squeeze(before, side, lift * open * presence, liquid);
     e = amber(e, before, side, liquid);
-    e = colour::mix(e, tone, (density + pool).min(1.0) * open * presence);
+    e = colour::mix(e, tone, dense * open * presence);
 
     let [nx, ny] = field.normal;
     let facing = (nx * LIGHT[0] + ny * LIGHT[1]) / nx.hypot(ny).max(1e-4);
@@ -248,7 +250,7 @@ fn glass(
     e = e.map(|v| (v - shade).max(0.0));
     e = colour::mix(e, [1.0; 3], gather);
     let edge = (inside - 0.4 * k) / (0.7 * k);
-    let fine = (-edge * edge).exp() * bright * pale * liquid * gleam;
+    let fine = (-edge * edge).exp() * bright * pale * lerp(0.6, 1.0, liquid) * gleam;
     let strongest = under.iter().fold(0.2_f32, |most, v| most.max(*v));
     let tint = under.map(|v| lerp(1.0, v / strongest, 0.3));
     e = colour::mix(e, tint, (light * 1.25).clamp(0.0, 1.0) * (1.0 - fine));
@@ -280,6 +282,18 @@ fn strengthen(e: Encoded, grey: f32, by: f32, liquid: f32) -> Encoded {
     let more = (by - 1.0).max(0.0);
     let gain = lerp(by, 1.0 + more * room / (more + room).max(1e-3), liquid);
     from.map(|v| (grey + v * gain).clamp(0.0, 1.0))
+}
+
+/// Tone that glass gains on a page that is its opposite, `OPPOSED` in the shader.
+const OPPOSED: f32 = 0.5;
+
+fn opposed(bright: f32, side: f32) -> f32 {
+    let level = bright.sqrt();
+    lerp(
+        smoothstep(0.75, 0.95, level),
+        1.0 - smoothstep(0.1, 0.27, level),
+        side,
+    )
 }
 
 /// How much green a darkened yellow gives up, `AMBER` in the shader.

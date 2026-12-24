@@ -389,6 +389,17 @@ fn amber(e: vec3<f32>, before: vec3<f32>, side: f32) -> vec3<f32> {
     return e - vec3(0.0, AMBER * yellow * lost * (1.0 - side) * liquid(), 0.0);
 }
 
+// How far the page is the opposite of the glass: 1 where dark glass lies on a white page or light
+// glass on a black one. There is no picture to show there, and thin glass is a dull grey that is
+// neither page nor theme, so it takes more of its tone. From 0.27 to 0.75 of sRGB, where most of a
+// picture is, it is nothing. `sqrt` is close to the sRGB curve.
+const OPPOSED: f32 = 0.5;
+
+fn opposed(bright: f32, side: f32) -> f32 {
+    let level = sqrt(bright);
+    return mix(smoothstep(0.75, 0.95, level), 1.0 - smoothstep(0.1, 0.27, level), side);
+}
+
 fn noise(p: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
@@ -464,17 +475,21 @@ fn noise(p: vec2<f32>) -> f32 {
     let brim = clamp(1.0 - inside / (depth * (1.0 - 0.3 * liquid - 0.1 * beyond())), 0.0, 1.0);
     let open = 1.0 - mix(0.34, 0.5, liquid) * brim * brim * g.lens * (1.0 - m.fx.w) * (1.0 - mix(0.6, 0.92, liquid) * against);
     // The pool under a symbol follows the outline, as the thickness of a lens does, and is even
-    // before the diagonals of a rounded box begin, where the distance has a ridge. Glass with a pool
-    // is thin, and on a page that is its opposite, with little to see, it would be a dull grey. There
-    // it gets denser all over.
-    let pool = m.pool * (smoothstep(0.0, 0.6, inside / m.half) + 2.4 * pow(against, 4.0));
+    // before the diagonals of a rounded box begin, where the distance has a ridge. On a page that is
+    // the opposite of the glass it would be a smudge, and there it is even from edge to edge.
+    // Read from the frost, which is drawn up again step by step: the ambient picture is so coarse
+    // that the facets between its texels would show.
+    let ground = clamp(dot(colour_of(look_up(frost, p, 0.5)), vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    let apart = opposed(ground, m.more.x) * (1.0 - m.fx.w);
+    let pool = m.pool * mix(smoothstep(0.0, 0.6, inside / m.half), 1.0, apart);
+    let dense = 1.0 - (1.0 - min(m.tone.a + pool, 1.0)) * (1.0 - OPPOSED * apart);
     var e = encode(c);
     let grey = dot(e, vec3(0.2126, 0.7152, 0.0722));
     e = strengthen(e, grey, mix(1.0, m.chroma, presence));
     // Clear glass takes brightness from bright content only. `Look::extremes` has the same numbers.
     e *= 1.0 - 0.36 * m.fx.w * smoothstep(0.3, 1.0, grey);
     e = amber(squeeze(e, m.more.x, m.ink.a * open * presence), e, m.more.x);
-    e = mix(e, m.tone.rgb, min(m.tone.a + pool, 1.0) * open * presence);
+    e = mix(e, m.tone.rgb, dense * open * presence);
 
     // Light runs along the edge where it faces the light above and to the left, and once more
     // opposite, where it leaves the glass. A thin bright line, and a wider soft one under it. It
@@ -507,7 +522,7 @@ fn noise(p: vec2<f32>) -> f32 {
     e = e + (vec3(1.0) - e) * gather;
     // On a page as bright as the glass no light can be seen. What draws a real drop there is the
     // thin dark line in which it bends the page away.
-    let fine = exp(-pow((inside - 0.4 * k) / (0.7 * k), 2.0)) * bright * pale * liquid * g.rim * presence;
+    let fine = exp(-pow((inside - 0.4 * k) / (0.7 * k), 2.0)) * bright * pale * mix(0.6, 1.0, liquid) * g.rim * presence;
     e = e + (tint - e) * clamp(light * 1.25, 0.0, 1.0) * (1.0 - fine);
     e -= 0.10 * fine * (1.25 - 0.5 * facing);
 

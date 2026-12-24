@@ -658,13 +658,15 @@ fn a_new_strength_glides_and_asks_for_no_rebuild() {
     };
     set_strength(&mut rig, 0.0);
     let from = rig.picture().level(110.0, 80.0);
-    set_strength(&mut rig, 1.0);
+    // Up to here the brightness goes evenly with the strength, so it shows how the strength moves.
+    let aim = 0.25;
+    set_strength(&mut rig, aim);
     let to = rig.picture().level(110.0, 80.0);
     set_strength(&mut rig, 0.0);
     let views = rig.stepper.state().views.get();
     rig.stepper.update(|state, _| {
         state.env = Some(Env {
-            strength: 1.0,
+            strength: aim,
             ..Env::default()
         });
     });

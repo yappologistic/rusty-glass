@@ -1,0 +1,214 @@
+//! What glass does with the page under it and with what the person asked for, in pixels.
+
+use rune::{Color, El};
+use rusty_glass::{BODY_CONTRAST, Env, Glass, SYMBOL_CONTRAST, Variant};
+
+use crate::rig::{Dice, Picture, Rig, State, contrast, grey};
+
+const SIZE: (f32, f32) = (296.0, 116.0);
+/// Where the bar and the button beside it stand.
+const TOP: f32 = 32.0;
+const BAR: [f32; 2] = [24.0, 176.0];
+const BUTTON: [f32; 2] = [208.0, 64.0];
+const HEIGHT: f32 = 52.0;
+
+/// A bar and a button of the same glass over the page of `round`.
+fn over_pages(state: &State) -> El {
+    let whole = || rune::el().absolute(0.0, 0.0).w_full().h_full();
+    let ground = match state.round {
+        0 => whole().fill(Color::WHITE),
+        1 => whole().fill(Color::BLACK),
+        2 => whole().fill(grey(0.5)),
+        3 => whole().fill(Color::srgb(0x00ff_e000)),
+        // Fine lines, as text has them.
+        _ => (0..74_u8).fold(whole().fill(Color::WHITE), |ground, line| {
+            ground.child(
+                rune::el()
+                    .absolute(f32::from(line) * 4.0, 0.0)
+                    .size(2.0, SIZE.1)
+                    .fill(Color::BLACK),
+            )
+        }),
+    };
+    let mut group = state.glass.group("bar");
+    let mut row = rune::row().gap(BUTTON[0] - BAR[0] - BAR[1]);
+    for (key, [_, width]) in [("bar", BAR), ("button", BUTTON)] {
+        let piece = group.piece(key, state.quiet).size(width, HEIGHT).pill();
+        row = row.child(piece.label(key).on_press(|_: &mut State| {}).el());
+    }
+    let glass = rune::row().absolute(BAR[0], TOP).child(group.el(row));
+    rune::el().w_full().h_full().child(ground).child(glass)
+}
+
+const PAGES: usize = 5;
+
+fn rig(glass: Glass) -> Option<Rig> {
+    Rig::new(SIZE, 1.0, |state| {
+        state.view = over_pages;
+        state.quiet = glass;
+    })
+}
+
+fn at(strength: f32) -> Env {
+    Env {
+        strength,
+        ..Env::default()
+    }
+}
+
+fn show(rig: &mut Rig, page: usize, glass: Glass, env: Env) -> Picture {
+    rig.stepper.update(|state, _| {
+        state.round = page;
+        state.quiet = glass;
+        state.env = Some(env);
+    });
+    rig.frames(2);
+    rig.stepper.runtime_mut().state.glass.settle();
+    rig.frames(2);
+    rig.picture()
+}
+
+/// The least contrast of `ink` where a line of text stands on the bar, or a symbol on the button.
+fn least(picture: &Picture, words: bool, ink: Color) -> f32 {
+    let ([left, width], margin, high) = if words {
+        (BAR, 20.0, 18.0)
+    } else {
+        (BUTTON, 20.0, 24.0)
+    };
+    let mut found = f32::MAX;
+    let mut y = TOP + (HEIGHT - high) * 0.5 + 0.5;
+    let end = y + high;
+    while y < end {
+        let mut x = left + margin + 0.5;
+        while x < left + width - margin {
+            found = found.min(contrast(picture.colour(x, y), ink));
+            x += 1.0;
+        }
+        y += 1.0;
+    }
+    found
+}
+
+#[test]
+fn ink_can_be_read_in_pixels_under_every_condition() {
+    let start = Glass::clear();
+    let Some(mut rig) = rig(start) else {
+        return;
+    };
+    let mut dice = Dice::new(11);
+    let mut glasses = vec![Glass::clear()];
+    let theme = [(grey(0.97), grey(0.09)), (grey(0.15), grey(0.94))];
+    let random = (0..3).map(|_| (dice.colour(), dice.colour()));
+    // Tones in the middle are where a quiet ink has the least room.
+    let middle = [(grey(0.47), Color::BLACK), (grey(0.45), Color::WHITE)];
+    for (tone, ink) in theme.into_iter().chain(middle).chain(random) {
+        for glass in [Glass::regular(tone, ink), Glass::icon(tone, ink)] {
+            glasses.extend([glass, glass.prominent()]);
+        }
+    }
+    let away = Env {
+        focused: false,
+        ..Env::default()
+    };
+    let solid = Env {
+        reduced_transparency: true,
+        ..Env::default()
+    };
+    let strong = Env {
+        increased_contrast: true,
+        ..Env::default()
+    };
+    for glass in glasses {
+        let words = glass.variant() == Variant::Regular;
+        let floor = if words {
+            BODY_CONTRAST
+        } else {
+            SYMBOL_CONTRAST
+        };
+        for env in [at(0.25), at(0.5), at(1.0), away, solid, strong] {
+            for page in 0..PAGES {
+                let picture = show(&mut rig, page, glass, env);
+                let full = env.ink_at(&glass, 1.0);
+                for ink in [full, env.ink_at(&glass, 0.6)] {
+                    let found = least(&picture, words, ink);
+                    assert!(
+                        found >= floor,
+                        "{found} of {floor} on page {page}, {env:?}, {glass:?}"
+                    );
+                }
+                if env.increased_contrast {
+                    // Black or white, as Apple's glass is then.
+                    assert!(least(&picture, words, full) > 20.0, "{glass:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn on_a_page_that_is_its_opposite_glass_has_its_tone() {
+    let dark = Glass::icon(grey(0.09), Color::WHITE).prominent();
+    let light = Glass::icon(grey(0.93), grey(0.07)).prominent();
+    let Some(mut rig) = rig(dark) else {
+        return;
+    };
+    let middle = [BUTTON[0] + 32.0, TOP + 10.0];
+    let level = |rig: &mut Rig, page, glass| {
+        show(rig, page, glass, at(0.5)).level(middle[0] - 12.0, middle[1] + 12.0)
+    };
+    // Black over white was a middle grey of 85, and white over black one of 187.
+    let on_white = level(&mut rig, 0, dark);
+    assert!(on_white < 70.0, "{on_white}");
+    let on_black = level(&mut rig, 1, light);
+    assert!(on_black > 194.0, "{on_black}");
+    // Over what lies between there is a picture to see, and the glass stays as thin as it was.
+    let on_grey = level(&mut rig, 2, dark);
+    let on_yellow = show(&mut rig, 3, dark, at(0.5)).at(middle[0] - 12.0, middle[1] + 12.0);
+    assert!((50.0..70.0).contains(&on_grey), "{on_grey}");
+    assert!(on_yellow[0] > on_yellow[2] + 30, "{on_yellow:?}");
+}
+
+/// One piece as high as a large button, over white.
+fn high(state: &State) -> El {
+    let mut group = state.glass.group("high");
+    let piece = group.piece("high", state.quiet).size(128.0, 96.0);
+    let glass = rune::row().child(piece.radius(28.0).el());
+    let ground = rune::el().absolute(0.0, 0.0).w_full().h_full();
+    rune::el()
+        .w_full()
+        .h_full()
+        .child(ground.fill(Color::WHITE))
+        .child(rune::row().absolute(80.0, 10.0).child(group.el(glass)))
+}
+
+#[test]
+fn frosted_glass_on_its_opposite_is_even_and_not_a_smudge() {
+    let Some(mut rig) = Rig::new(SIZE, 1.0, |state| {
+        state.view = high;
+        state.quiet = Glass::icon(grey(0.09), Color::WHITE).prominent();
+        state.env = Some(at(0.25));
+    }) else {
+        return;
+    };
+    let picture = rig.picture();
+    let (middle, near) = (picture.level(144.0, 58.0), picture.level(94.0, 58.0));
+    assert!((near - middle).abs() < 9.0, "{near} beside {middle}");
+}
+
+#[test]
+fn frosted_light_glass_shows_its_edge_on_a_light_page() {
+    let glass = Glass::regular(grey(0.97), grey(0.09));
+    let Some(mut rig) = rig(glass) else {
+        return;
+    };
+    let picture = show(&mut rig, 0, glass, at(0.25));
+    let x = BAR[0] + BAR[1] * 0.5;
+    let inside = |from: f32| {
+        (0..4_u8)
+            .map(|step| picture.level(x, from + f32::from(step)))
+            .fold(255.0, f32::min)
+    };
+    for (side, darkest) in [("top", inside(TOP)), ("bottom", inside(TOP + HEIGHT - 4.0))] {
+        assert!(darkest < 240.0, "the {side} is only {darkest}");
+    }
+}
