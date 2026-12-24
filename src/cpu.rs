@@ -12,7 +12,7 @@
 use rune::compose::CpuEffectSite;
 
 use crate::colour::{self, Encoded};
-use crate::render::{BLEED, Draw, Shape, Style};
+use crate::render::{BLEED, Draw, MAX_PIECES, Shape, Style};
 use crate::shape::{self, Body, Field};
 
 const WEIGHTS: Encoded = [0.2126, 0.7152, 0.0722];
@@ -49,14 +49,23 @@ pub(crate) fn paint(site: &mut CpuEffectSite<'_>, draw: &Draw) {
     };
     let bodies: Vec<Body> = draw.shapes.iter().map(body).collect();
     let mut light = Light::default();
+    let mut last = Last::default();
+    let bleed = BLEED * site.scale;
+    // A pixel this far from every box around a piece has no glass and no shadow, however deep the
+    // joins are.
+    let reach = bodies.iter().fold(0.0_f32, |most, b| most.max(b.reach));
+    let bounds = Bounds {
+        reach,
+        far: bleed + 1.2 * reach,
+    };
     let [left, top, width, height] = site.scissor;
     for y in top..top + height {
         for x in left..left + width {
             let p = [centre(x) + site.origin[0], centre(y) + site.origin[1]];
-            let Some((field, shape)) = nearest(p, &bodies, &draw.shapes) else {
+            let Some((field, shape)) = nearest(p, &bodies, &draw.shapes, bounds) else {
                 continue;
             };
-            if field.distance > BLEED * site.scale {
+            if field.distance > bleed {
                 continue;
             }
             let clip = site.clip_alpha(p);
@@ -74,10 +83,50 @@ pub(crate) fn paint(site: &mut CpuEffectSite<'_>, draw: &Draw) {
                 (field, shape),
                 (&bodies, &draw.shapes),
                 (draw.style, site.scale),
+                &mut last,
             );
             site.target
                 .blend_over_rgba(x, y, paint.map(|v| v * clip * there));
         }
+    }
+}
+
+/// How far a pixel looks for pieces, in pixels.
+#[derive(Clone, Copy)]
+struct Bounds {
+    /// The longest reach in the group.
+    reach: f32,
+    far: f32,
+}
+
+/// The last colour of the glass and what it was made from. Along a straight edge over an even page a
+/// whole row is of one.
+#[derive(Default)]
+struct Last {
+    from: Option<[u32; 7]>,
+    colour: Encoded,
+}
+
+impl Last {
+    fn of(
+        &mut self,
+        under: Encoded,
+        field: Field,
+        shape: &Shape,
+        make: impl FnOnce() -> Encoded,
+    ) -> Encoded {
+        let [r, g, b] = under.map(f32::to_bits);
+        let [nx, ny] = field.normal.map(f32::to_bits);
+        // The place of a piece tells it from the others of its group.
+        let place = shape.rect[0].to_bits() ^ shape.rect[1].to_bits().rotate_left(16);
+        let from = [r, g, b, field.distance.to_bits(), nx, ny, place];
+        if self.from != Some(from) {
+            *self = Self {
+                from: Some(from),
+                colour: make(),
+            };
+        }
+        self.colour
     }
 }
 
@@ -101,14 +150,36 @@ impl Light {
     }
 }
 
-/// The outline at `p`, and the piece that is nearest to it.
-fn nearest<'a>(p: [f32; 2], bodies: &[Body], shapes: &'a [Shape]) -> Option<(Field, &'a Shape)> {
+/// No point of a piece is nearer than its box.
+fn away_from_box(p: [f32; 2], body: &Body) -> f32 {
+    let x = (p[0] - body.centre[0]).abs() - body.half[0];
+    let y = (p[1] - body.centre[1]).abs() - body.half[1];
+    x.max(y)
+}
+
+/// The outline at `p`, and the piece that is nearest to it. `None` where all are far.
+fn nearest<'a>(
+    p: [f32; 2],
+    bodies: &[Body],
+    shapes: &'a [Shape],
+    bounds: Bounds,
+) -> Option<(Field, &'a Shape)> {
     let mut found: Option<(Field, &Shape)> = None;
+    // Those that can join there: what is farther than the nearest by the longest reach neither
+    // joins it nor comes below it with another.
+    let mut near = [Body::default(); MAX_PIECES];
+    let mut count = 0;
+    let mut limit = bounds.far;
     let mut second = f32::MAX;
-    let mut reach = 0.0_f32;
     for (body, shape) in bodies.iter().zip(shapes) {
+        if away_from_box(p, body) >= limit {
+            continue;
+        }
         let field = body.field(p);
-        reach = reach.max(body.reach);
+        if let Some(slot) = near.get_mut(count) {
+            *slot = *body;
+            count += 1;
+        }
         match found {
             Some((first, _)) if first.distance <= field.distance => {
                 second = second.min(field.distance);
@@ -116,13 +187,14 @@ fn nearest<'a>(p: [f32; 2], bodies: &[Body], shapes: &'a [Shape]) -> Option<(Fie
             _ => {
                 second = found.map_or(second, |(first, _)| first.distance);
                 found = Some((field, shape));
+                limit = limit.min(field.distance + bounds.reach.max(0.5));
             }
         }
     }
     let (first, shape) = found?;
-    let joins = reach >= 0.5 && second - first.distance < reach;
+    let joins = bounds.reach >= 0.5 && second - first.distance < bounds.reach;
     let field = if joins {
-        shape::union(p, bodies)?
+        shape::union(p, near.get(..count)?)?
     } else {
         first
     };
@@ -141,6 +213,7 @@ fn pixel(
     (field, shape): (Field, &Shape),
     (bodies, shapes): (&[Body], &[Shape]),
     (style, k): (Style, f32),
+    last: &mut Last,
 ) -> [f32; 4] {
     let presence = shape.fx[1];
     let cover = (0.5 - field.distance).clamp(0.0, 1.0);
@@ -161,7 +234,9 @@ fn pixel(
     if cover <= 0.0 {
         return [0.0, 0.0, 0.0, shade];
     }
-    let [r, g, b] = glass(under, bright, field, shape, (style, k));
+    let [r, g, b] = last.of(under, field, shape, || {
+        glass(under, bright, field, shape, (style, k))
+    });
     let alpha = cover * smoothstep(0.0, 0.3, presence);
     [
         r * alpha,
@@ -263,7 +338,7 @@ fn glass(
 }
 
 /// Depth of the rim.
-fn shoulder(half: f32, radii: [f32; 4], liquid: f32, k: f32) -> f32 {
+pub(crate) fn shoulder(half: f32, radii: [f32; 4], liquid: f32, k: f32) -> f32 {
     let round = radii.iter().fold(half, |least, r| least.min(*r));
     let frosted = (half * 0.62).min(30.0 * k).min(round);
     let beyond = (liquid - 1.0).max(0.0);
