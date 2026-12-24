@@ -2,6 +2,7 @@
 
 mod large;
 mod material;
+mod material3;
 mod opening;
 mod outline;
 mod rig;

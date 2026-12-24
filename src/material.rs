@@ -139,7 +139,7 @@ impl Clearer {
 }
 
 /// No tone is lighter than this, so that light on the rim still shows against the fill.
-const LIGHTEST: f32 = 0.955;
+pub(crate) const LIGHTEST: f32 = 0.955;
 
 /// How the backdrop is treated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

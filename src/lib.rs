@@ -7,6 +7,7 @@ mod edge;
 mod env;
 mod group;
 pub mod material;
+pub mod material3;
 mod motion;
 mod piece;
 mod render;
