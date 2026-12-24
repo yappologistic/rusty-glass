@@ -271,7 +271,8 @@ fn matter(p: vec2<f32>) -> Matter {
         let round = min(min(s.radii.x, s.radii.y), min(s.radii.z, s.radii.w));
         m.round = mix(m.round, min(round, half), w);
         let from = (p - s.touch.xy) / (GLOW_RADIUS * g.scale);
-        m.glow = mix(m.glow, s.fx.z * exp(-dot(from, from)), w);
+        // Light under a press goes on into the pieces beside it, as far as it reaches.
+        m.glow = max(m.glow, s.fx.z * exp(-dot(from, from)));
         m.pool = mix(m.pool, s.more.w, w);
         m.limit = mix(m.limit, s.touch.z, w);
         m.reach = max(m.reach, s.fx.x);

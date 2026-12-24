@@ -212,3 +212,23 @@ fn frosted_light_glass_shows_its_edge_on_a_light_page() {
         assert!(darkest < 240.0, "the {side} is only {darkest}");
     }
 }
+
+#[test]
+fn light_under_a_press_goes_on_into_the_piece_beside() {
+    let glass = Glass::regular(grey(0.15), grey(0.94));
+    let Some(mut rig) = rig(glass) else {
+        return;
+    };
+    let still = show(&mut rig, 1, glass, at(0.5));
+    let runtime = rig.stepper.runtime_mut();
+    let from = (BAR[0] + BAR[1] - 6.0, TOP + 26.0);
+    runtime.pointer_move(from.0, from.1);
+    runtime.pointer_down(from.0, from.1);
+    rig.frames(40);
+    let pressed = rig.picture();
+    let gain = |x: f32| pressed.level(x, TOP + 26.0) - still.level(x, TOP + 26.0);
+    let [left, width] = BUTTON;
+    let (near, far) = (gain(left + 20.0), gain(left + width - 14.0));
+    assert!(near > 8.0, "only {near} beside the press");
+    assert!(far < near * 0.5, "{far} at the far end, {near} beside");
+}
