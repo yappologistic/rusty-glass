@@ -12,16 +12,14 @@ mod covers;
 mod icons;
 #[path = "../gallery/leaves.rs"]
 mod leaves;
-#[path = "../gallery/menu.rs"]
 mod menu;
 
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
 
-use icons::icon;
 use rune::tooling::HeadlessStepperConfig;
-use rune::{App, AppSpec, Color, Cx, El, Pixels, SurfaceFit, TextStyle};
+use rune::{App, AppSpec, Color, Cx, El, Pixels, SurfaceFit, TextStyle, icon};
 use rusty_glass::{Env, Glass, GlassCompositor, Selection, Stage};
 
 /// Points around the glass on every side.
