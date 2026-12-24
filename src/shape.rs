@@ -33,6 +33,25 @@ pub struct Body {
     pub reach: f32,
 }
 
+/// Radius for a corner inside of another one, `gap` from its sides, so that both are drawn round one
+/// centre and the room between them is the same all the way: `outer - gap`. It is never less than
+/// `least`, which keeps a corner far inside from being square.
+///
+/// Glass near the corner of a window or a card should have it
+/// (<https://developer.apple.com/documentation/swiftui/concentricrectangle>), and so should what
+/// stands on glass close to its edge.
+///
+/// ```
+/// use rusty_glass::shape::concentric;
+///
+/// // A button 8 points from the sides of a card with corners of 28.
+/// assert_eq!(concentric(28.0, 8.0, 4.0), 20.0);
+/// assert_eq!(concentric(28.0, 40.0, 4.0), 4.0);
+/// ```
+pub fn concentric(outer: f32, gap: f32, least: f32) -> f32 {
+    (outer - gap.max(0.0)).max(least).max(0.0)
+}
+
 /// Distance to an outline and the outward unit normal there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Field {

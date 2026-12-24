@@ -128,8 +128,9 @@ Enter and Space.
 - Glass and what stands on it are drawn one frame after the input that moves them, together. That
   is the price of stepping both from the same frame.
 - Where three pieces join in one place, a crease one pixel wide can stay in the outline.
-- Light glass stays light and dark glass dark, whatever is behind them. Neither turns into the other
-  over a bright or dark page.
+- Light glass stays light and dark glass dark, whatever is behind them. On a page that is its opposite
+  it takes more of its tone. Where the app knows the colour behind, `Glass::suited` chooses between
+  the two.
 - Without a GPU, with reduced transparency and with increased contrast, pieces are solid or nearly
   so. With reduced motion they fade where they stand.
 

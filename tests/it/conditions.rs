@@ -1,7 +1,9 @@
 //! What glass does with the page under it and with what the person asked for, in pixels.
 
 use rune::{Color, El};
-use rusty_glass::{BODY_CONTRAST, Edge, Env, Glass, SYMBOL_CONTRAST, Variant, hard_scroll_edge};
+use rusty_glass::{
+    BODY_CONTRAST, Edge, Env, Glass, SYMBOL_CONTRAST, Variant, hard_scroll_edge, shape,
+};
 
 use crate::rig::{Dice, Picture, Rig, State, contrast, grey};
 
@@ -305,4 +307,27 @@ fn a_hard_end_is_even_and_can_be_written_on() {
         // Something can still be seen to scroll.
         assert!(contrast(picture.colour(150.0, 20.0), paper) > 1.02);
     }
+}
+
+#[test]
+fn corners_inside_a_corner_share_its_centre() {
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
+    assert!(near(shape::concentric(26.0, 6.0, 0.0), 20.0));
+    // Far inside it is as round as asked, and never less than square.
+    assert!(near(shape::concentric(26.0, 40.0, 8.0), 8.0));
+    assert!(near(shape::concentric(26.0, 40.0, -3.0), 0.0));
+    // What sticks out is not rounder than what it sticks out of.
+    assert!(near(shape::concentric(26.0, -10.0, 0.0), 26.0));
+}
+
+#[test]
+fn the_page_chooses_between_light_and_dark_glass() {
+    let light = Glass::regular(grey(0.97), grey(0.09));
+    let dark = Glass::regular(grey(0.15), grey(0.94));
+    let on = |behind| Glass::suited(light, dark, behind);
+    assert_eq!(on(Color::WHITE), light);
+    assert_eq!(on(grey(0.5)), light);
+    assert_eq!(on(grey(0.4)), dark);
+    assert_eq!(on(Color::srgb(0x00ff_e000)), light);
+    assert_eq!(on(Color::srgb(0x0000_2a80)), dark);
 }
