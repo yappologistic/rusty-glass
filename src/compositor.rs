@@ -213,7 +213,8 @@ impl GlassPass {
     }
 }
 
-/// What [`warm`] started. Keep it until the window is closed.
+/// What [`warm`] started. Keep it until the window is closed. The first one that is dropped ends the
+/// work of all, and a later [`warm`] starts none.
 #[derive(Debug)]
 #[must_use = "dropped at once, it waits for the work it should have started early"]
 pub struct Warming(());

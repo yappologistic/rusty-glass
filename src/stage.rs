@@ -63,8 +63,8 @@ struct GroupState {
     /// Top left corner in window points.
     corner: [f32; 2],
     swept: Option<u32>,
-    /// Held by the handler that sweeps. Rune tells a handler that is gone nothing, also not that
-    /// its drag has ended.
+    /// Held by the handler that sweeps. Rune does not end the drag of a handler that the view took
+    /// off an element which stays.
     sweeper: Weak<()>,
 }
 

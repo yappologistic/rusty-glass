@@ -7,7 +7,7 @@ use rune::{Color, El, IntoPressHandler, Live, TextStyle, Tx, TxHandler};
 
 use crate::colour;
 use crate::material::Glass;
-use crate::piece::{Spec, Travel, length};
+use crate::piece::{Spec, Travel};
 use crate::render::{BLEED, MAX_PIECES};
 use crate::stage::{Stage, flat};
 
@@ -149,11 +149,10 @@ impl fmt::Debug for Piece<'_> {
 }
 
 impl Piece<'_> {
-    /// Size in points. Without it the layout decides, as for any element. Less than nothing, and
-    /// what is no number, is nothing, here and for the corners.
+    /// Size in points. Without it the layout decides, as for any element.
     #[must_use]
     pub fn size(mut self, width: f32, height: f32) -> Self {
-        self.root = self.root.size(length(width), length(height));
+        self.root = self.root.size(width, height);
         self
     }
 
@@ -166,7 +165,6 @@ impl Piece<'_> {
     /// Four corner radii: top left, top right, bottom right, bottom left.
     #[must_use]
     pub fn corners(mut self, radii: [f32; 4]) -> Self {
-        let radii = radii.map(length);
         self.root = self.root.corners(radii);
         self.spec.radii = radii;
         self
