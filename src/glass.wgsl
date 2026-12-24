@@ -121,21 +121,37 @@ struct Field {
     lead: u32,
 }
 
+// Of every piece alone, at the point `nearest` was asked for last.
+var<private> each: array<vec3<f32>, 16>;
+
+// The nearest piece, and its outline alone.
+fn nearest(p: vec2<f32>) -> Field {
+    let count = min(u32(g.count), MAX);
+    var best = vec3(1e6, 0.0, 0.0);
+    var lead = 0u;
+    for (var i = 0u; i < count; i++) {
+        let one = alone(p, g.shapes[i]);
+        each[i] = one;
+        if (one.x < best.x) { best = one; lead = i; }
+    }
+    return Field(best.x, best.yz, lead);
+}
+
+fn field(p: vec2<f32>) -> Field {
+    return joined(p, nearest(p));
+}
+
 // Every pair is joined on its own, and what the pairs fill is added with the power 4: where one
 // fill ends on a piece and the next begins, the outline has no ridge. Pairs out of reach, or
 // that cannot come below the nearest piece, are left out early.
-fn field(p: vec2<f32>) -> Field {
+fn joined(p: vec2<f32>, first: Field) -> Field {
     let count = min(u32(g.count), MAX);
-    var each: array<vec3<f32>, 16>;
-    var best = vec3(1e6, 0.0, 0.0);
-    var lead = 0u;
+    if (count < 2u) { return first; }
+    let best = vec3(first.d, first.n);
+    let lead = first.lead;
     var longest = 0.0;
-    for (var i = 0u; i < count; i++) {
-        each[i] = alone(p, g.shapes[i]);
-        longest = max(longest, g.shapes[i].fx.x);
-        if (each[i].x < best.x) { best = each[i]; lead = i; }
-    }
-    if (longest < 0.5) { return Field(best.x, best.yz, lead); }
+    for (var i = 0u; i < count; i++) { longest = max(longest, g.shapes[i].fx.x); }
+    if (longest < 0.5) { return first; }
     var sum = 0.0;
     var weight = 0.0;
     var turn = vec2(0.0);
@@ -237,17 +253,15 @@ struct Matter {
 
 // Pieces are painted back to front. Where two of them join, one goes over into the other along a
 // ramp that is centred between them, or on the outline of the upper one where they overlap. The
-// ramp is narrower than the neck, so at rest it is a hard edge.
+// ramp is narrower than the neck, so at rest it is a hard edge. `nearest` was asked for `p` last.
 fn matter(p: vec2<f32>) -> Matter {
     let count = min(u32(g.count), MAX);
-    var each: array<f32, 16>;
     var one = 1e6;
     var two = 1e6;
     var lead = 0u;
     var next = 0u;
     for (var i = 0u; i < count; i++) {
-        let d = alone(p, g.shapes[i]).x;
-        each[i] = d;
+        let d = each[i].x;
         if (d < one) { two = one; next = lead; one = d; lead = i; }
         else if (d < two) { two = d; next = i; }
     }
@@ -258,7 +272,8 @@ fn matter(p: vec2<f32>) -> Matter {
         let reach = max(s.fx.x, g.shapes[rival].fx.x);
         let ramp = max(min(reach * 0.4, 20.0 * g.scale), 0.75) * 0.5;
         // The larger of the rival's distance and 0, without the corner where they are equal.
-        let ahead = each[i] - 0.5 * (each[rival] + sqrt(each[rival] * each[rival] + ramp * ramp));
+        let other = each[rival].x;
+        let ahead = each[i].x - 0.5 * (other + sqrt(other * other + ramp * ramp));
         // The lowest lies under all others. With one piece there is no rival.
         let w = select(1.0 - smoothstep(-ramp, ramp, ahead), 1.0, i == 0u);
         m.tone = mix(m.tone, s.tone, w);
@@ -279,7 +294,7 @@ fn matter(p: vec2<f32>) -> Matter {
         m.swell = mix(m.swell, s.fx.z / 0.16, w);
         // Not of the nearest alone: a drop that is only coming would take away the shadow of the
         // button it hangs on.
-        let near = clamp(1.0 - (each[i] - one) / (NEAR * g.scale), 0.0, 1.0);
+        let near = clamp(1.0 - (each[i].x - one) / (NEAR * g.scale), 0.0, 1.0);
         m.cast = max(m.cast, near * s.fx.y);
         m.high = max(m.high, near * smoothstep(40.0, 68.0, half / g.scale));
     }
@@ -408,8 +423,11 @@ fn noise(p: vec2<f32>) -> f32 {
 @fragment fn fs(in: Vertex) -> @location(0) vec4<f32> {
     let k = g.scale;
     let p = in.pos.xy + g.origin;
-    let f = field(p);
-    if (f.lead != in.piece || f.d > g.bleed) { discard; }
+    // Boxes overlap, and most of what they share belongs to another. That is known before the joins.
+    let near = nearest(p);
+    if (near.lead != in.piece) { discard; }
+    let f = joined(p, near);
+    if (f.d > g.bleed) { discard; }
     let clip = clip_alpha_stops(p, g.clip, g.fade, g.stops);
     if (clip <= 0.0) { discard; }
     // Glass shows what is behind it, and where nothing is it is not to be seen, nor its shadow. A
