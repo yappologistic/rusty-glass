@@ -210,9 +210,9 @@ fn frosted_light_glass_shows_its_edge_on_a_light_page() {
             .map(|step| picture.level(x, from + f32::from(step)))
             .fold(255.0, f32::min)
     };
-    for (side, darkest) in [("top", inside(TOP)), ("bottom", inside(TOP + HEIGHT - 4.0))] {
-        assert!(darkest < 240.0, "the {side} is only {darkest}");
-    }
+    let (top, bottom) = (inside(TOP), inside(TOP + HEIGHT - 4.0));
+    assert!(top < 238.0, "the top is only {top}");
+    assert!(bottom < 230.0, "the bottom is only {bottom}");
 }
 
 #[test]
