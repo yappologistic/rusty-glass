@@ -86,6 +86,9 @@ pub struct Fill {
 
 impl Fill {
     /// Glass that carries text. See [`Glass::regular`].
+    ///
+    /// Thin glass has more of the colours behind it than of its own. Where the colour has to say
+    /// something, as red does, make it [`prominent`](Glass::prominent).
     pub fn glass(self) -> Glass {
         Glass::regular(self.color, self.ink_for(BODY_CONTRAST))
     }
@@ -144,7 +147,9 @@ impl Scheme {
         Fill { color, ink }
     }
 
-    /// Glass for bars, menus and buttons with text.
+    /// Glass for bars, menus and buttons with text. A quieter ink on it comes from
+    /// [`Env::ink_at`](crate::Env::ink_at): `on_surface_variant` is chosen for opaque surfaces and
+    /// can be too weak here.
     pub fn glass(&self) -> Glass {
         self.fill(Role::Surface).glass()
     }
