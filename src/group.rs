@@ -7,7 +7,7 @@ use rune::{Color, El, IntoPressHandler, Live, TextStyle, Tx, TxHandler};
 
 use crate::colour;
 use crate::material::Glass;
-use crate::piece::{Spec, Travel};
+use crate::piece::{Spec, Travel, length};
 use crate::render::{BLEED, MAX_PIECES};
 use crate::stage::{Stage, flat};
 
@@ -24,7 +24,7 @@ const INVERSE: f32 = 1.0;
 /// A group under construction. See [`Stage::group`].
 ///
 /// Pieces are written back to front. A piece that comes out from behind another lies behind it
-/// wherever it is written. At most [`MAX_PIECES`] are glass. Any further ones are opaque.
+/// wherever it is written. The first [`MAX_PIECES`] written are glass. Any further ones are opaque.
 #[derive(Debug)]
 pub struct Group {
     stage: Stage,
@@ -72,15 +72,18 @@ impl Group {
         self.stage.lives(self.id, key).map(|lives| lives.ink)
     }
 
-    /// Lets a drag that starts on one piece move over to the others. The piece under the pointer
-    /// is pressed, and `choose` gets its key when the pointer is let go.
+    /// Lets a drag that starts on one piece move over to the others. The piece nearest to the
+    /// pointer is pressed, and `choose` gets its key when the pointer is let go, wherever that is.
+    /// Pieces that are away or disabled are passed over.
     pub fn sweep<S: 'static>(
         &self,
         container: El,
         choose: impl Fn(&mut S, &str, &mut Tx) + 'static,
     ) -> El {
         let (stage, group) = (self.stage.clone(), self.id);
+        let sweeper = stage.sweeper(group);
         container.on_drag(move |state: &mut S, drag, tx| {
+            let _: &Rc<()> = &sweeper;
             if drag.cancelled() {
                 stage.end_sweep(group);
                 return;
@@ -146,24 +149,24 @@ impl fmt::Debug for Piece<'_> {
 }
 
 impl Piece<'_> {
-    /// Size in points. Without it the layout decides, as for any element.
+    /// Size in points. Without it the layout decides, as for any element. Less than nothing, and
+    /// what is no number, is nothing, here and for the corners.
     #[must_use]
     pub fn size(mut self, width: f32, height: f32) -> Self {
-        self.root = self.root.size(width, height);
+        self.root = self.root.size(length(width), length(height));
         self
     }
 
     /// Corner radius in points. A radius that changes with the state moves there on a spring.
     #[must_use]
-    pub fn radius(mut self, radius: f32) -> Self {
-        self.root = self.root.radius(radius);
-        self.spec.radii = [radius; 4];
-        self
+    pub fn radius(self, radius: f32) -> Self {
+        self.corners([radius; 4])
     }
 
     /// Four corner radii: top left, top right, bottom right, bottom left.
     #[must_use]
     pub fn corners(mut self, radii: [f32; 4]) -> Self {
+        let radii = radii.map(length);
         self.root = self.root.corners(radii);
         self.spec.radii = radii;
         self
@@ -188,9 +191,12 @@ impl Piece<'_> {
     ///
     /// When everything of its own height has gone back into it, the parent is a pill, whatever
     /// radius it has while they are out: a closed row and an open one are two clear shapes.
+    ///
+    /// While the group has no piece `parent`, and for a piece that is given itself, it is as if this
+    /// was not called.
     #[must_use]
     pub fn behind(mut self, parent: &str) -> Self {
-        self.spec.behind = Some(parent.into());
+        self.spec.behind = (*parent != *self.key).then(|| parent.into());
         self
     }
 
@@ -226,7 +232,7 @@ impl Piece<'_> {
     }
 
     /// Place `index` in a row of `count` that come out one after the other. They go back in the
-    /// opposite order.
+    /// opposite order. From the last piece that can be glass on ([`MAX_PIECES`]) they come together.
     #[must_use]
     pub fn stagger(mut self, index: usize, count: usize) -> Self {
         self.spec.turn = (index, count);
@@ -347,6 +353,9 @@ impl Piece<'_> {
             root = root.inert().a11y_hidden();
         }
         let Some(press) = self.press else {
+            // It may have been a button a moment ago, and held. Nothing would tell the end of that.
+            stage.press(group, id, false);
+            stage.hover(group, id, false);
             return root;
         };
         let (pressing, hovering, moving) = (stage.clone(), stage.clone(), stage);

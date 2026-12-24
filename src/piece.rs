@@ -49,6 +49,10 @@ const STIR: f32 = 1.0001;
 /// 0.001 or less, and this is a third of one level out of 255.
 const UNSEEN: f32 = 0.0013;
 
+/// The last turn in a staggered row: that of the last piece that can be glass
+/// ([`MAX_PIECES`](crate::MAX_PIECES)). A list of hundreds would keep the window drawing for minutes.
+const LAST_TURN: u8 = 15;
+
 /// Values that Rune reads for the content of a piece.
 #[derive(Clone, Debug)]
 pub(crate) struct Lives {
@@ -64,6 +68,22 @@ pub(crate) struct Lives {
     pub stir: Live<f32>,
     pub opacity: Live<f32>,
     pub ink: Live<Color>,
+}
+
+/// Beyond any window, in points. Numbers up to here can be squared and scaled without a thought.
+const FAR: f32 = 1e5;
+
+/// A length as an app or a layout gives it, made into one that can be drawn: less than nothing and
+/// no number at all are 0, and nothing is larger than any window.
+pub(crate) fn length(points: f32) -> f32 {
+    if points > 0.0 { points.min(FAR) } else { 0.0 }
+}
+
+/// The same for a point. One that is nowhere is none.
+pub(crate) fn point(at: [f32; 2]) -> Option<[f32; 2]> {
+    at.iter()
+        .all(|v| v.is_finite())
+        .then(|| at.map(|v| v.clamp(-FAR, FAR)))
 }
 
 /// Where the layout put a piece, in window points.
@@ -307,11 +327,12 @@ impl Piece {
                 index
             } else {
                 // The last one out goes back first.
-                count.saturating_sub(index + 1)
+                count.saturating_sub(index.saturating_add(1))
             };
             // A piece in flight turns round at once.
             self.delay = if self.presence.rests() {
-                motion::STAGGER * count_to_f32(turn)
+                motion::STAGGER
+                    * f32::from(u8::try_from(turn).map_or(LAST_TURN, |v| v.min(LAST_TURN)))
             } else {
                 0.0
             };
@@ -347,17 +368,16 @@ impl Piece {
     /// resized.
     pub(crate) fn settle(&mut self, area: Option<Area>) {
         let known = self.place.is_some();
-        self.place = area.map(|Area { centre, half }| {
-            // A layout that has gone wrong may say less than nothing, or no number at all.
-            let half = half.map(|side| side.max(0.0));
+        self.place = area.and_then(|Area { centre, half }| {
+            let (centre, half) = (point(centre)?, half.map(length));
             let short = half[0].min(half[1]);
             // A pill is written as a radius beyond any size, and no spring should start out there.
-            let radii = self.spec.radii.map(|radius| radius.clamp(0.0, short));
-            Place {
+            let radii = self.spec.radii.map(|radius| length(radius).min(short));
+            Some(Place {
                 centre,
                 half,
                 radii,
-            }
+            })
         });
         let Some(place) = &self.place else { return };
         let asked = self.asked.iter().zip(&self.spec.radii);
@@ -384,6 +404,17 @@ impl Piece {
     /// Whether the piece is out, or coming out.
     pub(crate) fn wanted(&self) -> bool {
         self.presence.to > 0.5
+    }
+
+    /// How far it has grown under a press, 0 to 1.
+    #[cfg(test)]
+    pub(crate) fn grown(&self) -> f32 {
+        self.grow.at
+    }
+
+    /// Whether a pointer can do something with it.
+    pub(crate) fn answers(&self) -> bool {
+        self.wanted() && !self.spec.disabled
     }
 
     pub(crate) fn rests(&self, air: &Air) -> bool {
@@ -834,10 +865,6 @@ impl Piece {
 fn scatter(thick: f32) -> f32 {
     let t = ((thick - 80.0) / 56.0).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
-}
-
-fn count_to_f32(count: usize) -> f32 {
-    u16::try_from(count).map_or(f32::from(u16::MAX), f32::from)
 }
 
 /// The axis a piece leaves its parent along: over the side it is farthest beyond.

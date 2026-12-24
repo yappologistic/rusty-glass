@@ -78,11 +78,13 @@ impl Value {
     }
 
     /// Advances by `dt` seconds along the exact solution of the damped oscillator, so the result
-    /// does not depend on the frame rate. Within `near` of the target and slow, it lands.
+    /// does not depend on the frame rate. Within `near` of the target and slow, it lands. Far from 0
+    /// there may be no number that near to the target, and the nearest few will do.
     pub(crate) fn step(&mut self, spring: Spring, dt: f32, near: f32) {
         if self.rests() || dt <= 0.0 {
             return;
         }
+        let near = near.max(self.to.abs() * 1e-6);
         let w = spring.stiffness.sqrt();
         let z = spring.damping;
         let from = self.at - self.to;
@@ -289,6 +291,21 @@ mod tests {
             });
             assert!(frames.count() < 150, "{spring:?}");
             assert_eq!(value.at.to_bits(), 1.0_f32.to_bits());
+        }
+    }
+
+    /// There numbers are so far apart that none lies within `near` of the target but itself.
+    #[test]
+    fn a_spring_lands_far_from_zero() {
+        for spring in ALL {
+            for to in [1e5_f32, -3e6, 2e7] {
+                let mut value = Value::resting(0.0);
+                value.to = to;
+                for _ in 0..600 {
+                    value.step(spring, 1.0 / 60.0, 0.02);
+                }
+                assert!(value.rests(), "{spring:?}: {value:?}");
+            }
         }
     }
 

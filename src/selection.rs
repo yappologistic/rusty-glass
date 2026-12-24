@@ -16,7 +16,7 @@ use rune::{Color, El, Live, Tx};
 
 use crate::env::Env;
 use crate::motion::{LEAD, TRAIL, Value};
-use crate::piece::Axis;
+use crate::piece::{self, Axis};
 use crate::stage::Stage;
 
 /// Farthest the marker goes past the ends of the bar, in points.
@@ -116,7 +116,7 @@ impl Selection {
     /// Height of a row, width of a column, in points.
     #[must_use]
     pub fn thickness(mut self, points: f32) -> Self {
-        self.thickness = points;
+        self.thickness = piece::length(points);
         self
     }
 
@@ -124,14 +124,14 @@ impl Selection {
     /// be as large.
     #[must_use]
     pub fn target(mut self, points: f32) -> Self {
-        self.target = points;
+        self.target = piece::length(points);
         self
     }
 
     /// Corner radius of the marker. Half its shorter side without this.
     #[must_use]
     pub fn radius(mut self, points: f32) -> Self {
-        self.radius = Some(points);
+        self.radius = Some(piece::length(points));
         self
     }
 
@@ -147,6 +147,7 @@ impl Selection {
 
     /// Adds a choice, `length` points long. `make` builds what stands in it and is called twice,
     /// once for each ink. It must give the same layout both times. `label` is for screen readers.
+    /// A length of less than nothing, or that is no number, is no room.
     #[must_use]
     pub fn cell(
         mut self,
@@ -155,8 +156,7 @@ impl Selection {
         make: impl Fn(&Live<Color>) -> El + 'static,
     ) -> Self {
         self.cells.push(Cell {
-            // Less than nothing, or no number at all, is no room.
-            length: length.max(0.0),
+            length: piece::length(length),
             label: label.into(),
             make: Box::new(make),
         });
