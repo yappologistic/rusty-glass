@@ -1,3 +1,9 @@
+// Follows material-color-utilities (https://github.com/material-foundation/material-color-utilities),
+// Copyright 2021-2025 Google LLC, under the Apache License, Version 2.0: LICENSES/Apache-2.0.txt.
+// Changed: written anew in Rust, and cut down to what a scheme here needs. THIRD_PARTY_NOTICES.md
+// has the details.
+// SPDX-License-Identifier: MIT AND Apache-2.0
+
 //! Which palettes a scheme has and which tone each role takes from them.
 //!
 //! The rules are those of material-color-utilities at commit e7dd2e6
