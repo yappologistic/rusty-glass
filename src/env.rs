@@ -326,6 +326,12 @@ mod tests {
                 assert!(look.floor >= SYMBOL_CONTRAST);
                 let quiet = colour::encode(look.ink_at(0.6, None));
                 assert!(look.worst(quiet) >= look.floor - 2e-3, "quiet at {step}");
+                // On its opposite, in a pool and under the pointer glass has more of its tone.
+                let on_tone = colour::contrast(look.tone, quiet);
+                assert!(
+                    on_tone >= look.floor - 2e-3,
+                    "{on_tone} on the tone at {step}"
+                );
                 if let Some(last) = last {
                     let less = |before: f32, after: f32, most: f32| {
                         // A quarter of a level out of 255 cannot be seen.
