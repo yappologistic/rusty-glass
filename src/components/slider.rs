@@ -3,7 +3,7 @@
 use std::fmt;
 use std::rc::Rc;
 
-use rune::{Direction, Drag, El, Phase, Tx};
+use rune::{Color, Direction, Drag, El, Phase, Tx};
 
 use super::{Ground, RING, TARGET};
 use crate::material3::{MotionScheme, state};
@@ -16,6 +16,9 @@ const GAP: f32 = 6.0;
 const STOP: f32 = 4.0;
 /// `Slider.kt`, `TrackInsideCornerSize`.
 const INSIDE: f32 = 2.0;
+/// `Slider.kt`, `drawTrack`: ticks stand between the middles of the two round ends. Nearer to each
+/// other than this they would be a dotted line, and are left out.
+const TICKS: f32 = 3.0 * STOP;
 /// The share of the ink in the part of the track beyond the handle.
 const REST: f32 = 0.24;
 
@@ -65,14 +68,35 @@ impl Scale {
             .filter(|step| *step > 0.0)
             .unwrap_or((self.high - self.low) * 0.01)
     }
+
+    /// Where the ticks of a track that is `width` long have their middles: at every step but the
+    /// last value, which has the dot. None where they would be too near to each other.
+    fn ticks(self, width: f32) -> impl Iterator<Item = f32> {
+        let (room, along) = (self.high - self.low, width - TRACK);
+        let step = self.step.unwrap_or(0.0) / room;
+        let apart = step * along;
+        let every = (room > 0.0 && apart >= TICKS && apart.is_finite()).then_some(step);
+        every.into_iter().flat_map(move |step| {
+            (0..=u16::MAX)
+                .map(move |count| f32::from(count) * step)
+                .take_while(|share| *share < 1.0 - 1e-3)
+                .map(move |share| TRACK * 0.5 + share * along)
+        })
+    }
 }
 
 /// A slider that lies on glass, in Material's expressive form (`SliderTokens.kt`): a thick track
 /// that parts around an upright handle, a dot where the value stops, and a handle that is half as
-/// wide while it is held.
+/// wide while it is held or has the keyboard.
+///
+/// With a [`step`](Self::step) it has a tick for each, unless they would stand nearer than 12
+/// points.
 ///
 /// Both parts of the track are opaque. The part before the handle has the scheme's accent, moved
 /// toward the ink of the glass where it could not be seen over everything.
+///
+/// The focus ring is around the handle, which is what the keys move. Next to the round end of a bar
+/// the slider wants 8 points of room beside it, or the handle stands on the edge.
 ///
 /// The arrow keys move it by a [`step`](Self::step), Page Up and Page Down by ten, Home and End to
 /// its ends. A press beside the handle takes it there, and a press on it moves nothing yet.
@@ -172,7 +196,15 @@ impl Slider {
         let [handle, height] = HANDLE;
         let share = self.scale.share(self.value);
         let accent = ground.accent(ground.scheme().primary);
-        let round = TRACK * 0.5;
+        let (round, low_edge) = (TRACK * 0.5, (TRACK - STOP) * 0.5);
+        let ticks: Vec<f32> = self.scale.ticks(self.width).collect();
+        let dot = |color: Color| {
+            rune::el()
+                .size(STOP, STOP)
+                .radius(STOP * 0.5)
+                .fill(color)
+                .a11y_hidden()
+        };
         let track = |share: f32, part: El| {
             rune::row()
                 .flex_basis(0.0)
@@ -187,29 +219,46 @@ impl Slider {
         let before = rune::el()
             .pin(Some(0.0), Some(0.0), Some(GAP), None)
             .corners([round, INSIDE, INSIDE, round])
-            .fill(accent);
-        let stop = rune::el()
-            .size(STOP, STOP)
-            .pin(
-                None,
-                Some((TRACK - STOP) * 0.5),
-                Some((TRACK - STOP) * 0.5),
-                None,
-            )
-            .radius(STOP * 0.5)
-            .fill(ground.line());
+            .fill(accent)
+            .clip_x()
+            .children(ticks.iter().map(|middle| {
+                dot(Ground::over(accent, ground.scheme().on_primary)).pin(
+                    Some(middle - STOP * 0.5),
+                    Some(low_edge),
+                    None,
+                    None,
+                )
+            }));
+        let from_end = |middle: f32| {
+            let away = self.width - middle - STOP * 0.5;
+            dot(ground.line()).pin(None, Some(low_edge), Some(away), None)
+        };
         let after = rune::el()
             .pin(Some(GAP), Some(0.0), Some(0.0), None)
             .corners([INSIDE, round, round, INSIDE])
             .fill(ground.fill(REST))
             .clip_x()
-            .child(stop);
-        let grip = rune::el()
+            .children(ticks.iter().copied().map(from_end))
+            .child(from_end(self.width - round));
+        // Its sides are a border, which goes while it has the keyboard, and reaches under the
+        // middle so that no line shows between the two.
+        let side = (handle - HELD) * 0.5;
+        let grip = rune::row()
             .size(handle, height)
             .shrink_by(0.0)
+            .center()
             .radius(handle * 0.5)
-            .fill(accent)
-            .motion(MotionScheme::EXPRESSIVE.fast_effects);
+            .border(side + 0.5, accent)
+            .focus_border(Color::TRANSPARENT)
+            .focus_ring_for(&*self.key, RING[0], RING[0], ground.line())
+            .motion(MotionScheme::EXPRESSIVE.fast_effects)
+            .child(
+                rune::el()
+                    .absolute(side, 0.0)
+                    .size(HELD, height)
+                    .radius(HELD * 0.5)
+                    .fill(accent),
+            );
         let (low, high) = (self.scale.low, self.scale.high.max(self.scale.low));
         let mut line = rune::row()
             .size(self.width, TARGET)
@@ -234,7 +283,7 @@ impl Slider {
             .disabled(self.disabled)
             .focusable(true)
             .radius(round)
-            .focus_ring(RING[0], RING[1], ground.line())
+            .no_focus_ring()
             .press_group()
             .child(ground.paced(line));
         if let Some(words) = self.spoken {
@@ -326,6 +375,20 @@ mod tests {
         for odd in [scale(3.0, 1.0, None), scale(1.0, 1.0, Some(0.0))] {
             assert!(odd.share(2.0).abs() < 1e-6);
             assert!(odd.at(f32::NAN, 0.0).is_finite());
+        }
+        // Ticks between the middles of the round ends, without the one that has the dot.
+        let quarters = scale(0.0, 1.0, Some(0.25));
+        let ticks: Vec<f32> = quarters.ticks(116.0).collect();
+        assert_eq!(ticks, [8.0, 33.0, 58.0, 83.0]);
+        assert_eq!(steps.ticks(116.0).count(), 4);
+        for none in [
+            plain,
+            scale(0.0, 1.0, Some(0.05)),
+            scale(0.0, 1.0, Some(0.0)),
+            scale(0.0, 1.0, Some(f32::NAN)),
+            scale(1.0, 1.0, Some(1.0)),
+        ] {
+            assert_eq!(none.ticks(116.0).count(), 0, "{none:?}");
         }
         // The handle's middle goes from 2 to 98 on a slider 100 long.
         assert!((plain.at(2.0, 100.0)).abs() < 1e-6);
