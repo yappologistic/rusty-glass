@@ -88,11 +88,18 @@ impl Switch {
         let [width, height] = TRACK;
         let [small, large] = HANDLE;
         let quiet = ground.quiet();
-        let (track, outline, handle, side) = if self.on {
+        let (track, outline, side) = if self.on {
             let track = ground.accent(scheme.primary);
-            (track, track, Ground::over(track, scheme.on_primary), large)
+            (track, track, large)
         } else {
-            (ground.fill(state::HOVER), quiet, quiet, small)
+            (ground.fill(state::HOVER), quiet, small)
+        };
+        // At rest, and under the pointer or with the keyboard: `SelectedHoverHandleColor` and
+        // `UnselectedHoverHandleColor`, which are those of focus and press as well.
+        let [handle, met] = if self.on {
+            [scheme.on_primary, scheme.primary_container].map(|ink| Ground::over(track, ink))
+        } else {
+            [quiet, ground.line()]
         };
         let from = (height - side) * 0.5;
         let left = if self.on { width - side - from } else { from };
@@ -101,7 +108,13 @@ impl Switch {
             .size(side, side)
             .radius(side * 0.5)
             .frame_motion(MotionScheme::EXPRESSIVE.fast_spatial)
-            .fill(handle);
+            .fill(handle)
+            .motion(MotionScheme::EXPRESSIVE.fast_effects);
+        let grip = if self.disabled {
+            grip
+        } else {
+            grip.group_fill(met)
+        };
         let mut face = rune::el()
             .size(width, height)
             .radius(height * 0.5)
@@ -124,6 +137,7 @@ impl Switch {
             .focusable(true)
             .press_on_return()
             .no_focus_ring()
+            .hover_group()
             .press_group()
             .child(ground.paced(face));
         match self.press {
