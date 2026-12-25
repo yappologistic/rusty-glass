@@ -328,7 +328,9 @@ impl<'a> Menu<'a> {
         for item in &self.items {
             end += item.height();
             let ends = end - super::TARGET + CUT;
-            cut = Some(ends).filter(|ends| *ends <= self.most).or(cut);
+            cut = Some(ends)
+                .filter(|ends| (super::TARGET..=self.most).contains(ends))
+                .or(cut);
             if item.checked == Some(true) {
                 middle = end - super::TARGET * 0.5;
             }

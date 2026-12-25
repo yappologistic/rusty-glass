@@ -199,12 +199,17 @@ const CHAPTERS: [&str; 9] = [
 
 /// A menu of nine lines in the room of five. It opens upward on an odd `page`.
 fn chapters(state: &State) -> El {
+    chapters_in(state, 248.0)
+}
+
+/// The same in another room.
+fn chapters_in(state: &State, room: f32) -> El {
     let scheme = scheme(state);
     let mut group = state.glass.group("chapters");
     let button = IconButton::new(&scheme, "button", &SIGN, "Chapters")
         .on_press(|state: &mut State| state.out = true);
     let mut menu = Menu::new(&scheme, "menu", button, state.out)
-        .max_height(248.0)
+        .max_height(room)
         .on_choose(|state: &mut State, index, _| state.log.push(index.to_string()))
         .on_dismiss(|state: &mut State| state.out = false);
     if state.page == 1 {
@@ -285,6 +290,34 @@ fn a_long_menu_scrolls_to_what_the_keys_reach() {
     rig.settle();
     assert_eq!(log(&mut rig), [""; 0]);
     assert!(!rig.stepper.runtime_mut().state.out);
+}
+
+/// Whatever room an application gives, by the arithmetic of a small window too.
+#[test]
+fn every_line_of_a_menu_can_be_reached_in_any_room() {
+    const ROOMS: [f32; 8] = [f32::NAN, -9.0, 0.0, 60.0, 90.0, 137.0, 400.0, f32::INFINITY];
+    for (index, room) in ROOMS.into_iter().enumerate() {
+        let view = |state: &State| chapters_in(state, ROOMS[state.page]);
+        let Some(mut rig) = rig(view, |state| state.page = index) else {
+            return;
+        };
+        key(&mut rig, Key::Tab);
+        key(&mut rig, Key::Enter);
+        rig.settle();
+        let high = panel(&rig)[3];
+        assert!(high >= 48.0 && (high <= room.max(48.0)), "{high} in {room}");
+        key(&mut rig, Key::Home);
+        for name in CHAPTERS {
+            rig.frames(40);
+            assert_eq!(focused(&rig).as_deref(), Some(name));
+            let seen = in_sight(&rig);
+            assert!(
+                seen.iter().any(|seen| seen == name),
+                "{name} in {room}: {seen:?}"
+            );
+            key(&mut rig, Key::Down);
+        }
+    }
 }
 
 #[test]
