@@ -59,6 +59,8 @@ struct Cell {
 pub struct Selection {
     stage: Stage,
     key: String,
+    /// What the stage and Rune know it by, in the whole window.
+    place: String,
     label: Option<String>,
     selected: Option<usize>,
     axis: Axis,
@@ -83,11 +85,13 @@ impl fmt::Debug for Selection {
 }
 
 impl Selection {
-    /// Choices on a piece whose ink is `ink`. `selected` counts from 0. `None` marks nothing.
+    /// Choices on a piece whose ink is `ink`. `selected` counts from 0. `None` marks nothing. `key`
+    /// tells it from every other selection of the window, also from those in other groups.
     pub fn new(stage: &Stage, key: &str, selected: Option<usize>, ink: &Live<Color>) -> Self {
         Self {
             stage: stage.clone(),
             key: key.to_owned(),
+            place: key.to_owned(),
             label: None,
             selected,
             axis: Axis::X,
@@ -100,6 +104,12 @@ impl Selection {
             ink: ink.clone(),
             cells: Vec::new(),
         }
+    }
+
+    /// The name it has in the window, where its key is only its own in a group.
+    pub(crate) fn known_as(mut self, place: String) -> Self {
+        self.place = place;
+        self
     }
 
     /// Name of the whole bar for screen readers.
@@ -188,7 +198,7 @@ impl Selection {
             Some([start, start + cell.length])
         });
         let (axis, thickness, on_fill) = (self.axis, self.thickness, self.on_fill);
-        let (lives, alive) = self.stage.marker(&self.key, |marker, env| {
+        let (lives, alive) = self.stage.marker(&self.place, |marker, env| {
             marker.aim((axis, thickness, total), span, on_fill, env);
             marker.hold()
         });
@@ -211,7 +221,7 @@ impl Selection {
         let radius = self.radius.unwrap_or(short * 0.5);
 
         // Shares its hover with the choice that takes the presses, which lies on top of everything.
-        let hovers = |index: usize| format!("{}/{index}/hover", self.key);
+        let hovers = |index: usize| format!("{}/{index}/hover", self.place);
         let answers = self.hover.map(|fill| {
             line()
                 .absolute(0.0, 0.0)
@@ -283,7 +293,7 @@ impl Selection {
                     .radius(radius)
                     .inert()
                     .a11y_hidden()
-                    .focus_ring_for(&key, 2.0, 0.0, ring);
+                    .focus_ring(2.0, 0.0, ring);
                 let reach = if self.hover.is_some() {
                     reach
                         .hover_group_shared(hovers(index))

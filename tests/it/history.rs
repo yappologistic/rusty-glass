@@ -11,13 +11,13 @@ use rusty_glass::{Env, Glass, GlassPass, Selection, Stage};
 
 use crate::rig::{Dice, grey};
 
-const SIZE: (f32, f32) = (360.0, 240.0);
-const FRAME: f64 = 1.0 / 60.0;
+pub(crate) const SIZE: (f32, f32) = (360.0, 240.0);
+pub(crate) const FRAME: f64 = 1.0 / 60.0;
 
 /// A window that is only driven, and painted when a test asks for it.
 pub(crate) struct Bare<S: 'static> {
-    runtime: Runtime<S>,
-    pass: GlassPass,
+    pub(crate) runtime: Runtime<S>,
+    pub(crate) pass: GlassPass,
     stage: fn(&S) -> &Stage,
 }
 
@@ -72,7 +72,7 @@ impl<S: Default + 'static> Bare<S> {
         pixels
     }
 
-    fn rest(&mut self) {
+    pub(crate) fn rest(&mut self) {
         for _ in 0..400 {
             self.frame(FRAME);
             if !self.pass.animating() && !self.runtime.animating() {
@@ -83,14 +83,14 @@ impl<S: Default + 'static> Bare<S> {
     }
 
     /// A press with Space lasts until the key comes up.
-    fn let_go_of_space(&mut self) {
+    pub(crate) fn let_go_of_space(&mut self) {
         self.runtime.key_up(KeyEvent {
             key: Key::Text(" ".to_owned()),
             mods: Mods::default(),
         });
     }
 
-    fn key(&mut self, key: Key) {
+    pub(crate) fn key(&mut self, key: Key) {
         self.runtime.key(KeyEvent {
             key,
             mods: Mods::default(),

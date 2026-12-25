@@ -58,7 +58,7 @@ impl<'a> Places<'a> {
     ) -> El {
         let count = self.items.len();
         let glass = self.scheme.glass();
-        let stage = group.stage().clone();
+        let (stage, known) = (group.stage().clone(), group.scoped(&self.key));
         let radius = length.min(thickness) * 0.5;
         #[expect(clippy::cast_precision_loss, reason = "a handful of places")]
         let along = length * count as f32 + 2.0 * AROUND;
@@ -83,6 +83,7 @@ impl<'a> Places<'a> {
         };
         let selected = self.selected.filter(|index| *index < count);
         let mut marks = Selection::new(&stage, &self.key, selected.map(turn), ground.ink())
+            .known_as(known)
             .label(self.label)
             .thickness(thickness)
             .marker(fill, ink)

@@ -136,12 +136,13 @@ impl<'a> Segments<'a> {
         #[expect(clippy::cast_precision_loss, reason = "a handful of choices")]
         let width = self.item_width * count as f32 + (TARGET - HEIGHT);
         let glass = self.scheme.glass();
-        let stage = group.stage().clone();
+        let (stage, known) = (group.stage().clone(), group.scoped(&self.key));
         let piece = group.piece(&self.key, glass).size(width, TARGET).pill();
         let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
         let (fill, ink) = ground.chosen(Role::Secondary);
         let selected = Some(self.selected).filter(|index| *index < count).map(turn);
         let mut marks = Selection::new(&stage, &self.key, selected, ground.ink())
+            .known_as(known)
             .label(self.label)
             .thickness(HEIGHT)
             .target(TARGET)

@@ -252,7 +252,7 @@ impl<'a> Common<'a> {
             .radius(radius)
             .motion(MotionScheme::EXPRESSIVE.fast_spatial)
             .fill(rest)
-            .focus_ring_for(&*self.key, RING[0], RING[1], line);
+            .focus_ring(RING[0], RING[1], line);
         face = if width > 0.0 {
             face.w(width)
         } else {

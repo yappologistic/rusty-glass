@@ -121,7 +121,7 @@ impl Switch {
             .motion(MotionScheme::EXPRESSIVE.fast_effects)
             .fill(track)
             .border(OUTLINE, outline)
-            .focus_ring_for(&*self.key, RING[0], RING[0], ground.line())
+            .focus_ring(RING[0], RING[0], ground.line())
             .child(ground.squeezed(grip, [PRESSED / side; 2]));
         if self.disabled {
             face = face.layer_opacity(state::DISABLED);

@@ -306,6 +306,9 @@ impl<'a> Menu<'a> {
         let stage = group.stage().clone();
         let parent = self.button.key();
         let button = self.button.el(self.open, group);
+        // The key of the button is its own in the group alone. This one is so in the window.
+        let home = group.scoped(&format!("{}/home", self.key));
+        let button = rune::row().shrink().key(&*home).child(button);
         // How far down the end of the last line is, and the middle of the one in force.
         let (mut end, mut middle) = (AROUND, 0.0);
         for item in &self.items {
@@ -367,7 +370,7 @@ impl<'a> Menu<'a> {
                     })
                     .on_unmount_any(move |tx| {
                         let ring = tx.focus_visible();
-                        tx.return_focus(&*parent, ring);
+                        tx.return_focus(&*home, ring);
                     }),
             );
         }

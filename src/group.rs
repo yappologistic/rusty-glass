@@ -101,6 +101,11 @@ impl Group {
         }
     }
 
+    /// `key` with the name of this group before it, for what knows all keys of the window.
+    pub(crate) fn scoped(&self, key: &str) -> String {
+        format!("glass {}/{key}", self.id)
+    }
+
     /// The stage this group is drawn on.
     pub fn stage(&self) -> &Stage {
         &self.stage
@@ -473,7 +478,7 @@ impl Piece<'_> {
         };
         let (pressing, hovering, moving) = (stage.clone(), stage.clone(), stage);
         let inverse = colour::decode(colour::pole(colour::encode(env.ring)));
-        root.child(second_stroke(&self.key, self.spec.radii, inverse))
+        root.child(second_stroke(self.spec.radii, inverse))
             .on_press(press)
             .role("button")
             .focusable(true)
@@ -491,11 +496,11 @@ impl Piece<'_> {
     }
 }
 
-/// The inner stroke of the focus ring of the piece `key`, in black or white. The glass may lie on a
+/// The inner stroke of the focus ring of the piece it lies in, in black or white. The glass may lie on a
 /// picture, where a ring of one colour can be lost: one of two opposites always shows. Material 3
 /// draws its inset ring in two strokes for the same reason, 2 points in ink and 1 beside it that
 /// shows (Compose, `Ripple.kt`, `InsetFocusRingThemeConfiguration`).
-fn second_stroke(key: &str, radii: [f32; 4], inverse: Color) -> El {
+fn second_stroke(radii: [f32; 4], inverse: Color) -> El {
     rune::el()
         .absolute(0.0, 0.0)
         .w_full()
@@ -503,5 +508,5 @@ fn second_stroke(key: &str, radii: [f32; 4], inverse: Color) -> El {
         .corners(radii)
         .inert()
         .a11y_hidden()
-        .focus_ring_for(key, INVERSE, RING - INVERSE, inverse)
+        .focus_ring(INVERSE, RING - INVERSE, inverse)
 }

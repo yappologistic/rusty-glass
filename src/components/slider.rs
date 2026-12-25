@@ -250,7 +250,7 @@ impl Slider {
             .radius(handle * 0.5)
             .border(side + 0.5, accent)
             .focus_border(Color::TRANSPARENT)
-            .focus_ring_for(&*self.key, RING[0], RING[0], ground.line())
+            .focus_ring(RING[0], RING[0], ground.line())
             .motion(MotionScheme::EXPRESSIVE.fast_effects)
             .child(
                 rune::el()
