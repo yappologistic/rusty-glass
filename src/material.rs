@@ -90,6 +90,7 @@ const DIM: f32 = 0.36;
 const SOLID: f32 = 0.95;
 /// Density of prominent glass at full strength, regular and icon.
 const FULL_PROMINENT: [f32; 2] = [0.55, 0.40];
+
 /// What sets a stage of the material apart from the frosted one. The rest is the same.
 #[derive(Clone, Copy)]
 struct Clearer {
