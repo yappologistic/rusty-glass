@@ -1,0 +1,52 @@
+# Changelog
+
+All notable changes to this project are written here. The format is that of
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions will follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- `material3`: colour schemes from a seed colour by the rules of 2025, with six styles and a level
+  of contrast (`Seed`, `Style`, `Scheme`), Material's colour space (`Hct`, `TonalPalette`), the type
+  and shape scales, `MotionScheme`, `Elevation`, state layers and `WindowClass`.
+- Glass in the colours of a scheme: `Scheme::glass`, `glass_icon`, `glass_prominent`,
+  `glass_icon_prominent`, and `Scheme::fill` for every colour role.
+- `hard_scroll_edge`: an even end with a straight boundary, for text beside the glass, pinned heads
+  and crowded bars.
+- `Env::show_borders`: a thin line around every piece for people who want to see edges.
+- `shape::concentric`: the radius for a corner inside of another one.
+- `Glass::suited`: light or dark glass by the colour behind it, where the app knows that colour.
+- Light under a press goes on into the pieces beside it.
+- `scripts/check.sh`, which runs every check in one command, and `scripts/pictures.sh` with the
+  example `figures`, which draws the pictures of the README.
+- An overview of the inside in `ARCHITECTURE.md`, a guide in `CONTRIBUTING.md`, and
+  `THIRD_PARTY_NOTICES.md`.
+
+### Changed
+
+- Glass on a page that is its opposite, dark on white or light on black, takes more of its own tone.
+  It was a grey of neither.
+- Frosted glass has an edge line on a light page.
+- The licence field is `MIT AND Apache-2.0`, because the colour rules follow a library under the
+  Apache License 2.0. Everything else stays MIT.
+- The first page of the documentation is written for it. It was the README.
+
+### Fixed
+
+- The least contrast holds in the pixels too, with dither and the light of the rim. White on clear
+  glass came to 2.92 to 1 instead of 3.
+- The marker of a `Selection` stays on its choice in an interface that runs from right to left.
+- Lengths, places and strengths that are no numbers, lost drags and presses, and very long staggered
+  rows no longer leave glass pressed or keep the window drawing.
+- Which pieces of a crowded group are opaque follows the order they are written in.
+
+## [0.1.0] - 2026-12-24
+
+The first version: regular, icon and clear glass, one strength from solid to clear, groups whose
+pieces join and part, menus, a sliding selection, soft scroll edges, answers to the system's
+settings, and glass without a graphics card.
+
+[Unreleased]: https://github.com/yappologistic/rusty-glass/compare/4b0d46e...HEAD
+[0.1.0]: https://github.com/yappologistic/rusty-glass/commit/4b0d46e

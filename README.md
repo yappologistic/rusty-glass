@@ -1,10 +1,53 @@
-# rusty-glass
+# Rusty Glass
 
-Glass for [Rune](https://github.com/anomalyco/rune): buttons, bars, panels and menus that bend, blur
-and tint what is behind them, join like drops when they come near each other, and slide out from
-behind one another.
+**Liquid glass and Material 3, together, for apps in Rust.**
 
-## Adding it to an app
+Bars, buttons and menus of glass that bend what is behind them, join and part like drops, and take
+their colours from a Material scheme. For [Rune](https://github.com/anomalyco/rune), a user
+interface framework that draws on the GPU.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/motion-dark.webp">
+  <img src="assets/motion-light.webp" width="904" alt="Five moments of one press. A round glass button grows longer, a second button swells out of its side, a neck joins the two for a moment, and they stand apart after half a second.">
+</picture>
+
+[Why both](#why-both) · [Install](#install) · [Quick start](#quick-start) ·
+[Materials](#materials) · [How much glass](#how-much-glass) · [Material 3](#material-3) ·
+[Motion](#motion) · [Accessibility](#accessibility) · [Performance](#performance) ·
+[Limits](#known-limits)
+
+## Why both
+
+Google's Material 3 and Apple's Liquid Glass answer different questions.
+
+- **Material 3 says what an app looks like.** Every colour, corner, spring and line of type comes
+  from a system, and one seed colour is enough to begin.
+- **Liquid Glass says what floats over it.** Controls and navigation are a layer of their own, and
+  the content goes on underneath. Apple keeps glass out of the
+  [content layer](https://developer.apple.com/design/human-interface-guidelines/materials).
+
+So they fit into one another: Material makes the page, glass carries what lies on top, and both take
+their colours from the same scheme. The hard part is where they meet: Material's inks are chosen for
+opaque surfaces and can fail on glass, and thin glass loses its colour to the picture behind it.
+Rusty Glass works out how much glass each pair of colours can bear before words become hard to read,
+and stops there.
+
+## What is in it
+
+- **Glass** as an optical material: a sharp backdrop under a thin tone, a thick rim that bends it
+  and catches light, shadows, and pieces that join when they come near.
+- **Motion** that needs no animation code. The app says what is there, and springs find the way.
+- **Material 3**: schemes from a seed with the 2025 rules, the type and shape scales, motion
+  springs, elevation, states, window classes, and the way from every colour role to glass.
+- **Parts around the glass**: a selection that slides, soft and hard ends for content that scrolls
+  under a bar, concentric corners.
+- **Answers to the system**: reduced motion, reduced transparency, increased contrast, windows that
+  are not in use.
+
+## Install
+
+Rusty Glass and Rune are used from git. Your app has to name the same revision of Rune as this
+crate:
 
 ```toml
 [dependencies]
@@ -12,127 +55,233 @@ rusty-glass = { git = "https://github.com/yappologistic/rusty-glass" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
 ```
 
-The app and this crate must name the same rev of Rune.
+It needs Rust 1.100 or later. On Linux, Rune opens windows with
+[two small libraries](https://github.com/anomalyco/rune/blob/fe9b5cfd5409a32d66958d3ecad4645197ae2c75/crates/rune/README.md#linux-system-packages).
 
 ## Quick start
 
-A play button. While music plays, a second button comes out from behind it.
+A play button in the accent of a scheme. While music plays, a second button stands beside it.
 
 ```rust,no_run
-use rune::{App, AppSpec, Color, Cx, El, TextStyle, row, text};
-use rusty_glass::{Env, Glass, GlassCompositor, Stage};
+use rune::{App, AppSpec, Color, Cx, El, el, row};
+use rusty_glass::material3::{Scheme, Seed, type_scale::LABEL_LARGE};
+use rusty_glass::{Env, GlassCompositor, Stage};
 
-#[derive(Default)]
 struct Player {
     glass: Stage,
+    scheme: Scheme,
     playing: bool,
 }
 
+impl Default for Player {
+    fn default() -> Self {
+        let scheme = Seed::new(Color::srgb(0x006750a4)).scheme(false);
+        Self { glass: Stage::new(), scheme, playing: false }
+    }
+}
+
 fn view(player: &Player, cx: &mut Cx<Player>) -> El {
-    player.glass.set_env(Env::of(cx, Color::BLACK));
-    let quiet = Glass::icon(Color::WHITE, Color::BLACK);
-    let loud = Glass::icon(Color::BLACK, Color::WHITE).prominent();
-    let sign = |name: &str| text(name).font(TextStyle::new(24.0, 700.0));
+    let scheme = &player.scheme;
+    player.glass.set_env(Env::of(cx, scheme.on_surface));
 
     let mut group = player.glass.group("transport");
     let play = group
-        .piece("play", if player.playing { loud } else { quiet })
-        .size(128.0, 96.0)
+        .piece("play", scheme.glass_prominent())
+        .size(128.0, 72.0)
         .radius(28.0)
-        .label(if player.playing { "Pause" } else { "Play" })
+        .text(if player.playing { "Pause" } else { "Play" }, LABEL_LARGE)
         .on_press(|player: &mut Player| player.playing = !player.playing)
-        .inked(sign(if player.playing { "II" } else { "▶" }))
         .el();
     let next = group
-        .piece("next", quiet)
-        .size(64.0, 96.0)
+        .piece("next", scheme.glass())
+        .size(72.0, 72.0)
         .pill()
-        .behind("play")
+        .behind("play") // It comes out of the other button, and goes back into it.
         .shown(player.playing)
-        .label("Next")
+        .text("Next", LABEL_LARGE)
         .on_press(|_: &mut Player| {})
-        .inked(sign("»"))
         .el();
+    let glass = group.el(row().gap(8.0).child(play).child(next));
+
     // Whatever stands before the glass in the view is what shows through it.
-    rune::el()
-        .w_full()
+    let disc = el().absolute(150.0, 60.0).size(180.0, 180.0).radius(90.0);
+    el().w_full()
         .h_full()
-        .child(rune::el().absolute(0.0, 0.0).size(200.0, 320.0).fill(Color::srgb(0x00ef_476f)))
-        .child(row().absolute(80.0, 80.0).child(group.el(row().gap(8.0).child(play).child(next))))
+        .fill(scheme.surface)
+        .child(disc.fill(scheme.tertiary_container))
+        .child(el().absolute(136.0, 124.0).child(glass))
 }
 
 fn main() {
-    // The driver starts to work before the window asks for it.
-    let _warming = rusty_glass::warm();
-    App::new(AppSpec::<Player> {
-        ..AppSpec::new("player", (480.0, 320.0), Player::default, view)
-    })
-    .compositor(GlassCompositor::new(|player: &Player| &player.glass))
-    .run();
+    let _warming = rusty_glass::warm(); // The driver starts before the window asks for it.
+    App::new(AppSpec::new("Player", (480.0, 320.0), Player::default, view))
+        .compositor(GlassCompositor::new(|player: &Player| &player.glass))
+        .run();
 }
 ```
 
-`cargo run --example gallery` shows everything the crate does in one window.
-`examples/gallery/menu.rs` is a menu whose items unroll out of its button, on the public API alone.
+Then look at it move:
 
-## Which glass
+```sh
+cargo run --example gallery
+```
 
-| | carries | contrast over any backdrop | picture behind it |
+`cargo doc --open` has the rest. [ARCHITECTURE.md](ARCHITECTURE.md) says how it works inside.
+
+## Materials
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/materials-dark.webp">
+  <img src="assets/materials-light.webp" width="904" alt="Four pieces of glass over different pictures. Regular glass carries two lines of text, icon glass a symbol on each of two round buttons, clear glass a white heart, and prominent glass the words Play all in a strong tone.">
+</picture>
+
+| Glass | Carries | Least contrast, over anything | What is behind it |
 |---|---|---|---|
-| `Glass::regular` | text of any size | 4.5 to 1 | sharp, bright and dark squeezed together |
+| `Glass::regular` | text of any size | 4.5 to 1 | sharp, bright and dark brought closer together |
 | `Glass::icon` | a symbol | 3 to 1 | sharp, more of its range |
-| `Glass::clear` | a bold white symbol, over media | 3 to 1 | sharp, bright parts dimmed |
+| `Glass::clear` | a bold white symbol over photos or video | 3 to 1 | sharp, only bright parts dimmed |
+| `.prominent()` | the one action that matters | as before | mostly the tone of the glass |
 
-The contrast is calculated, not measured from the picture, so it holds for the next picture too.
-`Glass::ink_at` gives a quieter ink for secondary text that keeps the same promise. A theme's colour
-for secondary text is made for opaque surfaces and usually fails on glass.
+The contrast is calculated for the worst picture there can be, not measured from the one that is
+there. It holds for the next picture too.
+
+Two inks need care on glass. For quieter text, `Env::ink_at` gives an ink that keeps the promise: a
+theme's colour for secondary text is made for opaque surfaces. For the shade under a hovered or
+chosen row, `Env::fill` gives an opaque colour: a thin layer of ink would take the words on it below
+their contrast.
 
 ## How much glass
 
-`Env::strength` goes from 0 to 1 for all glass of a window. 0 is solid. 0.25 is frosted: a dense tone over
-a blurred picture. 0.5, the default, is liquid: the picture stays sharp, and a thick rim bends it, turns it
-round and catches light. 1 is the clearest, with the strongest bending and light. The contrasts in the table hold at every value. It can follow
-a slider: a new value glides, and the view need not build anything anew for it. Use `Env::ink_at` for quiet
-text, because above 0.5 `Glass::ink_at` can be too weak. Reduced transparency and increased contrast win
-over it.
+One number for the window, `Env::strength`, goes from solid to clear. It can follow a slider in the
+settings: a new value glides, and everything stays readable at every step.
 
-A layer of ink at 10 %, as a hovered row has on an opaque page, takes text on clear glass under its contrast.
-`Env::fill` gives the same shade as an opaque colour, `Env::ink_on` a quiet ink that can be read on it and
-beside it, and `Env::chosen` the pair for what is selected.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/strength-dark.webp">
+  <img src="assets/strength-light.webp" width="904" alt="The same two pieces of glass over branches and berries at five strengths. At 0 they are solid, at 0.25 frosted, at 0.5 the picture behind is sharp and bent at the rim, and at 0.75 and 1 the glass grows clearer still.">
+</picture>
 
-## How it moves
+## Material 3
 
-The app holds one `bool` per piece and passes it to `Piece::shown`. The `Stage` holds everything that
-moves, steps it on springs once per frame without running the view again, and lets go of a piece when
-its element has left the view. A motion can be turned round at any moment and goes on with the speed
-it has.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/schemes-dark.webp">
+  <img src="assets/schemes-light.webp" width="902" alt="One violet seed in six styles. Each tile is a page with round shapes in the colours of its scheme, a bar of glass with four symbols and a glass button in the accent. The styles are tonal spot, neutral, vibrant, expressive, content and monochrome.">
+</picture>
 
-`Piece::behind` lets a piece slide out from behind another, joined to it on the way. With `Piece::opens` the
-outline of a button becomes that of a menu, in place, and uncovers rows that stand still. `Piece::quick` is
-for titles and messages, which must not be a scene of their own.
+A scheme grows from a seed, a style and a level of contrast. Its roles are opaque colours for the
+page and tones for the glass above it:
 
-Pressed glass grows and its neighbours in the group give way. Buttons take keyboard focus and answer
-Enter and Space.
+```rust
+use rune::Color;
+use rusty_glass::material3::{Role, Seed, Style};
+
+let seed = Seed::new(Color::srgb(0x006750a4)).style(Style::Vibrant);
+let scheme = seed.scheme(true); // dark
+
+let card = scheme.surface_container_low; // on the page
+let bar = scheme.glass(); // over it
+let button = scheme.glass_icon_prominent(); // the accent, for one symbol
+let delete = scheme.fill(Role::Error).glass().prominent();
+```
+
+The colours match those of Google's
+[material-color-utilities](https://github.com/material-foundation/material-color-utilities) bit for bit,
+which a test checks in 120 schemes. The rest of the module holds Material's published tokens:
+
+| | |
+|---|---|
+| `type_scale` | fifteen styles, and the emphasized set |
+| `shape` | corner radii, and the radius for a corner inside of another |
+| `MotionScheme` | the expressive and the standard springs |
+| `Elevation`, `state` | shadows, and layers for hover, focus and press on opaque surfaces |
+| `WindowClass` | what a layout does with its width: panes and margins |
+
+## Motion
+
+The app keeps one `bool` for each piece and passes it to `Piece::shown`. The `Stage` does the rest.
+It steps every spring once a frame without running the view again, and any motion can be turned
+round half way and goes on with the speed it has.
+
+- `behind` lets a piece come out of another one, joined to it on the way.
+- `behind` with `opens` makes a menu: a drop leaves the button and spreads to a panel.
+- `behind` with `unrolls` and `stagger` sends out rows one after the other.
+- `quick` is for titles and messages, which must not be a scene of their own.
+
+Pressed glass grows and lights up from under the finger, its neighbours give way, and the light goes
+on into them.
+
+## Accessibility
+
+- **Contrast** is part of the material: 4.5 to 1 under text and 3 to 1 under symbols, the numbers of
+  [WCAG 2.2](https://www.w3.org/TR/WCAG22/#contrast-minimum), for every scheme and strength.
+- **Reduced transparency** makes glass nearly solid. **Increased contrast** makes it solid, with an
+  outline. **Reduced motion** lets pieces fade where they stand. `Env::of` reads all three from the
+  system, and they win over `Env::strength`.
+- **Borders** around every piece are one switch, `Env::show_borders`, for people who want to see
+  where a control ends.
+- **The keyboard** reaches every button and choice. The focus ring has two strokes, light and dark,
+  so one of them shows over any picture.
+- **Screen readers** get a role from each button and a name from `Piece::label`.
+
+## Performance
+
+- At rest, glass asks for no frames: a still window draws nothing.
+- While something moves, the view does not run again. Springs step once a frame, and what stands on
+  the glass follows them through Rune's live values.
+- A group costs one blur, over its own part of the window, and one draw. Frames are cheaper the less
+  of the window is glass.
+- `rusty_glass::warm()` starts the graphics device while the app still reads its files. A window that
+  opens before the device is there shows its glass all the same, painted by the processor.
 
 ## What it asks of an app
 
-- Pieces that can meet belong to one `Group`. Glass over glass has nothing left to show.
-- Keep an element in the view with `shown(false)` to send it away. One that is left out is gone at
-  once.
+- Pieces that can meet belong to one `Group`. Glass on glass has nothing left to show.
+- Send a piece away with `shown(false)` and keep writing it. One that is left out is gone at once.
 - Do not fade, blur or rotate a parent of a group. Rune then paints that parent on a surface of its
   own, with nothing behind the glass.
-- A group shows at most `MAX_PIECES` pieces as glass. More are painted opaque.
+- Use glass for controls and navigation that float, and sparingly, as Apple advises. Lists, cards
+  and dialogs with text to read are Material's.
 
 ## Known limits
 
-- Glass and what stands on it are drawn one frame after the input that moves them, together. That
-  is the price of stepping both from the same frame.
+- Glass and what stands on it move together, one frame after the input that moves them.
+- A group shows at most 16 pieces as glass. Any more are painted opaque.
 - Where three pieces join in one place, a crease one pixel wide can stay in the outline.
-- Light glass stays light and dark glass dark, whatever is behind them. On a page that is its opposite
-  it takes more of its tone. Where the app knows the colour behind, `Glass::suited` chooses between
-  the two.
-- Without a GPU, with reduced transparency and with increased contrast, pieces are solid or nearly
-  so. With reduced motion they fade where they stand.
+- Light glass stays light and dark glass dark, whatever is behind them. On a page that is its
+  opposite it takes more of its tone. Where the app knows the colour behind, `Glass::suited`
+  chooses.
+- Without a GPU the glass has its colours, light and shadow, but does not bend or blur.
 
-The module `material` explains the colours and `shape` the outline, with sources. The shader's
-optics are explained in `src/render.rs`.
+## Checks
+
+```sh
+scripts/check.sh
+```
+
+runs the formatter, the linter, the documentation and all tests. Many of the tests draw without a
+window and read the pixels back. [CONTRIBUTING.md](CONTRIBUTING.md) has more, and
+[CHANGELOG.md](CHANGELOG.md) says what is new.
+
+## Sources and thanks
+
+- [Rune](https://github.com/anomalyco/rune), which it is built on.
+- [Material 3](https://m3.material.io), with
+  [material-color-utilities](https://github.com/material-foundation/material-color-utilities) for the
+  colours and [Compose](https://github.com/androidx/androidx/tree/androidx-main/compose/material3)
+  for the tokens.
+- Apple's [Human Interface
+  Guidelines](https://developer.apple.com/design/human-interface-guidelines/materials) and [Meet
+  Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/) for where glass belongs and
+  how it behaves. The optics and the code are this project's own.
+- M. Bjørge, *Bandwidth-Efficient Rendering*, for the blur, and
+  [Inigo Quilez](https://iquilezles.org/articles/smin/) for the smooth minimum that the joins begin
+  with.
+
+## Licence
+
+[MIT](LICENSE). The colour rules in two files follow material-color-utilities and stay under the
+Apache License 2.0. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) has the details, and an app has
+to pass it on.
+
+Rusty Glass is an independent project. It is not affiliated with, endorsed by or sponsored by Apple
+or Google. Their names, and those of Liquid Glass and Material 3, are used here only to say what the
+project follows. All trademarks belong to their owners.
