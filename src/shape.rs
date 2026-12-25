@@ -229,29 +229,73 @@ pub fn union(p: [f32; 2], bodies: &[Body]) -> Option<Field> {
 
 /// The same with the gradient for a normal: shorter than 1 where the distance is nearly level.
 pub(crate) fn joined(p: [f32; 2], bodies: &[Body]) -> Option<Field> {
-    let fields: Vec<(&Body, Field)> = bodies.iter().map(|b| (b, b.field(p))).collect();
+    let nothing = Field {
+        distance: 0.0,
+        normal: [0.0; 2],
+    };
+    let mut fields: Few<Field, 16> = Few::new(nothing);
+    for body in bodies {
+        fields.push(body.field(p));
+    }
     let least = |a: Field, b: Field| if b.distance < a.distance { b } else { a };
-    let alone = fields.iter().map(|(_, field)| *field).reduce(least)?;
-    let mut pairs = Vec::new();
-    for (index, first) in fields.iter().enumerate() {
-        for second in fields.iter().skip(index + 1) {
+    let alone = fields.iter().copied().reduce(least)?;
+    let mut pairs: Few<[Field; 2], 6> = Few::new([nothing; 2]);
+    let each = || bodies.iter().zip(fields.iter()).enumerate();
+    for (index, first) in each() {
+        for (_, second) in each().skip(index + 1) {
             let (near, far) = if first.1.distance <= second.1.distance {
                 (first, second)
             } else {
                 (second, first)
             };
-            let pair = join(p, near, far, alone.distance);
-            pairs.extend(pair.filter(|[_, whole]| whole.distance < alone.distance));
+            if let Some(pair) = join(p, near, far, alone.distance)
+                && pair[1].distance < alone.distance
+            {
+                pairs.push(pair);
+            }
         }
     }
-    Some(match pairs.as_slice() {
-        [] => alone,
-        [[_, whole]] => *whole,
+    let mut every = pairs.iter();
+    Some(match (every.next(), every.next()) {
+        (None, _) => alone,
+        (Some([_, whole]), None) => *whole,
         _ => {
             let eased = fill(alone, pairs.iter().map(|[eased, _]| *eased));
             fill(eased, pairs.iter().map(|[_, whole]| *whole))
         }
     })
+}
+
+/// A list that needs memory of its own only past `N`. A pixel is no place to ask for some, and few
+/// ever have more.
+struct Few<T, const N: usize> {
+    first: [T; N],
+    count: usize,
+    more: Vec<T>,
+}
+
+impl<T: Copy, const N: usize> Few<T, N> {
+    /// `any` fills what is not in use.
+    fn new(any: T) -> Self {
+        Self {
+            first: [any; N],
+            count: 0,
+            more: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, item: T) {
+        if let Some(slot) = self.first.get_mut(self.count) {
+            *slot = item;
+            self.count += 1;
+        } else {
+            self.more.push(item);
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &T> {
+        self.first.iter().take(self.count).chain(&self.more)
+    }
 }
 
 /// Adds up what `pairs` fill below `from`. The normal is the gradient, whatever its length.
@@ -289,8 +333,8 @@ fn fill(from: Field, pairs: impl Iterator<Item = Field>) -> Field {
 /// caller that has no use for such a pair, and in a crowd nearly all of them are.
 fn join(
     p: [f32; 2],
-    (a, first): &(&Body, Field),
-    (b, second): &(&Body, Field),
+    (a, first): (&Body, &Field),
+    (b, second): (&Body, &Field),
     least: f32,
 ) -> Option<[Field; 2]> {
     let reach = a.reach.max(b.reach);
@@ -345,8 +389,9 @@ mod tests {
 
     /// The same sum over every pair there is.
     fn plain(p: [f32; 2], bodies: &[Body]) -> Option<Field> {
-        let fields: Vec<_> = bodies.iter().map(|b| (b, b.field(p))).collect();
-        let alone = fields.iter().map(|(_, field)| *field);
+        let fields: Vec<_> = bodies.iter().map(|b| b.field(p)).collect();
+        let fields: Vec<_> = bodies.iter().zip(&fields).collect();
+        let alone = fields.iter().map(|(_, field)| **field);
         let alone = alone.reduce(|a, b| if b.distance < a.distance { b } else { a })?;
         let mut pairs = Vec::new();
         for (index, one) in fields.iter().enumerate() {
@@ -357,7 +402,7 @@ mod tests {
                 } else {
                     (other, one)
                 };
-                pairs.extend(join(p, near, far, f32::INFINITY));
+                pairs.extend(join(p, *near, *far, f32::INFINITY));
             }
         }
         pairs.retain(|[_, whole]| whole.distance < alone.distance);
