@@ -1,13 +1,17 @@
 # Changelog
 
-All notable changes to this project are written here. The format is that of
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions will follow
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+All notable changes to this project are written here. The format is that of [Keep a
+Changelog](https://keepachangelog.com/en/1.1.0/), and versions will follow [Semantic
+Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
 ### Added
 
+- `components`: Material 3's components on glass. `Button`, `IconButton`, `Fab`, `FabMenu`,
+  `Toolbar`, `NavigationBar`, `NavigationRail`, `Segments`, `Menu`, `Snackbar`, `Slider` and
+  `Switch`, and `Ground` for controls that an app puts on a piece of its own.
+- `Selection::target`: choices that answer a press over more than what is seen of them.
 - `material3`: colour schemes from a seed colour by the rules of 2025, with six styles and a level
   of contrast (`Seed`, `Style`, `Scheme`), Material's colour space (`Hct`, `TonalPalette`), the type
   and shape scales, `MotionScheme`, `Elevation`, state layers and `WindowClass`.

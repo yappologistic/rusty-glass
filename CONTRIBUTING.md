@@ -38,17 +38,19 @@ cargo nextest run -E 'test(name_of_the_test)'
 
 ## Pictures
 
-Look at what you draw. There are three ways, and only the first opens a window:
+Look at what you draw. Only the first of these opens a window:
 
 | Command | For |
 |---|---|
 | `cargo run --example gallery` | try it by hand |
 | `cargo run --example strips -- <directory> [motion] [ground] [scale]` | every motion frame by frame, as sheets |
-| `scripts/pictures.sh [figure]` | the pictures of the README, drawn anew into `assets/` |
+| `cargo run --example gallery -- --snap <file.png> --scene <name> --scale 2` | one scene of the gallery; `--list-scenes` names them |
+| `scripts/pictures.sh` | all pictures of the README, drawn anew into `assets/` |
 
 Pictures in `assets/` are made by that script and never by hand, so that one command brings them up
-to date. All that is in them is computed in `examples/`. Keep it that way: nothing in this
-repository may need the permission of anyone else. Other sheets do not belong in git.
+to date. `scripts/pictures.sh hero` draws one alone. The script needs `cwebp`, from libwebp. All
+that is in them is computed in `examples/`. Keep it that way: nothing in this repository may need
+the permission of anyone else. Other sheets do not belong in git.
 
 ## House style
 

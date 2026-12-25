@@ -21,8 +21,14 @@ them in the code, and this page says where.
 | `render`, `glass.wgsl`, `blur.wgsl` | drawing on the GPU |
 | `cpu` | the same picture without a GPU, but for the bending and the blur |
 | `material3` | Material's schemes and tokens, and the glass made from them |
+| `components` | buttons, bars, menus and the like, made of the modules above |
 
-`material3` sits on top. No other module calls it, so the glass works with colours from anywhere.
+`material3` and then `components` sit on top. Nothing below them knows that they exist, so the glass
+works with colours and controls from anywhere.
+
+A component is a function of its arguments that is written like a builder. It keeps nothing: what is
+chosen or open is the app's, and what moves is the stage's. `Ground` is what a solid control has to
+know of the glass below: the ink as it is at this moment, and opaque colours that can be read on it.
 
 ## From a view to pixels
 
@@ -71,6 +77,7 @@ holds.
 |---|---|---|
 | colours of a scheme | material-color-utilities, specification 2025 | `material3/spec.rs`, `material3/hct.rs` |
 | type, shape, motion, elevation, states | the tokens of Compose's Material 3 and of Material Web | the files of `material3`, each with its link |
+| sizes, spaces and roles of components | the tokens of Compose's Material 3 | the files of `components`, by the name of each token file |
 | least contrast | WCAG 2.2 | `material.rs` |
 | which glass goes where, dimming under clear glass | Apple's Human Interface Guidelines and talks | `material.rs`, `edge.rs`, `selection.rs` |
 | the bent rim | Snell's law for a slab with a round shoulder, then made stronger | head of `render.rs` |
@@ -83,4 +90,5 @@ holds.
   stage.
 - `tests/it`: the public API as an app uses it. `rig.rs` is a window without a window: pointer and
   keys go through Rune, and pixels are read back.
+- `examples/bench`: what glass adds to a frame, scene by scene.
 - `tests/it/material3.txt`: 120 schemes from the original library, compared to the last bit.
