@@ -31,6 +31,16 @@ fn decode_channel(v: f32) -> f32 {
     }
 }
 
+/// Every value of eight bits, decoded.
+pub(crate) fn decoded() -> [f32; 256] {
+    let mut value = 0_u16;
+    [(); 256].map(|()| {
+        let light = decode_channel(f32::from(value) / 255.0);
+        value += 1;
+        light
+    })
+}
+
 pub(crate) fn encode(colour: Color) -> Encoded {
     [colour.r, colour.g, colour.b].map(encode_channel)
 }
