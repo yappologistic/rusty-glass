@@ -1,7 +1,9 @@
 # Security
 
 Please do not open an issue for a fault that could harm the people who use an app. Report it
-[in private on GitHub](https://github.com/yappologistic/rusty-glass/security/advisories/new).
+[in private on GitHub](https://github.com/yappologistic/rusty-glass/security/advisories/new). If
+that page is not open to you, open an issue that only says you have found something, without how it
+works, and you will be asked for the rest in private.
 
 Fixes go to the newest commit of `main`. There are no releases yet, so older commits get none.
 

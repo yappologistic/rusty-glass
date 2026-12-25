@@ -18,6 +18,10 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - `Slider::vertical`: a slider that stands. On a vertical toolbar it does so by itself.
 - `Piece::adapts`: glass that turns light or dark with the page behind it, where the app does not
   know that page.
+- `Button::adapts` and `IconButton::adapts`, which do the same for one button.
+- `Selection::follows_direction`: a row of choices that begins at the right in an interface that runs
+  from right to left.
+- `Progress`: how far work is, or that it goes on, as a bar or a ring.
 - `Selection::ring`: the colour of the focus ring around a choice.
 - `Selection::target`: choices that answer a press over more than what is seen of them.
 - `material3`: colour schemes from a seed colour by the rules of 2025, with six styles and a level
@@ -34,6 +38,7 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - Light under a press goes on into the pieces beside it.
 - `scripts/check.sh`, which runs every check in one command, and `scripts/pictures.sh` with the
   example `figures`, which draws the pictures of the README.
+- `SECURITY.md` and a form for issues.
 - The examples `hello`, which is the quick start, and `notes`, a small app with Material in its page
   and glass above it.
 - `DESIGN.md`: when to use glass, when Material, and what this crate chose where the two disagree.
@@ -57,6 +62,10 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - The page under a symbol is shown at full resolution.
 - The handle of a slider narrows with keyboard focus, sliders with steps show them, and the handle
   of a switch answers the pointer.
+- Navigation bars, segments and split buttons follow the direction of the window by themselves.
+  `right_to_left` is only for one that should differ.
+- A menu that scrolls ends in the middle of a line, so that one sees there is more.
+- A group that shows no glass no longer costs a copy of the window behind it.
 - The compiler warns where an element of glass or of a component is thrown away.
 - The licence field is `MIT AND Apache-2.0`, because the colour rules follow a library under the
   Apache License 2.0. Everything else stays MIT.
@@ -89,6 +98,15 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - The focus ring of a button on a bar is wide enough where borders are shown.
 - A slider on a vertical toolbar no longer reaches out of it.
 - A slider answers ranges, steps and values that do not fit each other.
+- A finger can scroll a page that has a slider under it.
+- A piece that turns with the page comes back in the glass for the page that is there now.
+- `FabMenu` takes the keyboard when a key opens it, gives it back when it closes, and is hidden from
+  screen readers while it is closed.
+- For screen readers a `Menu` has the name of its button and no longer sits in a dialog without a
+  name, and navigation bars and rails name their landmark.
+- A colour channel that is no number counts as 0, and so does the room beyond the bar of a
+  `scroll_edge`.
+- The glass shader no longer declares a name twice in one scope, which strict compilers refuse.
 
 ## [0.1.0] - 2026-12-24
 
