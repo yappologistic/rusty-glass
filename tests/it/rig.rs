@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use rune::compose::{CacheTrim, Compositor, Frame};
 use rune::tooling::{HeadlessStepper, HeadlessStepperConfig};
-use rune::{App, AppSpec, Color, Cx, El};
+use rune::{App, AppSpec, Color, Cx, El, TextEdit};
 use rusty_glass::{Env, Glass, GlassPass, Stage};
 
 /// Numbers that look random and are the same in every run.
@@ -69,6 +69,8 @@ pub(crate) struct State {
     pub(crate) round: usize,
     pub(crate) quiet: Glass,
     pub(crate) env: Option<Env>,
+    /// What was typed.
+    pub(crate) words: TextEdit,
     /// Names of what was pressed.
     pub(crate) log: Vec<String>,
     pub(crate) views: Cell<usize>,
@@ -90,6 +92,7 @@ impl Default for State {
             round: 0,
             quiet: Glass::regular(grey(0.97), State::piece_ink()),
             env: None,
+            words: TextEdit::default(),
             log: Vec::new(),
             views: Cell::new(0),
         }

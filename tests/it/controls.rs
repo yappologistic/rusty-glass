@@ -1,10 +1,11 @@
 //! What each component looks like and does in the states that `components.rs` does not go through.
 
-use rune::{El, Key};
+use rune::{Color, El, Key, KeyEvent, Mods};
 use rusty_glass::components::{
-    Button, Fab, IconButton, Menu, MenuItem, Segments, Slider, Switch, Toolbar,
+    Button, ButtonGroup, Fab, IconButton, Menu, MenuItem, SearchBar, Segments, Size, Slider,
+    SplitButton, Switch, Toolbar, Width, tooltip,
 };
-use rusty_glass::material3::Role;
+use rusty_glass::material3::{Role, Seed};
 
 use crate::components::{SIGN, click, click_at, focused, key, log, note, page, rect, rig, scheme};
 use crate::rig::{Rig, State, contrast};
@@ -319,4 +320,230 @@ fn the_line_in_force_has_a_check() {
     assert!(marks("Eight") > 15, "{}", marks("Eight"));
     let other = seen.iter().find(|name| *name != "Eight").unwrap();
     assert_eq!(marks(other), 0);
+}
+
+const SIZES: [(Size, f32); 5] = [
+    (Size::ExtraSmall, 18.0),
+    (Size::Small, 12.0),
+    (Size::Medium, 8.0),
+    (Size::Large, 8.0),
+    (Size::ExtraLarge, 8.0),
+];
+
+/// Three buttons of the size number `page`.
+fn grouped(state: &State) -> El {
+    let scheme = scheme(state);
+    let mut group = state.glass.group("grouped");
+    let button = |name: &str| IconButton::new(&scheme, name, &SIGN, name);
+    let actions = ButtonGroup::new("Actions")
+        .size(SIZES[state.page].0)
+        .item(button("one").on_press(note("one")))
+        .button(Button::new(&scheme, "two", "two").on_press(note("two")))
+        .item(button("three").width(Width::Wide).on_press(note("three")))
+        .el(&mut group);
+    page(group.el(rune::row().child(actions)))
+}
+
+#[test]
+fn grouped_buttons_keep_the_distance_of_their_size() {
+    for (index, (size, between)) in SIZES.into_iter().enumerate() {
+        let Some(mut rig) = rig(grouped, |state| state.page = index) else {
+            return;
+        };
+        let all = ["one", "two", "three"].map(|name| rect(&rig, "button", name));
+        for pair in all.windows(2) {
+            let gap = pair[1][0] - pair[0][0] - pair[0][2];
+            assert!((gap - between).abs() < 0.1, "{size:?}: {gap}");
+        }
+        assert!((all[0][3] - size.height()).abs() < 0.1);
+        rect(&rig, "group", "Actions");
+        for name in ["one", "two", "three"] {
+            click(&mut rig, "button", name);
+            assert_eq!(log(&mut rig), [name]);
+            rig.settle();
+        }
+    }
+}
+
+/// A button with a second part and its menu, of the size number `page`.
+fn split(state: &State) -> El {
+    let scheme = scheme(state);
+    let mut group = state.glass.group("split");
+    let button = SplitButton::new(&scheme, "send", "Send", "More ways to send")
+        .size(SIZES[state.page].0)
+        .on_press(note("send"))
+        .on_more(|state: &mut State| state.out = true);
+    let menu = Menu::new(&scheme, "ways", button, state.out)
+        .item(MenuItem::new("Tomorrow"))
+        .item(MenuItem::new("On Monday"))
+        .on_choose(|state: &mut State, index, _| {
+            state.log.push(index.to_string());
+            state.out = false;
+        })
+        .on_dismiss(|state: &mut State| state.out = false)
+        .el(&mut group);
+    page(group.el(rune::row().child(menu)))
+}
+
+#[test]
+fn a_split_button_acts_and_opens() {
+    let Some(mut rig) = rig(split, |state| state.page = 1) else {
+        return;
+    };
+    key(&mut rig, Key::Tab);
+    assert_eq!(focused(&rig).as_deref(), Some("Send"));
+    key(&mut rig, Key::Enter);
+    assert_eq!(log(&mut rig), ["send"]);
+    key(&mut rig, Key::Tab);
+    assert_eq!(focused(&rig).as_deref(), Some("More ways to send"));
+    key(&mut rig, Key::Enter);
+    rig.settle();
+    assert_eq!(focused(&rig).as_deref(), Some("Tomorrow"));
+    key(&mut rig, Key::Down);
+    key(&mut rig, Key::Enter);
+    assert_eq!(log(&mut rig), ["1"]);
+    rig.settle();
+    assert_eq!(focused(&rig).as_deref(), Some("More ways to send"));
+    let issues = rig.stepper.runtime().a11y_audit();
+    assert!(issues.is_empty(), "{issues:?}");
+}
+
+/// Two points are little for glass that runs together where it comes near.
+#[test]
+fn the_parts_of_a_split_button_stay_two() {
+    for index in [1, 3] {
+        let Some(mut rig) = Rig::new((520.0, 320.0), 2.0, |state| {
+            state.view = split;
+            state.page = index;
+        }) else {
+            return;
+        };
+        rig.settle();
+        let send = rect(&rig, "button", "Send");
+        let more = rect(&rig, "button", "More ways to send");
+        let edge = send[0] + send[2];
+        assert!((more[0] - edge - 2.0).abs() < 0.1, "{send:?} {more:?}");
+        assert!(more[2] >= 47.9);
+        let (between, middle) = (edge + 1.0, send[1] + send[3] * 0.5);
+        for name in [None, Some("Send"), Some("More ways to send")] {
+            if let Some(name) = name {
+                let [x, y, w, h] = rect(&rig, "button", name);
+                let runtime = rig.stepper.runtime_mut();
+                runtime.pointer_move(x + w * 0.5, y + h * 0.5);
+                runtime.pointer_down(x + w * 0.5, y + h * 0.5);
+                rig.settle();
+            }
+            // The page is a darker grey than the glass on it. A part that is held is larger, the
+            // other makes room, and the gap goes with the two.
+            let picture = rig.picture();
+            let darkest = (-24_i8..=24)
+                .map(|step| picture.level(between + f32::from(step) * 0.5, middle))
+                .fold(f32::MAX, f32::min);
+            let glass = picture.level(send[0] + send[2] * 0.12 + 4.0, middle);
+            assert!(
+                darkest + 12.0 < glass,
+                "{index} {name:?}: {darkest} {glass}"
+            );
+            if let Some(name) = name {
+                rig.release(if name == "Send" { "send" } else { "send/more" });
+                rig.stepper.update(|state, _| state.out = false);
+                rig.settle();
+            }
+        }
+    }
+}
+
+fn search(state: &State) -> El {
+    let scheme = scheme(state);
+    let mut group = state.glass.group("search");
+    let bar = SearchBar::new(&scheme, "search", "Search in mail", &state.words)
+        .trailing(IconButton::new(&scheme, "you", &SIGN, "Account").on_press(note("you")))
+        .on_edit(|state: &mut State| &mut state.words)
+        .on_submit(|state: &mut State| {
+            let words = state.words.text.clone();
+            state.log.push(words);
+        })
+        .clear("Clear")
+        .el(&mut group);
+    page(group.el(rune::row().child(bar)))
+}
+
+#[test]
+fn a_search_bar_takes_words_and_gives_them_up() {
+    let Some(mut rig) = rig(search, |_| {}) else {
+        return;
+    };
+    let words = |rig: &mut Rig| {
+        rig.frames(2);
+        rig.stepper.runtime_mut().state.words.text.clone()
+    };
+    let [x, y, w, h] = rect(&rig, "searchbox", "Search in mail");
+    assert!(w > 200.0 && h > 15.0, "{w} x {h}");
+    let empty = |rig: &Rig| {
+        rig.stepper
+            .runtime()
+            .find_by_role("button", "Clear")
+            .is_err()
+    };
+    assert!(empty(&rig), "there is nothing to clear");
+    // The sign belongs to the field, and so does the height of the bar above the words.
+    for at in [[x - 28.0, y + h * 0.5], [x + 40.0, 228.0]] {
+        click_at(&mut rig, at[0], at[1]);
+        rig.frames(2);
+        assert_eq!(focused(&rig).as_deref(), Some("Search in mail"), "{at:?}");
+        click_at(&mut rig, 700.0, 700.0);
+        rig.frames(2);
+        assert_eq!(focused(&rig), None);
+    }
+    key(&mut rig, Key::Tab);
+    for letter in ["h", "u", "t"] {
+        key(&mut rig, Key::Text(letter.to_owned()));
+    }
+    assert_eq!(words(&mut rig), "hut");
+    // Under the words there is nothing but the caret, and then the ground of what is selected.
+    let below = |rig: &mut Rig| {
+        let picture = rig.picture();
+        (0..200_u8)
+            .map(|x| picture.level(f32::from(x) * 0.5 + 250.0, 218.0))
+            .collect::<Vec<_>>()
+    };
+    let caret = below(&mut rig);
+    rig.stepper.runtime_mut().key(KeyEvent {
+        key: Key::Text("a".to_owned()),
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
+    });
+    rig.frames(2);
+    let selected = below(&mut rig);
+    let dark = |row: &[f32], by: f32| row.iter().filter(|level| **level < 202.0 - by).count();
+    assert_eq!(dark(&caret, 40.0), 4, "2 points");
+    assert!(dark(&selected, 10.0) > 40 && dark(&selected, 40.0) == 0);
+    key(&mut rig, Key::Enter);
+    assert_eq!(log(&mut rig), ["hut"]);
+    let issues = rig.stepper.runtime().a11y_audit();
+    assert!(issues.is_empty(), "{issues:?}");
+    // The order of a screen reader and of Tab is that of the eye.
+    for name in ["Clear", "Account"] {
+        key(&mut rig, Key::Tab);
+        assert_eq!(focused(&rig).as_deref(), Some(name));
+    }
+    click(&mut rig, "button", "Clear");
+    assert_eq!(words(&mut rig), "");
+    assert!(empty(&rig));
+    assert_eq!(focused(&rig).as_deref(), Some("Search in mail"));
+}
+
+#[test]
+fn a_tooltip_can_be_read() {
+    for seed in [0x0067_50a4, 0x00ff_e000, 0x0000_7a3d] {
+        for dark in [false, true] {
+            let scheme = Seed::new(Color::srgb(seed)).scheme(dark);
+            let look = tooltip(&scheme);
+            assert_eq!(look, look.fill(scheme.inverse_surface), "its fill");
+            let seen = contrast(look.ink, scheme.inverse_surface);
+            assert!(seen >= 7.0, "{seed:x} {dark}: {seen}");
+        }
+    }
 }

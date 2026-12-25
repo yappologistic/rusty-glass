@@ -1,5 +1,6 @@
 //! Buttons, of glass or on it.
 
+use std::f32::consts::PI;
 use std::fmt;
 
 use rune::{Color, El, HasPopup, Icon, IntoPressHandler, TextStyle, TxHandler};
@@ -125,6 +126,8 @@ struct Common<'a> {
     label: String,
     size: Size,
     square: bool,
+    /// Corners of its own at the left and at the right, for one that is a part of something.
+    sides: Option<[f32; 2]>,
     color: Role,
     glass: Option<Glass>,
     checked: Option<bool>,
@@ -144,6 +147,7 @@ impl<'a> Common<'a> {
             label,
             size: Size::default(),
             square: false,
+            sides: None,
             color: Role::Surface,
             glass: None,
             checked: None,
@@ -197,9 +201,10 @@ impl<'a> Common<'a> {
                 glass.prominent()
             }
         });
+        let [left, right] = self.sides.unwrap_or([self.corners(); 2]);
         let mut piece = group
             .piece(&self.key, glass)
-            .radius(self.corners())
+            .corners([left, right, right, left])
             .label(&*self.label)
             .shown(self.shown)
             .disabled(self.disabled);
@@ -328,6 +333,11 @@ impl Ink<'_> {
 macro_rules! common {
     ($name:ident) => {
         impl $name<'_> {
+            /// The key of its piece.
+            pub(super) fn key(&self) -> &str {
+                &self.common.key
+            }
+
             /// How large it is.
             #[must_use]
             pub fn size(mut self, size: Size) -> Self {
@@ -454,6 +464,10 @@ pub struct IconButton<'a> {
     icon: &'static Icon,
     icon_checked: Option<&'static Icon>,
     width: Width,
+    /// How wide it is and how large its icon, for one that is a part of something.
+    part: Option<[f32; 2]>,
+    /// Its icon stands on its head.
+    turned: bool,
 }
 
 common!(IconButton);
@@ -472,6 +486,8 @@ impl<'a> IconButton<'a> {
             icon,
             icon_checked: None,
             width: Width::default(),
+            part: None,
+            turned: false,
         }
     }
 
@@ -489,9 +505,13 @@ impl<'a> IconButton<'a> {
         self
     }
 
-    /// The key of its piece.
-    pub(super) fn key(&self) -> &str {
-        &self.common.key
+    /// The second part of a [`SplitButton`](super::SplitButton): `[width, icon]`, corners at the
+    /// left and the right, and an icon that turns round while its menu is open.
+    pub(super) fn part(mut self, part: [f32; 2], sides: [f32; 2]) -> Self {
+        self.turned = self.common.expanded == Some(true);
+        self.part = Some(part);
+        self.common.sides = Some(sides);
+        self
     }
 
     fn icon(&self) -> El {
@@ -499,10 +519,20 @@ impl<'a> IconButton<'a> {
         let chosen = self
             .icon_checked
             .filter(|_| self.common.checked == Some(true));
-        rune::icon(chosen.unwrap_or(self.icon), size)
+        let icon = chosen.unwrap_or(self.icon);
+        match self.part {
+            Some([_, size]) => rune::icon(icon, size)
+                .rotate(if self.turned { PI } else { 0.0 })
+                .rotate_motion(MotionScheme::EXPRESSIVE.fast_spatial),
+            None => rune::icon(icon, size),
+        }
     }
 
-    fn across(&self) -> f32 {
+    /// How wide it is, without the room of its target.
+    pub(super) fn across(&self) -> f32 {
+        if let Some([width, _]) = self.part {
+            return width;
+        }
         let Numbers { beside, icon, .. } = self.common.size.numbers();
         let ([narrow, uniform, wide], [icon, _]) = (beside, icon);
         let beside = match self.width {
@@ -517,7 +547,8 @@ impl<'a> IconButton<'a> {
     #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, group: &mut Group) -> El {
         let (width, height) = (self.across(), self.common.size.height());
-        let piece = self.common.piece(group, false).size(width, height);
+        // Both parts of a split button are of one glass.
+        let piece = (self.common.piece(group, self.part.is_some())).size(width, height);
         reach(piece.inked(self.icon()), [width, height], |button| {
             self.common.describe(button).help(&*self.common.label)
         })
@@ -577,6 +608,13 @@ impl<'a> Button<'a> {
     #[must_use]
     pub fn icon(mut self, icon: &'static Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// The first part of a [`SplitButton`](super::SplitButton), with corners at the left and the
+    /// right.
+    pub(super) fn part(mut self, sides: [f32; 2]) -> Self {
+        self.common.sides = Some(sides);
         self
     }
 

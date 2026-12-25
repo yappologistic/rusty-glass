@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use rune::{Color, El, Icon, IntoPressHandler, ScrollSpec, Tx, TxHandler};
 
-use super::{Ground, IconButton, RING};
+use super::{Button, Ground, IconButton, RING, SplitButton};
 use crate::Group;
 use crate::material3::{Role, Scheme, shape, state, type_scale};
 
@@ -86,6 +86,63 @@ impl MenuItem {
     }
 }
 
+/// What a [`Menu`] comes out of: an [`IconButton`], a [`Button`] or a [`SplitButton`], each of which
+/// turns into one.
+pub struct Opener<'a>(Kind<'a>);
+
+enum Kind<'a> {
+    Icon(IconButton<'a>),
+    Words(Button<'a>),
+    Split(SplitButton<'a>),
+}
+
+impl fmt::Debug for Opener<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.0 {
+            Kind::Icon(button) => button.fmt(f),
+            Kind::Words(button) => button.fmt(f),
+            Kind::Split(button) => button.fmt(f),
+        }
+    }
+}
+
+impl<'a> From<IconButton<'a>> for Opener<'a> {
+    fn from(button: IconButton<'a>) -> Self {
+        Self(Kind::Icon(button))
+    }
+}
+
+impl<'a> From<Button<'a>> for Opener<'a> {
+    fn from(button: Button<'a>) -> Self {
+        Self(Kind::Words(button))
+    }
+}
+
+impl<'a> From<SplitButton<'a>> for Opener<'a> {
+    fn from(button: SplitButton<'a>) -> Self {
+        Self(Kind::Split(button))
+    }
+}
+
+impl Opener<'_> {
+    /// The key of the piece that the drop leaves and goes back to.
+    fn key(&self) -> String {
+        match &self.0 {
+            Kind::Icon(button) => button.key().to_owned(),
+            Kind::Words(button) => button.key().to_owned(),
+            Kind::Split(button) => button.more_key(),
+        }
+    }
+
+    fn el(self, open: bool, group: &mut Group) -> El {
+        match self.0 {
+            Kind::Icon(button) => button.expanded(open).el(group),
+            Kind::Words(button) => button.expanded(open).el(group),
+            Kind::Split(button) => button.expanded(open).el(group),
+        }
+    }
+}
+
 /// `SegmentedMenuTokens.kt`: `GroupPadding`, `ItemLeadingSpace`, `ItemBetweenSpace`,
 /// `ItemLeadingIconSize`. The space around the lines takes away from the one at their ends.
 const AROUND: f32 = 4.0;
@@ -148,7 +205,7 @@ static CHECK: Icon = Icon {
 pub struct Menu<'a> {
     scheme: &'a Scheme,
     key: String,
-    button: IconButton<'a>,
+    button: Opener<'a>,
     open: bool,
     width: f32,
     most: f32,
@@ -171,11 +228,11 @@ impl fmt::Debug for Menu<'_> {
 
 impl<'a> Menu<'a> {
     /// A menu that comes out of `button` and is `open` or not.
-    pub fn new(scheme: &'a Scheme, key: &str, button: IconButton<'a>, open: bool) -> Self {
+    pub fn new(scheme: &'a Scheme, key: &str, button: impl Into<Opener<'a>>, open: bool) -> Self {
         Self {
             scheme,
             key: key.to_owned(),
-            button,
+            button: button.into(),
             open,
             width: 224.0,
             most: f32::INFINITY,
@@ -246,8 +303,8 @@ impl<'a> Menu<'a> {
     pub fn el(self, group: &mut Group) -> El {
         let glass = self.scheme.glass();
         let stage = group.stage().clone();
-        let parent = self.button.key().to_owned();
-        let button = self.button.expanded(self.open).el(group);
+        let parent = self.button.key();
+        let button = self.button.el(self.open, group);
         // How far down the end of the last line is, and the middle of the one in force.
         let (mut end, mut middle) = (AROUND, 0.0);
         for item in &self.items {

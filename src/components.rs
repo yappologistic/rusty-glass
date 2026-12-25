@@ -12,8 +12,9 @@
 //!
 //! | on its own, of glass | on glass, solid |
 //! |---|---|
-//! | [`IconButton`], [`Button`], [`Fab`] | [`IconButton`] in a [`Toolbar`] |
-//! | [`Toolbar`], [`NavigationBar`], [`NavigationRail`], [`Segments`] | [`Slider`], [`Switch`] |
+//! | [`IconButton`], [`Button`], [`Fab`] | [`IconButton`], [`Button`] in a [`Toolbar`] |
+//! | [`ButtonGroup`], [`SplitButton`], [`SearchBar`] | [`Slider`], [`Switch`] |
+//! | [`Toolbar`], [`NavigationBar`], [`NavigationRail`], [`Segments`] | [`tooltip`] |
 //! | [`Menu`], [`FabMenu`], [`Snackbar`] | |
 //!
 //! # Using them
@@ -68,30 +69,38 @@
 //! and each type names its file. Where glass asks for something else the type says so and why.
 
 mod button;
+mod button_group;
 mod fab;
 mod ground;
 mod menu;
 mod navigation;
+mod search;
 mod segments;
 mod slider;
 mod snackbar;
+mod split;
 mod switch;
 mod toolbar;
+mod tooltip;
 
 use rune::El;
 
 use crate::Piece;
 
 pub use button::{Button, IconButton, Size, Width};
+pub use button_group::ButtonGroup;
 pub use fab::{Fab, FabMenu, FabSize};
 pub use ground::Ground;
-pub use menu::{Menu, MenuItem};
+pub use menu::{Menu, MenuItem, Opener};
 pub use navigation::{NavigationBar, NavigationRail};
+pub use search::SearchBar;
 pub use segments::Segments;
 pub use slider::Slider;
 pub use snackbar::Snackbar;
+pub use split::SplitButton;
 pub use switch::Switch;
 pub use toolbar::Toolbar;
+pub use tooltip::tooltip;
 
 #[cfg(doc)]
 use crate::material3::Scheme;
