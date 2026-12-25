@@ -6,6 +6,7 @@
 //! frame of a scene the best of several rounds counts, so that other programs disturb little, and
 //! then the mean over the frames.
 //!
+//! - *view*: writing the pieces and making their elements, each time something changed.
 //! - *stage*: reading the layout, moving everything on, publishing it to the elements.
 //! - *encode*: recording the blur and the draws on the processor.
 //! - *card*: what the graphics device needs, by its own clock. Where that is a software renderer
@@ -15,7 +16,7 @@
 //! - *no card*: the same frame painted on the processor, as the first ones of a window are.
 //! - *textures*: held at the end. The buffer for uniforms is a few kilobytes and is left out.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::{self, Write as _};
 use std::rc::Rc;
 use std::time::Instant;
@@ -24,6 +25,8 @@ use rune::compose::{CacheTrim, Compositor, CpuFrame, Frame};
 use rune::render::cpu_boot::CpuPainter;
 use rune::tooling::{HeadlessStepper, HeadlessStepperConfig};
 use rune::{App, AppSpec, Color, Cx, El, wgpu};
+use rusty_glass::components::{Fab, IconButton, Menu, MenuItem, Segments, Toolbar};
+use rusty_glass::material3::{Scheme, Seed};
 use rusty_glass::{Env, Glass, GlassPass, Stage};
 
 const SIZE: (f32, f32) = (800.0, 600.0);
@@ -34,16 +37,21 @@ const ROUNDS: usize = 3;
 
 struct State {
     glass: Stage,
+    scheme: Scheme,
     scene: Option<&'static Scene>,
     out: bool,
+    /// Milliseconds the last run of the view took for the glass.
+    view: Cell<f64>,
 }
 
 impl Default for State {
     fn default() -> Self {
         Self {
             glass: Stage::new(),
+            scheme: seed().scheme(false),
             scene: None,
             out: true,
+            view: Cell::new(0.0),
         }
     }
 }
@@ -54,7 +62,7 @@ struct Scene {
     glass: fn(&State) -> El,
 }
 
-const SCENES: [Scene; 6] = [
+const SCENES: [Scene; 8] = [
     Scene {
         name: "bar",
         strength: 0.5,
@@ -85,7 +93,21 @@ const SCENES: [Scene; 6] = [
         strength: 0.5,
         glass: groups,
     },
+    Scene {
+        name: "components",
+        strength: 0.5,
+        glass: components,
+    },
+    Scene {
+        name: "40 groups",
+        strength: 0.5,
+        glass: crowd,
+    },
 ];
+
+fn seed() -> Seed {
+    Seed::new(Color::srgb(0x0067_50a4))
+}
 
 fn quiet() -> Glass {
     Glass::regular(Color::WHITE, Color::BLACK)
@@ -138,13 +160,13 @@ fn sixteen(state: &State) -> El {
 
 /// What a player has on screen at once, in groups of their own.
 fn groups(state: &State) -> El {
-    let all = [
+    let places = [
         ("top", 40.0, 24.0, 240.0, 48.0),
         ("side", 24.0, 120.0, 72.0, 360.0),
         ("corner", 640.0, 24.0, 64.0, 64.0),
         ("bottom", 200.0, 500.0, 360.0, 72.0),
     ];
-    let groups = all.map(|(key, x, y, w, h)| {
+    let groups = places.map(|(key, x, y, w, h)| {
         let mut group = state.glass.group(key);
         let first = group.piece("first", quiet()).size(w, h).radius(24.0).el();
         let second = group
@@ -157,6 +179,75 @@ fn groups(state: &State) -> El {
         let row = rune::row().gap(8.0).child(first).child(second);
         rune::row().absolute(x, y).child(group.el(row))
     });
+    all(groups)
+}
+
+/// The controls of a window, with a menu that opens.
+fn components(state: &State) -> El {
+    let scheme = &state.scheme;
+    let mut group = state.glass.group("foot");
+    let choices = Segments::new(scheme, "shown", "What to list", usize::from(state.out))
+        .item("All")
+        .item("Pinned")
+        .item("Archive")
+        .on_choose(&mut group, |_: &mut State, _, _| {});
+    let new = Fab::new(scheme, "new", &PLUS, "New")
+        .on_press(|_: &mut State| {})
+        .el(&mut group);
+    let foot = group.el(rune::row().gap(8.0).child(choices).child(new));
+
+    let mut group = state.glass.group("tools");
+    let mut tools = Toolbar::new(scheme, "tools", "Text");
+    for name in ["Bold", "Italic", "Link", "Picture"] {
+        let tool = IconButton::new(scheme, name, &PLUS, name).checked(name == "Bold");
+        tools = tools.item(tool.on_press(|_: &mut State| {}));
+    }
+    let tools = {
+        let tools = tools.el(&mut group);
+        group.el(rune::row().child(tools))
+    };
+
+    let mut group = state.glass.group("more");
+    let button = IconButton::new(scheme, "more", &PLUS, "More").on_press(|_: &mut State| {});
+    let mut menu = Menu::new(scheme, "menu", button, state.out);
+    for name in ["Share", "Copy", "Move", "Archive", "Delete"] {
+        menu = menu.item(MenuItem::new(name).icon(&PLUS));
+    }
+    let menu = menu.on_choose(|_: &mut State, _, _| {}).el(&mut group);
+    let more = group.el(rune::row().child(menu));
+    all([
+        rune::row().absolute(40.0, 500.0).child(foot),
+        rune::row().absolute(40.0, 24.0).child(tools),
+        rune::row().absolute(560.0, 100.0).child(more),
+    ])
+}
+
+const PLUS: rune::Icon = rune::Icon {
+    name: "plus",
+    view: 24.0,
+    body: r#"<path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/>"#,
+};
+
+/// More than a window should have: three buttons in every cell of a grid.
+fn crowd(state: &State) -> El {
+    all((0..40_u8).map(|index| {
+        let mut group = state.glass.group(&format!("group {index}"));
+        let row = rune::row().gap(4.0).children(["a", "b", "c"].map(|key| {
+            let piece = group.piece(key, quiet()).size(32.0, 32.0).pill();
+            let piece = piece.on_press(|_: &mut State| {});
+            if key == "a" {
+                piece.el()
+            } else {
+                piece.behind("a").shown(state.out).el()
+            }
+        }));
+        let (x, y) = (f32::from(index % 5), f32::from(index / 5));
+        let place = rune::row().absolute(20.0 + x * 156.0, 20.0 + y * 72.0);
+        place.child(group.el(row))
+    }))
+}
+
+fn all(groups: impl IntoIterator<Item = El>) -> El {
     rune::el()
         .absolute(0.0, 0.0)
         .w_full()
@@ -185,7 +276,10 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
         strength: scene.strength,
         ..Env::default()
     });
-    page.child((scene.glass)(state))
+    let start = Instant::now();
+    let glass = (scene.glass)(state);
+    state.view.set(since(start));
+    page.child(glass)
 }
 
 /// Milliseconds of one frame.
@@ -336,6 +430,17 @@ impl Bench {
         })
     }
 
+    /// Milliseconds to write the glass of the scene.
+    fn view(&mut self) -> Result<f64, String> {
+        let mut best = f64::MAX;
+        for _ in 0..30 {
+            self.stepper.update(|_, _| {});
+            self.frame()?;
+            best = best.min(self.stepper.state().view.get());
+        }
+        Ok(best)
+    }
+
     /// Milliseconds of the glass in a frame that is painted without the card.
     fn without_card(&mut self) -> Result<f64, String> {
         let (width, height) = self.stepper.pixel_size();
@@ -384,8 +489,8 @@ fn main() -> io::Result<()> {
     let mut out = io::stdout().lock();
     writeln!(
         out,
-        "{:<14}{:>6}{:>8}{:>10}{:>10}{:>10}{:>10}{:>12}",
-        "scene", "scale", "", "stage ms", "encode", "card", "no card", "textures"
+        "{:<14}{:>6}{:>8}{:>10}{:>10}{:>10}{:>10}{:>10}{:>12}",
+        "scene", "scale", "", "view ms", "stage", "encode", "card", "no card", "textures"
     )?;
     let mut first = None;
     for scale in [1.0, 2.0] {
@@ -400,9 +505,10 @@ fn main() -> io::Result<()> {
                 let cost = bench.run(moving).map_err(io::Error::other)?;
                 let bytes = bench.timed.borrow().pass.texture_bytes();
                 let own = bench.without_card().map_err(io::Error::other)?;
+                let view = bench.view().map_err(io::Error::other)?;
                 writeln!(
                     out,
-                    "{:<14}{scale:>6}{label:>8}{:>10.3}{:>10.3}{:>10.2}{own:>10.2}{:>9} KB",
+                    "{:<14}{scale:>6}{label:>8}{view:>10.3}{:>10.3}{:>10.3}{:>10.2}{own:>10.2}{:>9} KB",
                     scene.name,
                     cost.stage,
                     cost.encode,
@@ -413,6 +519,13 @@ fn main() -> io::Result<()> {
             first = Some(bench.first().map_err(io::Error::other)?);
         }
     }
+    let mut best = f64::MAX;
+    for _ in 0..30 {
+        let start = Instant::now();
+        std::hint::black_box(std::hint::black_box(seed()).scheme(false));
+        best = best.min(since(start));
+    }
+    writeln!(out, "a scheme from its seed: {best:.3} ms")?;
     if let Some(first) = first {
         writeln!(out, "first frame on a device: {first:.1} ms to encode")?;
     }
