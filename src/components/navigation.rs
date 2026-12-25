@@ -231,6 +231,7 @@ impl<'a> NavigationBar<'a> {
     }
 
     /// The bar as a piece of glass in `group`. `choose` is told which place was pressed.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn on_choose<S: 'static>(
         self,
         group: &mut Group,
@@ -281,6 +282,7 @@ impl<'a> NavigationRail<'a> {
     }
 
     /// The rail as a piece of glass in `group`. `choose` is told which place was pressed.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn on_choose<S: 'static>(
         self,
         group: &mut Group,

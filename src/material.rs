@@ -153,7 +153,7 @@ impl Clearer {
 pub(crate) const LIGHTEST: f32 = 0.955;
 
 /// How the backdrop is treated.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Variant {
     /// Tinted. Carries text at any size, over anything.
     Regular,

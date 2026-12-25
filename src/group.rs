@@ -116,6 +116,7 @@ impl Group {
     /// The piece nearest to the pointer is pressed, and `choose` gets its key when the pointer is
     /// let go, wherever that is. Pieces that are away or disabled are passed over. `container`
     /// holds the pieces and goes on to [`el`](Self::el).
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn sweep<S: 'static>(
         &self,
         container: El,
@@ -150,6 +151,7 @@ impl Group {
     /// Rune fades whatever comes and goes unless told otherwise. So this turns the transition of
     /// the container off, and the group is there at once and gone at once. A `transition` set on
     /// what this returns has a say in the going only.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, mut container: El) -> El {
         self.stage.commit(self.id, &self.seen);
         let alive = self.alive;
@@ -389,6 +391,7 @@ impl Piece<'_> {
 
     /// The element. Lay it out like any other. Handlers for hover, press and pointer movement are
     /// taken.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self) -> El {
         let (id, lives) = {
             let group = &*self.group;

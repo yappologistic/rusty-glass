@@ -82,6 +82,7 @@ impl Switch {
     }
 
     /// The switch on its ground.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn on(self, ground: &Ground<'_>) -> El {
         let scheme = ground.scheme();
         let [width, height] = TRACK;

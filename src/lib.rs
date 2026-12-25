@@ -105,3 +105,18 @@ pub use stage::Stage;
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct Readme;
+
+/// A piece whose element is thrown away would be a control that never shows, and nothing would say
+/// so.
+///
+/// ```compile_fail
+/// #![deny(unused_must_use)]
+/// use rune::Color;
+/// use rusty_glass::{Glass, Stage};
+///
+/// let stage = Stage::new();
+/// let mut group = stage.group("tools");
+/// group.piece("play", Glass::regular(Color::WHITE, Color::BLACK)).el();
+/// ```
+#[cfg(doctest)]
+struct ForgottenElement;

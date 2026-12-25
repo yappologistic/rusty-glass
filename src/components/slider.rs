@@ -167,6 +167,7 @@ impl Slider {
     }
 
     /// The slider on its ground.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn on(self, ground: &Ground<'_>) -> El {
         let [handle, height] = HANDLE;
         let share = self.scale.share(self.value);

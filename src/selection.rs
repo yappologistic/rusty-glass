@@ -177,6 +177,7 @@ impl Selection {
     }
 
     /// The element. `choose` is told which choice was pressed, or reached with an arrow key.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn on_choose<S: 'static>(self, choose: impl Fn(&mut S, usize, &mut Tx) + 'static) -> El {
         let choose = Rc::new(choose);
         let total: f32 = self.cells.iter().map(|c| c.length).sum();

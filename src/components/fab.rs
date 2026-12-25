@@ -190,6 +190,7 @@ impl<'a> Fab<'a> {
     }
 
     /// The button as a piece of glass in `group`.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, group: &mut Group) -> El {
         let numbers = self.size.numbers();
         let fill = self.scheme.fill(self.color);
@@ -342,6 +343,7 @@ impl<'a> FabMenu<'a> {
     }
 
     /// The button and its actions, as pieces of glass in `group`.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, group: &mut Group) -> El {
         let count = self.items.len();
         let glass = self.scheme.fill(Role::PrimaryContainer).glass().prominent();

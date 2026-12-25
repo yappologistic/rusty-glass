@@ -117,6 +117,7 @@ impl<'a> Segments<'a> {
     }
 
     /// The group as one piece of glass in `group`. `choose` is told which choice was pressed.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn on_choose<S: 'static>(
         self,
         group: &mut Group,

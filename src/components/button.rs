@@ -499,6 +499,7 @@ impl<'a> IconButton<'a> {
     }
 
     /// The button as a piece of glass in `group`.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, group: &mut Group) -> El {
         let (width, height) = (self.across(), self.common.size.height());
         let piece = self.common.piece(group, false).size(width, height);
@@ -508,6 +509,7 @@ impl<'a> IconButton<'a> {
     }
 
     /// The button on a piece of glass, in the way of an ordinary Material button.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn on(self, ground: &Ground<'_>) -> El {
         let (icon, width) = (self.icon(), self.across());
         let label = self.common.label.clone();
@@ -570,6 +572,7 @@ impl<'a> Button<'a> {
     }
 
     /// The button as a piece of glass in `group`.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, group: &mut Group) -> El {
         let height = self.common.size.height();
         let piece = self.common.piece(group, true);
@@ -585,6 +588,7 @@ impl<'a> Button<'a> {
 
     /// The button on a piece of glass, in the way of an ordinary Material button. Without a
     /// [`color`](Self::color) it is a text button.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn on(self, ground: &Ground<'_>) -> El {
         let (icon, words, size) = (self.icon, self.common.label.clone(), self.common.size);
         self.common.on(ground, 0.0, move |ink| {

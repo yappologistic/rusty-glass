@@ -31,7 +31,7 @@ const STOPS: u8 = 6;
 const HARD: f32 = 0.94;
 
 /// Which end of the scrolled area.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Edge {
     /// Content passes away upward.
     Top,
@@ -60,6 +60,7 @@ pub enum Edge {
 /// }
 /// # let _ = page(el(), el());
 /// ```
+#[must_use = "an element is there only where the view lays it out"]
 pub fn scroll_edge(edge: Edge, surface: Color, height: f32, beyond: f32) -> El {
     let height = height.max(1.0);
     let gone = (height - beyond).clamp(0.0, height);
@@ -101,6 +102,7 @@ pub fn scroll_edge(edge: Edge, surface: Color, height: f32, beyond: f32) -> El {
 /// let head = el().w_full().h_full().child(hard_scroll_edge(Edge::Top, Color::WHITE, 64.0));
 /// # let _ = head;
 /// ```
+#[must_use = "an element is there only where the view lays it out"]
 pub fn hard_scroll_edge(edge: Edge, surface: Color, height: f32) -> El {
     strip(edge, height.max(1.0)).fill(Color {
         a: surface.a * HARD,

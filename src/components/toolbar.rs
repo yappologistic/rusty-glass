@@ -98,6 +98,7 @@ impl<'a> Toolbar<'a> {
     }
 
     /// The bar and its action, as pieces of glass in `group`.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, group: &mut Group) -> El {
         let line = || {
             if self.vertical {
