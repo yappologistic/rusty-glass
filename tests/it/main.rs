@@ -2,6 +2,7 @@
 
 mod adapts;
 mod audit;
+mod audit_life;
 mod components;
 mod conditions;
 mod controls;

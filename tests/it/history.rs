@@ -129,7 +129,7 @@ struct Window {
     log: Vec<(usize, usize)>,
 }
 
-fn number(dice: &mut Dice, most: f32) -> f32 {
+pub(crate) fn number(dice: &mut Dice, most: f32) -> f32 {
     if dice.next() < 0.93 {
         return dice.next() * most;
     }
@@ -146,7 +146,7 @@ fn number(dice: &mut Dice, most: f32) -> f32 {
     odd[below(dice, odd.len())]
 }
 
-fn below(dice: &mut Dice, most: usize) -> usize {
+pub(crate) fn below(dice: &mut Dice, most: usize) -> usize {
     (0..most)
         .find(|_| dice.next() < 1.0 / f32::from(u8::try_from(most).unwrap()))
         .unwrap_or(0)
