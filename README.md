@@ -12,7 +12,7 @@ interface framework that draws on the GPU.
 </picture>
 
 [Why both](#why-both) · [Install](#install) · [Quick start](#quick-start) ·
-[Components](#components) · [Materials](#materials) · [How much glass](#how-much-glass) · [Material
+[When glass](#when-glass-when-material) · [Components](#components) · [Materials](#materials) · [How much glass](#how-much-glass) · [Material
 3](#material-3) · [Motion](#motion) · [Accessibility](#accessibility) · [Performance](#performance)
 · [Limits](#known-limits)
 
@@ -62,69 +62,101 @@ libraries](https://github.com/anomalyco/rune/blob/fe9b5cfd5409a32d66958d3ecad464
 
 ## Quick start
 
-A play button in the accent of a scheme. While music plays, a second button stands beside it.
+Two buttons over a page. A press on the first sends the second back into it.
 
 ```rust,no_run
 use rune::{App, AppSpec, Color, Cx, El, el, row};
 use rusty_glass::components::{Button, Size};
-use rusty_glass::material3::{Role, Scheme, Seed};
+use rusty_glass::material3::{Role, Seed};
 use rusty_glass::{Env, GlassCompositor, Stage};
 
+#[derive(Default)]
 struct Player {
-    glass: Stage,
-    scheme: Scheme,
-    playing: bool,
-}
-
-impl Default for Player {
-    fn default() -> Self {
-        let scheme = Seed::new(Color::srgb(0x006750a4)).scheme(false);
-        Self { glass: Stage::new(), scheme, playing: false }
-    }
+    glass: Stage, // It remembers the pieces of glass and moves them.
+    paused: bool,
 }
 
 fn view(player: &Player, cx: &mut Cx<Player>) -> El {
-    let scheme = &player.scheme;
+    // Every colour comes from one seed, light or dark as the system is.
+    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(cx.system_dark());
+    // What the person asked of the system, such as less motion, and the ink of the focus ring.
     player.glass.set_env(Env::of(cx, scheme.on_surface));
 
+    // Pieces of one group can join.
     let mut group = player.glass.group("transport");
-    let play = Button::new(scheme, "play", if player.playing { "Pause" } else { "Play" })
+    let label = if player.paused { "Play" } else { "Pause" };
+    let play = Button::new(&scheme, "play", label)
         .size(Size::Medium)
         .color(Role::Primary)
-        .on_press(|player: &mut Player| player.playing = !player.playing)
+        .on_press(|player: &mut Player| player.paused = !player.paused)
         .el(&mut group);
-    let next = Button::new(scheme, "next", "Next")
+    let next = Button::new(&scheme, "next", "Next")
         .size(Size::Medium)
         .behind("play") // It comes out of the other button, and goes back into it.
-        .shown(player.playing)
+        .shown(!player.paused)
         .on_press(|_: &mut Player| {})
         .el(&mut group);
     let glass = group.el(row().gap(8.0).child(play).child(next));
 
-    // Whatever stands before the glass in the view is what shows through it.
-    let disc = el().absolute(150.0, 60.0).size(180.0, 180.0).radius(90.0);
+    // What stands before the glass in the view is what shows through it.
+    let layer = || row().absolute(0.0, 0.0).w_full().h_full().center();
+    let disc = el().size(224.0, 224.0).radius(112.0);
     el().w_full()
         .h_full()
         .fill(scheme.surface)
-        .child(disc.fill(scheme.tertiary_container))
-        .child(el().absolute(136.0, 124.0).child(glass))
+        .child(layer().child(disc.fill(scheme.tertiary_container)))
+        .child(layer().child(glass))
 }
 
 fn main() {
     let _warming = rusty_glass::warm(); // The driver starts before the window asks for it.
-    App::new(AppSpec::new("Player", (480.0, 320.0), Player::default, view))
+    let window = AppSpec::new("Player", (480.0, 320.0), Player::default, view);
+    App::new(window)
         .compositor(GlassCompositor::new(|player: &Player| &player.glass))
         .run();
 }
 ```
 
-All components, in light and dark, in one window:
+`cargo run --example hello` runs it from this repository. Two more examples to look at and to copy
+from:
 
-```sh
-cargo run --example gallery
+| Command | Shows |
+|---|---|
+| `cargo run --example notes` | a whole small app: two panes, a menu, a message, settings |
+| `cargo run --example gallery` | every component in one window, with all kinds of glass |
+
+An app draws a picture of itself, without a window, when it is started with `-- --snap app.png`.
+
+Glass takes some arithmetic in every frame. If your debug builds stutter, let Cargo optimise what
+they depend on. It is compiled once:
+
+```toml
+[profile.dev.package."*"]
+opt-level = 2
 ```
 
-`cargo doc --open` has the rest. [ARCHITECTURE.md](ARCHITECTURE.md) says how it works inside.
+`cargo doc --open` has the rest, with a list of [what to look at when no glass
+shows](src/lib.rs). [ARCHITECTURE.md](ARCHITECTURE.md) says how it works inside.
+
+## When glass, when Material
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/notes-dark.webp">
+  <img src="assets/notes-light.webp" width="1200" alt="An app for notes. At the left a list of solid cards in soft violet and pink, with a row of three choices and a new note button of glass at its foot. At the right the open note, with a wide picture of hills at dusk, a title, text and two more pictures. A round button floats over the first picture and a small toolbar over the others.">
+</picture>
+
+The page, the cards, the text and the settings are Material's: solid, in the colours of the scheme.
+Only what floats over them is glass, and there is little of it.
+
+| Ask | Then |
+|---|---|
+| Does it navigate or act, and does content go on underneath? | glass |
+| Is it there to be read, such as a card, a list or a dialog? | Material |
+| Does it lie on glass? | Material, opaque, on a `Ground` |
+| Is it the one action that matters? | glass in the accent, and only once |
+
+[DESIGN.md](DESIGN.md) has the whole of it, with what to do, what not to do, and what Apple and
+Google say.
 
 ## Components
 
@@ -145,7 +177,7 @@ its press, its light and its shadow. What lies on glass is opaque, so there is n
 | `Segments` | one of two to five choices |
 | `Menu` | a list of actions that opens out of its button |
 | `Snackbar` | a message that comes out of a bar, with one answer |
-| `Slider`, `Switch` | a value, and on or off, for a panel or bar of glass |
+| `Slider`, `Switch` | a value, and on or off, on a bar of glass or a solid page |
 
 A toolbar whose button parts from it while nothing is selected:
 
@@ -242,7 +274,7 @@ bit, which a test checks in 120 schemes. The rest of the module holds Material's
 | `shape` | corner radii, and the radius for a corner inside of another |
 | `MotionScheme` | the expressive and the standard springs |
 | `Elevation`, `state` | shadows, and layers for hover, focus and press on opaque surfaces |
-| `WindowClass` | what a layout does with its width: panes and margins |
+| `WindowClass` | what a layout does with its width: panes, how wide, and margins |
 
 ## Motion
 
@@ -298,8 +330,6 @@ its numbers only with others from the same computer.
 - Send a piece away with `shown(false)` and keep writing it. One that is left out is gone at once.
 - Do not fade, blur or rotate a parent of a group. Rune then paints that parent on a surface of its
   own, with nothing behind the glass.
-- Use glass for controls and navigation that float, and sparingly, as Apple advises. Lists, cards
-  and dialogs with text to read are Material's.
 
 ## Known limits
 

@@ -1,0 +1,72 @@
+# Designing with both
+
+Material 3 and Liquid Glass can share a window, because each has a part of it. This page says which,
+and where the two disagree, what this crate chose. The app in `examples/notes` follows it.
+
+## Two layers
+
+Apple describes Liquid Glass as a layer of its own [for controls and
+navigation](https://developer.apple.com/design/human-interface-guidelines/materials) that floats
+above the content. Material describes the [surfaces](https://m3.material.io/styles/color/roles) of
+the content and what separates one from the next. So the line between the two is the line between
+what floats and what does not.
+
+| What | Made of | With |
+|---|---|---|
+| the page and its panes | Material | `Scheme::surface` and the surface containers |
+| cards, lists, text, pictures | Material | the roles of the scheme, `shape`, `type_scale` |
+| a page of settings, a dialog | Material | `Elevation` and `state::SCRIM`; controls on `Ground::solid` |
+| navigation that floats | glass | `NavigationBar`, `NavigationRail`, `Segments` |
+| actions for what is on screen | glass | `Toolbar`, `Button`, `IconButton` |
+| the main action | glass, in the accent | `Fab`, or `Role::Primary` |
+| what comes out of a control | glass | `Menu`, `FabMenu`, `Snackbar` |
+| what lies on glass | Material, opaque | `Ground`, `Selection`, `Slider`, `Switch` |
+
+If you are not sure, ask whether the content goes on underneath. If it does, glass can show it. If
+nothing is ever behind, glass has nothing to do, and a surface of Material is the better choice.
+
+## Do
+
+- **Use little of it.** Apple asks for glass [on the most important functional
+  elements](https://developer.apple.com/design/human-interface-guidelines/materials) only. One bar
+  and one or two buttons are enough for most windows.
+- **Let content run to the edges,** below the bars. That is what there is to see through them.
+- **Put a soft end behind a bar over text.** `scroll_edge` lets the text pass away in time, so that
+  a line of it does not stand behind a label.
+- **Give colour to one thing.** Apple would have you [colour the background of the primary
+  action](https://developer.apple.com/design/human-interface-guidelines/color) and leave the others
+  plain. That is `Role::Primary` on one button, and no colour on the rest.
+- **Keep corners concentric.** What lies in a corner follows it at a distance, in both systems:
+  `shape::concentric`.
+- **Let things come from where they were called.** A menu opens out of its button and a message out
+  of its bar, with `behind`.
+- **Leave the system the last word.** Hand `Env::of` to the stage in every view, and make the scheme
+  with more contrast where `Cx::system_increased_contrast` says so.
+
+## Do not
+
+- **No glass in the content.** A list of glass cards looks busy and is hard to read.
+- **No glass on glass.** [Apple advises against
+  it](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass), and there
+  is nothing sharp left to bend. Controls on glass are solid here.
+- **No clear glass over a page.** `Glass::clear` is for symbols over photos and video.
+- **No thin layer of ink on glass** to show a hover or a choice. That is right on Material's opaque
+  surfaces, with `state::layer`, but on glass it takes contrast from the words. `Env::fill` gives an
+  opaque colour.
+- **No navigation bar and toolbar at one foot.** The bar holds the places of the app and belongs to
+  its first pages, a toolbar the actions of a page further in. Material does [not show both at
+  once](https://m3.material.io/components/toolbars/guidelines).
+- **No words beside symbols in one bar.** Apple advises to [keep to one of
+  them](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass) where
+  items share a background.
+
+## Where they disagree
+
+| | Material 3 | Liquid Glass | Here |
+|---|---|---|---|
+| **A press** | a layer of ink, and corners that change | the glass grows and lights up | glass answers as glass, what is solid as Material, never both |
+| **Height** | tones and shadows in six levels | the material itself, with a shadow | glass brings its shadow; `Elevation` is for opaque surfaces |
+| **Colour** | many roles side by side | little, on the main action | the page may have many, the glass one |
+| **Dark and light** | the scheme decides | small glass can turn with what is behind it | the scheme decides; `Glass::suited` chooses where the app knows the backdrop |
+| **Dialogs** | an opaque surface over a scrim | glass, more opaque at full height | Material's: words want a quiet ground |
+| **Sliders and switches** | opaque | glass while they are touched | opaque, because they lie on glass or on a page |
