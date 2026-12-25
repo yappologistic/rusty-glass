@@ -8,6 +8,7 @@ use rune::{Color, El, Icon, IntoPressHandler, ScrollSpec, Tx, TxHandler};
 use super::{Button, Ground, IconButton, RING, SplitButton};
 use crate::Group;
 use crate::material3::{Role, Scheme, shape, state, type_scale};
+use crate::piece::length;
 
 /// Makes the handler of choice number so and so.
 pub(super) type Choose = Rc<dyn Fn(usize) -> TxHandler>;
@@ -247,7 +248,7 @@ impl<'a> Menu<'a> {
     /// How wide it is, in points. 224 without this. Material goes from 112 to 280.
     #[must_use]
     pub fn width(mut self, points: f32) -> Self {
-        self.width = points;
+        self.width = length(points);
         self
     }
 
@@ -306,8 +307,8 @@ impl<'a> Menu<'a> {
         let stage = group.stage().clone();
         let parent = self.button.key();
         let button = self.button.el(self.open, group);
-        // The key of the button is its own in the group alone. This one is so in the window.
-        let home = group.scoped(&format!("{}/home", self.key));
+        // The key of the button is its own in the group alone. These are so in the window.
+        let [home, lines] = ["home", "lines"].map(|of| group.scoped(&format!("{}/{of}", self.key)));
         let button = rune::row().shrink().key(&*home).child(button);
         // How far down the end of the last line is, and the middle of the one in force.
         let (mut end, mut middle) = (AROUND, 0.0);
@@ -357,7 +358,7 @@ impl<'a> Menu<'a> {
         if self.open {
             // The panel stays in the view when it closes. This comes and goes: one that scrolls
             // begins at the line in force, and the button gets the keyboard back.
-            let (lines, from) = (self.key.clone(), (middle - height * 0.5).max(0.0));
+            let (scrolled, from) = (lines.clone(), (middle - height * 0.5).max(0.0));
             list = list.child(
                 rune::el()
                     .key(format!("{}/open", self.key))
@@ -365,7 +366,7 @@ impl<'a> Menu<'a> {
                     .a11y_hidden()
                     .on_mount_any(move |tx| {
                         if scrolls {
-                            tx.scroll_to_instant(format!("{lines}/lines"), 0.0, from);
+                            tx.scroll_to_instant(&*scrolled, 0.0, from);
                         }
                     })
                     .on_unmount_any(move |tx| {
@@ -376,7 +377,7 @@ impl<'a> Menu<'a> {
         }
         let list = if scrolls {
             rune::col()
-                .key(format!("{}/lines", self.key))
+                .key(lines)
                 .size(self.width, height)
                 .scroll(ScrollSpec::default())
                 .scroll_edge_fade(super::TARGET * 0.5)

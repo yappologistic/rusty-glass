@@ -1,9 +1,10 @@
 //! What an app may do to a component that nobody thought of. Most of it runs without a graphics card.
 
-use rune::{Color, Cx, El, ElementInfo, Icon, Key};
+use rune::{Color, Cx, El, ElementInfo, Icon, Key, TextEdit};
 use rusty_glass::Stage;
 use rusty_glass::components::{
-    Button, IconButton, Menu, MenuItem, NavigationBar, Segments, Size, Slider, Snackbar, Toolbar,
+    Button, IconButton, Menu, MenuItem, NavigationBar, SearchBar, Segments, Size, Slider, Snackbar,
+    Toolbar,
 };
 use rusty_glass::material3::{Scheme, Seed};
 
@@ -314,7 +315,7 @@ fn a_length_that_is_no_number_is_none() {
         let sound = |el: &ElementInfo| el.rect.iter().all(|v| v.is_finite());
         let bad = elements.iter().find(|el| !sound(el));
         assert!(bad.is_none(), "{width}: {bad:?}");
-        for name in ["a", "b", "c", "d", "e"] {
+        for name in ["a", "b", "c", "d", "e", "g"] {
             let there = elements
                 .iter()
                 .any(|el| el.accessible_name.as_deref() == Some(name));
@@ -340,7 +341,13 @@ fn sized(state: &Dial, _: &mut Cx<Dial>) -> El {
     let more = IconButton::new(&scheme, "more", &SIGN, "More").on_press(|_: &mut Dial| {});
     let menu = Menu::new(&scheme, "menu", more, true)
         .width(width)
+        .max_height(width)
         .item(MenuItem::new("e"))
+        .item(MenuItem::new("h"))
+        .el(&mut group);
+    let empty = TextEdit::default();
+    let search = SearchBar::new(&scheme, "search", "g", &empty)
+        .width(width)
         .el(&mut group);
     let bar = Snackbar::new(&scheme, "snack", "Words", true)
         .width(width)
@@ -352,7 +359,7 @@ fn sized(state: &Dial, _: &mut Cx<Dial>) -> El {
         .child(rune::text("f"))
         .el();
     let column = rune::col().child(spans).child(tabs).child(menu).child(bar);
-    group.el(column.child(glass))
+    group.el(column.child(search).child(glass))
 }
 
 /// Names that are too long for their place, three to a bar.
@@ -507,4 +514,72 @@ fn glass_in_a_hole_is_cut_and_not_changed() {
         most < 2 && outside == 0 && inside > 5000,
         "{most} {outside} {inside}"
     );
+}
+
+#[derive(Default)]
+struct Mail {
+    stage: Stage,
+    words: [TextEdit; 2],
+    open: usize,
+}
+
+/// Two groups with one search bar and one menu of twenty lines each, under the same keys.
+fn mail(state: &Mail, _: &mut Cx<Mail>) -> El {
+    let scheme = scheme(false);
+    let mut page = rune::el().w_full().h_full().fill(grey(0.6));
+    for (index, name) in ["left", "right"].into_iter().enumerate() {
+        let mut group = state.stage.group(name);
+        let search = SearchBar::new(&scheme, "search", name, &state.words[index])
+            .width(170.0)
+            .on_edit(move |state: &mut Mail| &mut state.words[index])
+            .clear(format!("clear {name}"))
+            .el(&mut group);
+        let more = IconButton::new(&scheme, "more", &SIGN, format!("more {name}"))
+            .on_press(move |state: &mut Mail| state.open = index + 1);
+        let mut menu = Menu::new(&scheme, "menu", more, state.open == index + 1)
+            .width(140.0)
+            .max_height(110.0);
+        for line in 0..20 {
+            menu = menu.item(MenuItem::new(format!("{line} {name}")).checked(line == 15));
+        }
+        let menu = menu.on_dismiss(|state: &mut Mail| state.open = 0);
+        let column = rune::col().child(search).child(menu.el(&mut group));
+        let left = [5.0, 185.0][index];
+        page = page.child(rune::row().absolute(left, 5.0).child(group.el(column)));
+    }
+    page
+}
+
+#[test]
+fn a_field_and_a_long_menu_know_their_own() {
+    let mut rig = Bare::new(Mail::default(), mail, |state| &state.stage);
+    rig.runtime
+        .update(|state, _| state.words = [(); 2].map(|()| TextEdit::new("words")));
+    rig.rest();
+    let find = |rig: &Bare<Mail>, name: &str| {
+        let mut all = rig.runtime.elements().into_iter();
+        all.find(|el| el.focusable && el.accessible_name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("no {name}"))
+            .rect
+    };
+    let click = |rig: &mut Bare<Mail>, name: &str| {
+        let [x, y, w, h] = find(rig, name);
+        let (x, y) = (x + w * 0.5, y + h * 0.5);
+        rig.runtime.pointer_move(x, y);
+        rig.runtime.pointer_down(x, y);
+        rig.runtime.pointer_up(x, y);
+        rig.rest();
+    };
+    click(&mut rig, "clear right");
+    let words = &rig.runtime.state.words;
+    assert_eq!([&*words[0].text, &*words[1].text], ["words", ""]);
+    assert_eq!(focused(&rig).as_deref(), Some("right"));
+    for (name, line) in [("more left", "15 left"), ("more right", "15 right")] {
+        let [_, top, _, _] = find(&rig, name);
+        click(&mut rig, name);
+        let [_, y, _, _] = find(&rig, line);
+        assert!(y > top + 40.0 && y < top + 160.0, "{line} stands at {y}");
+        rig.key(Key::Escape);
+        rig.rest();
+    }
 }

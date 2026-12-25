@@ -9,6 +9,7 @@ use super::fab::CLOSE;
 use super::{Ground, IconButton, TARGET};
 use crate::Group;
 use crate::material3::{Scheme, type_scale};
+use crate::piece::length;
 
 /// `SearchBarTokens.kt`: `ContainerHeight`, `IconSize`; and the space before and after the
 /// buttons (`SearchBar.kt`, `SearchBarIconOffsetX`), which are as wide as a target.
@@ -110,7 +111,7 @@ impl<'a> SearchBar<'a> {
     /// How wide it is, in points: 360 without this. Material goes to 720.
     #[must_use]
     pub fn width(mut self, points: f32) -> Self {
-        self.width = points;
+        self.width = length(points);
         self
     }
 
@@ -168,9 +169,10 @@ impl<'a> SearchBar<'a> {
     pub fn el(self, group: &mut Group) -> El {
         let glass = self.scheme.glass();
         let stage = group.stage().clone();
+        // Focus finds it by this in the whole window.
+        let field_key = group.scoped(&format!("{}/words", self.key));
         let piece = (group.piece(&self.key, glass).pill()).size(self.width, HEIGHT);
         let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
-        let field_key = format!("{}/words", self.key);
         let mut field = rune::text_input(self.words, type_scale::BODY_LARGE)
             .key(&*field_key)
             .single_line()
