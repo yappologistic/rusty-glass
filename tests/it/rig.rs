@@ -283,6 +283,11 @@ impl Drop for Rig {
     }
 }
 
+/// Whether two pixels are at most `most` levels apart in every channel.
+pub(crate) fn near(a: [u8; 3], b: [u8; 3], most: u8) -> bool {
+    a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= most)
+}
+
 /// Pixels, addressed in points.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Picture {

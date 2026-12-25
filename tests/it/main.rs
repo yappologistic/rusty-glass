@@ -18,6 +18,7 @@ mod models;
 mod notes;
 mod odd;
 mod opening;
+mod optics;
 mod outline;
 mod progress;
 mod readme;

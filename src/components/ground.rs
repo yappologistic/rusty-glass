@@ -2,10 +2,10 @@
 
 use rune::{Color, El, Live};
 
-use crate::colour;
+use crate::colour::{self, Encoded};
 use crate::env::{Air, Env};
 use crate::group::Piece;
-use crate::material::{BODY_CONTRAST, Glass, Look, SYMBOL_CONTRAST};
+use crate::material::{BODY_CONTRAST, Film, Glass, Look, SYMBOL_CONTRAST};
 use crate::material3::{Fill, Role, Scheme, state};
 use crate::stage::Stage;
 
@@ -128,14 +128,21 @@ impl<'a> Ground<'a> {
         &self.ink
     }
 
-    /// A quieter ink for second lines. It can be read on a [`fill`](Self::fill) as well.
+    /// A quieter ink for second lines. It can be read on a [`fill`](Self::fill) and on a
+    /// [`film`](Self::film) as well.
     pub fn quiet(&self) -> Color {
-        let look = self.look();
-        look.ink_at(QUIET, Some(look.fill(state::PRESSED)))
+        colour::decode(quiet(&self.look()))
     }
 
-    /// An opaque surface with `share` of the ink in it, such as [`state::HOVER`]. It takes the
-    /// place of a state layer.
+    /// Material's state layer on glass, such as [`state::HOVER`]: `share` of the ink as a film that
+    /// lets the glass through. It has as much of the tone in it as ink needs to be read there, a
+    /// [`quiet`](Self::quiet) one too.
+    pub fn film(&self, share: f32) -> Color {
+        let look = self.look();
+        look.film(share, (quiet(&look), look.floor), None).color()
+    }
+
+    /// An opaque surface with `share` of the ink in it, for what must not show what is under it.
     pub fn fill(&self, share: f32) -> Color {
         colour::decode(self.look().fill(share))
     }
@@ -169,7 +176,7 @@ impl<'a> Ground<'a> {
     /// of a slider: moved toward the ink until it has 3 to 1 over any backdrop, which is what a
     /// graphic needs. With increased contrast it is the ink.
     pub fn accent(&self, color: Color) -> Color {
-        self.seen(color, SYMBOL_CONTRAST * LIGHT)
+        self.seen(color, SYMBOL_CONTRAST * LIGHT, 0.0)
     }
 
     fn look(&self) -> Look {
@@ -177,16 +184,26 @@ impl<'a> Ground<'a> {
             .unwrap_or_else(|| Air::from(&self.env).look(&self.glass))
     }
 
-    /// `color`, moved toward the ink of the glass until it has `floor` over any backdrop.
-    fn seen(&self, color: Color, floor: f32) -> Color {
+    /// `color`, moved toward the ink of the glass until it has `floor` over any backdrop, and the
+    /// `least` under the films of the pointer and of a press.
+    fn seen(&self, color: Color, floor: f32, least: f32) -> Color {
         let look = self.look();
         if self.env.increased_contrast {
             return colour::decode(look.ink);
         }
+        let [hover, press] = layers(&look);
+        let hovered = look.beneath(Some(hover));
+        let held = hovered.map(|under| press.over(under));
+        let under = hovered.iter().chain(held.as_flattened());
         let color = colour::encode(color);
         (0..=100_u8)
             .map(|percent| colour::mix(color, look.ink, f32::from(percent) / 100.0))
-            .find(|color| look.worst(*color) >= floor)
+            .find(|color| {
+                look.worst(*color) >= floor
+                    && under
+                        .clone()
+                        .all(|under| colour::contrast(*under, *color) >= least)
+            })
             .map_or(colour::decode(look.ink), colour::decode)
     }
 }
@@ -198,9 +215,17 @@ impl Ground<'_> {
         &self.stage
     }
 
-    /// The part of a track that a value has not reached.
+    /// The part of a track that a value has not reached. A graphic at most lies on it, so it lets
+    /// more of the glass through than what carries words.
     pub(super) fn track(&self) -> Color {
-        self.fill(TRACK)
+        let look = self.look();
+        look.film(TRACK, (look.ink, SYMBOL_CONTRAST), None).color()
+    }
+
+    /// The layer of a press. It lies over that of the pointer, as in `Ripple.kt`, which draws both.
+    pub(super) fn pressed(&self) -> Color {
+        let [_, press] = layers(&self.look());
+        press.color()
     }
 
     /// The ground of a bar that stands if `standing`.
@@ -235,7 +260,7 @@ impl Ground<'_> {
     /// `color` for a few words on the bare glass, moved like an [`accent`](Self::accent) until it
     /// is read well over any backdrop.
     pub(super) fn words(&self, color: Color) -> Color {
-        self.seen(color, BODY_CONTRAST * READ_WELL)
+        self.seen(color, BODY_CONTRAST * READ_WELL, BODY_CONTRAST * LIGHT)
     }
 
     /// `ink` for a thing on `fill`, or black or white where it could not be seen there.
@@ -247,6 +272,17 @@ impl Ground<'_> {
             colour::decode(colour::pole(under))
         }
     }
+}
+
+fn quiet(look: &Look) -> Encoded {
+    colour::encode(look.ink_at(QUIET, &[look.fill(state::PRESSED)]))
+}
+
+/// The film under the pointer, and that of a press over it.
+fn layers(look: &Look) -> [Film; 2] {
+    let read = (quiet(look), look.floor);
+    let hover = look.film(state::HOVER, read, None);
+    [hover, look.film(state::PRESSED, read, Some(hover))]
 }
 
 /// What an accent has to spare for the light that lies on the glass as it is drawn.

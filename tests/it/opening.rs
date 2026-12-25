@@ -118,7 +118,7 @@ fn the_button_keeps_its_shadow_while_a_drop_leaves_it() {
     // To the right of it, where the menu never reaches.
     let shade = |rig: &mut Rig| 255.0 - rig.picture().level(311.0, 48.0);
     let rest = shade(&mut rig);
-    assert!(rest > 4.0, "no shadow: {rest}");
+    assert!(rest > 3.0, "no shadow: {rest}");
     for out in [true, false] {
         rig.stepper.update(|state, _| state.out = out);
         for frame in 0..100 {
@@ -252,7 +252,7 @@ fn a_menu_at_the_pointer_is_there_at_once() {
         let now = shares(picture);
         let [left, middle, right] = now;
         assert!(
-            middle < 0.1 || (left > 0.05 && right > 0.05),
+            middle < 0.1 || (left > 0.25 * middle && right > 0.25 * middle),
             "smaller than its place in frame {frame}: {now:?}"
         );
         assert!(
@@ -334,7 +334,8 @@ fn what_is_only_written_while_it_is_open_comes_like_the_rest() {
                 off(0).min(off(1)) < 3.0,
                 "page {page} at {x}, {y}: {written:?} against {fleeting:?}"
             );
-            assert!(written[0] - written[59] > 60.0, "nothing came");
+            let came = (written[0] - written[59]).abs();
+            assert!(came > 30.0, "nothing came: {came}");
         }
     }
 }

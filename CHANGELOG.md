@@ -30,6 +30,8 @@ Versioning](https://semver.org/spec/v2.0.0.html).
   its panes.
 - Glass in the colours of a scheme: `Scheme::glass`, `glass_icon`, `glass_prominent`,
   `glass_icon_prominent`, and `Scheme::fill` for every colour role.
+- `Env::film` and `Ground::film`: a state layer that lets the glass through and keeps what is written
+  on it readable.
 - `hard_scroll_edge`: an even end with a straight boundary, for text beside the glass, pinned heads
   and crowded bars.
 - `Env::show_borders`: a thin line around every piece for people who want to see edges.
@@ -48,8 +50,15 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Glass on a page that is its opposite, dark on white or light on black, takes more of its own tone.
-  It was a grey of neither.
+- Glass was measured against Apple's own, from its films and pictures of 2025 and 2026, and follows
+  it: how bright it is over every grey, how strong colours come through, how deep the rim is and how
+  far it bends, where light runs along the edge, a dark line at the sides, and a fainter shadow.
+- Liquid glass shows a faint sharp picture in a haze, as Apple's does since 2026. At full strength the
+  picture is sharp.
+- What Material lays thinly over a surface is now thin on glass too: the row under the pointer, a
+  press, empty tracks, switches that are off and buttons that cannot be used. These were opaque plates
+  that hid the glass.
+- Regular glass has no coloured fringe in its rim. Clear glass keeps it.
 - Frosted glass has an edge line on a light page.
 - Drawing is lighter. Pixels that belong to another piece are left before the joins are worked out,
   each group has textures of about its own size, and the blur is left out where no pixel shows it.
@@ -73,6 +82,9 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A brighter page no longer makes glass darker. Dark glass was darkest over light grey pages, and
+  light glass over dark grey ones, so a picture had its own negative in it.
+- A large panel no longer has streaks in its rim, nor a seam where they ended.
 - The least contrast holds in the pixels too, with dither and the light of the rim. White on clear
   glass came to 2.92 to 1 instead of 3.
 - The marker of a `Selection` stays on its choice in an interface that runs from right to left.

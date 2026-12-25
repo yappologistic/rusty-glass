@@ -368,7 +368,7 @@ impl<'a> Menu<'a> {
                         .h(LINE)
                         .mx(ENDS)
                         .my(APART)
-                        .fill(ground.fill(LINE_SHARE))
+                        .fill(ground.line().alpha(LINE_SHARE))
                         .a11y_hidden(),
                 );
             }
@@ -447,7 +447,7 @@ fn line(
     };
     let shade = |share: f32| match chosen {
         Some((fill, ink)) => state::layer(fill, ink, share),
-        None => ground.fill(share),
+        None => ground.film(share),
     };
     let ring = chosen.map_or_else(|| ground.quiet(), |(_, ink)| ink);
     // A line that is in force says so with a sign as well as with its colour (`Menu.kt`,

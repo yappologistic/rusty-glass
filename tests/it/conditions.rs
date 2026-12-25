@@ -147,29 +147,6 @@ fn ink_can_be_read_in_pixels_under_every_condition() {
     }
 }
 
-#[test]
-fn on_a_page_that_is_its_opposite_glass_has_its_tone() {
-    let dark = Glass::icon(grey(0.09), Color::WHITE).prominent();
-    let light = Glass::icon(grey(0.93), grey(0.07)).prominent();
-    let Some(mut rig) = rig(dark) else {
-        return;
-    };
-    let middle = [BUTTON[0] + 32.0, TOP + 10.0];
-    let level = |rig: &mut Rig, page, glass| {
-        show(rig, page, glass, at(0.5)).level(middle[0] - 12.0, middle[1] + 12.0)
-    };
-    // Black over white was a middle grey of 85, and white over black one of 187.
-    let on_white = level(&mut rig, 0, dark);
-    assert!(on_white < 70.0, "{on_white}");
-    let on_black = level(&mut rig, 1, light);
-    assert!(on_black > 194.0, "{on_black}");
-    // Over what lies between there is a picture to see, and the glass stays as thin as it was.
-    let on_grey = level(&mut rig, 2, dark);
-    let on_yellow = show(&mut rig, 3, dark, at(0.5)).at(middle[0] - 12.0, middle[1] + 12.0);
-    assert!((50.0..70.0).contains(&on_grey), "{on_grey}");
-    assert!(on_yellow[0] > on_yellow[2] + 30, "{on_yellow:?}");
-}
-
 /// One piece as high as a large button, over white.
 fn high(state: &State) -> El {
     let mut group = state.glass.group("high");

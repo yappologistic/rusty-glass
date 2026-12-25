@@ -53,8 +53,8 @@ pub struct Env {
     pub focused: bool,
     /// How much glass, from 0 to 1. At 0 it is as solid as with
     /// [`reduced_transparency`](Self::reduced_transparency). At 0.25 it is frosted: a dense tone
-    /// over a blurred picture. At 0.5 it is liquid, as it was designed: the picture stays sharp,
-    /// and a thick rim bends it and catches light. At 1 it is as clear and bends as much as it can
+    /// over a blurred picture. At 0.5 it is liquid, as it was designed: a faint sharp picture
+    /// in a haze, and a thick rim that bends it and catches light. At 1 the picture is sharp, and it is as clear and bends as much as it can
     /// while everything on it can still be read. A change glides, and may come with every frame.
     pub strength: f32,
     /// Colour of the keyboard focus ring. It lies on the page, 2 points outside the glass, so it
@@ -95,19 +95,31 @@ impl Env {
     /// it was designed. Clearer glass leaves less room between the ink and the worst backdrop, so
     /// a quiet ink on it is stronger.
     pub fn ink_at(&self, glass: &Glass, strength: f32) -> Color {
-        Air::from(self).look(glass).ink_at(strength, None)
+        Air::from(self).look(glass).ink_at(strength, &[])
     }
 
     /// The same for text that has a [`fill`](Self::fill) of up to `share` under it at times, as the
     /// second line of a row that answers the pointer.
     pub fn ink_on(&self, glass: &Glass, share: f32, strength: f32) -> Color {
         let look = Air::from(self).look(glass);
-        look.ink_at(strength, Some(look.fill(share)))
+        look.ink_at(strength, &[look.fill(share)])
     }
 
     /// An opaque surface on `glass`, with `share` of its ink: see [`Glass::fill`].
     pub fn fill(&self, glass: &Glass, share: f32) -> Color {
         colour::decode(Air::from(self).look(glass).fill(share))
+    }
+
+    /// The same as a film that lets the glass through, for what has no edge of its own, such as the
+    /// row under the pointer: Material's state layer, for glass. The share is that of the layer, as
+    /// [`state::HOVER`](crate::material3::state::HOVER).
+    ///
+    /// The ink of the glass can be read on it over anything. Where the layer alone would take it
+    /// below its contrast the film has some of the tone in it as well, as little as that needs. For
+    /// a quieter ink than that, take a [`fill`](Self::fill) and [`ink_on`](Self::ink_on).
+    pub fn film(&self, glass: &Glass, share: f32) -> Color {
+        let look = Air::from(self).look(glass);
+        look.film(share, (look.ink, look.floor), None).color()
     }
 
     /// The surface under what is chosen, and the ink on it. With increased contrast a grey would
@@ -213,7 +225,7 @@ const AWAY: [f32; 3] = [0.08, 0.6, 0.5];
 /// Light on the rim, and blur as a share of what the size of the piece asks for, at strengths 0,
 /// [`FROSTED`], [`TUNED`] and 1.
 const RIM: [f32; 4] = [0.5, 1.0, 1.5, 1.9];
-const FROST: [f32; 4] = [2.0, 1.0, 0.7, 0.6];
+const FROST: [f32; 4] = [2.0, 1.0, 1.0, 1.0];
 
 /// Between four values at strengths 0, [`FROSTED`], [`TUNED`] and 1.
 fn along([none, frosted, tuned, full]: [f32; 4], strength: f32) -> f32 {
@@ -269,6 +281,7 @@ const LINE: f32 = 1.0;
 mod tests {
     use super::*;
     use crate::material::SYMBOL_CONTRAST;
+    use crate::material3::state;
 
     /// Strengths from 0 to 1 in this many steps: finer than any slider.
     const STEPS: u16 = 400;
@@ -324,9 +337,9 @@ mod tests {
                 let contrast = look.worst(look.ink);
                 assert!(contrast >= look.floor - 2e-3, "{contrast} at {step}");
                 assert!(look.floor >= SYMBOL_CONTRAST);
-                let quiet = colour::encode(look.ink_at(0.6, None));
+                let quiet = colour::encode(look.ink_at(0.6, &[]));
                 assert!(look.worst(quiet) >= look.floor - 2e-3, "quiet at {step}");
-                // On its opposite, in a pool and under the pointer glass has more of its tone.
+                // Under the pointer glass has more of its tone.
                 let on_tone = colour::contrast(look.tone, quiet);
                 assert!(
                     on_tone >= look.floor - 2e-3,
@@ -351,6 +364,39 @@ mod tests {
                 last = Some(look);
             }
         }
+    }
+
+    /// A film keeps the ink readable over black and over white, whichever way the window blends, and
+    /// lets most of the glass through.
+    #[test]
+    fn a_film_lets_the_glass_through_and_its_ink_be_read() {
+        for glass in glasses() {
+            for strength in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                let look = at(strength).look(&glass);
+                for share in [0.0, 0.08, 0.10, 0.16, 0.3] {
+                    let film = look.film(share, (look.ink, look.floor), None);
+                    let over = look.beneath(Some(film));
+                    let worst = over.map(|under| colour::contrast(under, look.ink));
+                    let worst = worst.into_iter().fold(f32::MAX, f32::min);
+                    assert!(worst >= look.floor - 2e-3, "{worst} at {strength}, {share}");
+                    // As much ink as was asked for, however much of the tone there is beside it.
+                    let ink = |i: usize| (film.colour[i] - look.tone[i]) * film.alpha;
+                    for i in 0..3 {
+                        let asked = (look.ink[i] - look.tone[i]) * share;
+                        assert!((ink(i) - asked).abs() < 1e-3 || film.alpha >= 1.0);
+                    }
+                    let few = share <= state::PRESSED && look.worst(look.ink) > 1.25 * look.floor;
+                    assert!(!few || film.alpha < 0.5, "{} for {share}", film.alpha);
+                }
+            }
+        }
+        assert!(
+            at(0.5)
+                .look(&Glass::clear())
+                .film(0.0, ([1.0; 3], 3.0), None)
+                .alpha
+                < 0.5
+        );
     }
 
     #[test]

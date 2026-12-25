@@ -5,8 +5,9 @@
 //! described at <https://m3.material.io/foundations/interaction/states/state-layers>. Where two
 //! things happen at once only the stronger layer is there.
 //!
-//! These are for opaque surfaces. On glass a translucent layer of ink takes text under its
-//! contrast: [`Env::fill`](crate::Env::fill) with the same number is the answer there.
+//! These are for opaque surfaces. On glass a layer of ink alone can take text under its contrast.
+//! [`Ground::film`](crate::components::Ground::film) and [`Env::film`](crate::Env::film) take the same
+//! numbers and add as much of the tone of the glass as the text needs.
 
 use rune::Color;
 

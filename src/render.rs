@@ -2,32 +2,36 @@
 //!
 //! # Optics
 //!
-//! What separates this from a tinted rectangle is the edge. The middle of the glass is flat, and
-//! the picture behind it stays where it is, and sharp. Toward the rim the glass is a thick drop:
+//! What separates this from a tinted rectangle is the edge. The middle of the glass is flat, and the
+//! picture behind it stays where it is. Toward the rim the glass is a thick drop, whose measures are
+//! those of Apple's own glass (<https://developer.apple.com/videos/play/wwdc2025/219/>, from 15:16 on):
 //!
-//! - The bent rim is `1.45 * (8 points + 0.18 * half)` deep, where `half` is half of the shorter
-//!   side: 20 points of the 32 of a bar. It is never deeper than 1.35 times the radius of the
-//!   corners, or a crease would show along their diagonals.
-//! - Across it the shift grows with the power 2.7, to five times the depth at the edge. That is
-//!   what a slab with a round shoulder does by Snell's law: over the outer half of the rim the picture
-//!   is squeezed several times and stands the other way round. Tests hold that it does, that the
-//!   middle is left alone, and that in any frame in which pieces join the picture is not torn.
+//! - The bent rim of a bar is a quarter of its height deep. A panel four times as high has a rim 1.7
+//!   times that. It is never deeper than 1.35 times the radius of the corners, or a crease would show
+//!   along their diagonals.
+//! - Across it the shift grows as the slope of a quarter of a circle does, to 2.4 times the depth at
+//!   the edge. So the outermost part stands the other way round. A test holds the curve against six
+//!   points of Apple's film, and others that the middle is left alone and that in any frame in which
+//!   pieces join the picture is not torn.
+//! - The picture is as soft in the rim as in the middle. A sharp rim around a soft middle was a comb
+//!   of streaks that ended in a seam.
 //! - Where one pixel covers a long stretch of the picture, it shows the mean of nine samples along
-//!   it. That keeps the rim sharp without shimmer and without frost.
-//! - Red bends least. The samples lie between 0.9 and 1.1 of the shift, which makes the fringe.
-//! - Under a symbol the flat middle reads the window itself, in all its pixels. The rim, and glass
-//!   that carries words, read the first step of the blur, which has half of them: the lens squeezes
-//!   the picture there, and small text behind small text is easier to tell apart when it is softer.
+//!   it.
+//! - Red bends least, on clear glass only. Apple's regular glass has no fringe.
+//! - The sharp share under a symbol is read from the window itself, in all its pixels. The rim, and
+//!   glass that carries words, read the first step of the blur, which has half of them: small text
+//!   behind small text is easier to tell apart when it is softer.
 //! - The edge of a small piece looks farther than the window is copied for its group, and past the
 //!   edge of the window. There it sees the copy in a mirror. A wider copy would cost every frame
 //!   for a stretch that is one point wide on the glass, and could not pass the window's edge.
 //!
-//! The edge light follows the angle between the normal and one light above to the left, as cosine
-//! squared, so it runs out along the sides and returns at the opposite corner. How strong it is
-//! follows what lies just outside, so the line changes along the edge as the picture does. A thick
-//! drop is a lens for light as well: the side where it enters lies in shade, and it is gathered on
-//! the inside of the other. That is what still says glass over an empty page. On a page as bright
-//! as the glass there is no room for light, and a thin line of shade draws the edge.
+//! The edge light comes from above and a little from the left. The top is the brightest, the bottom has
+//! four fifths of that, and little is left at the sides. How strong it is follows what lies just
+//! outside, so the line changes along the edge as the picture does. Where there is no light, at the
+//! sides, a dark line not a point wide lies just outside of the edge: Apple added a "darkened edge" in
+//! 2026 (<https://developer.apple.com/videos/play/wwdc2026/102/>, 22:40). A thick drop is a lens for
+//! light as well: the side where it enters lies in shade, and it is gathered on the inside of the
+//! other. That is what still says glass over an empty page.
 //!
 //! # Frosted
 //!
@@ -566,13 +570,14 @@ fn region(site: &EffectSite<'_>, draw: &Draw, grid: f32) -> Option<(Area, Area)>
     Some(([lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1]], valid))
 }
 
-/// How far outside of a small piece its lens looks: the rim takes the picture from up to five times
-/// its depth away, across the piece and out on the other side. `drop_shift` in the shader.
+/// How far outside of a small piece its lens looks: the rim takes the picture from up to 2.4 times its
+/// depth away and more under a press, across the piece and out on the other side. `drop_shift` in the
+/// shader.
 fn beyond(shape: &Shape, style: Style, scale: f32) -> f32 {
     let half = shape.rect[2].min(shape.rect[3]);
     let depth = shoulder(half, shape.radii, style.liquid, scale);
     let pressed = shape.fx[2] / 0.16;
-    let far = 5.0 + 0.6 * (style.liquid - 1.0).max(0.0) + 2.0 * pressed;
+    let far = 2.4 + 0.6 * (style.liquid - 1.0).max(0.0) + pressed;
     // The colours lie up to a tenth farther apart, and a pixel covers a stretch of the picture.
     1.2 * depth * far * style.liquid.min(1.0) * style.lens - 2.0 * half
 }
@@ -1645,22 +1650,57 @@ pub(crate) mod screens {
                 );
             }
             for ([inside, half, _, press], [far, depth]) in lenses(&gpu, scale, 1.0) {
-                // The nearer to the edge, the farther beyond the shoulder.
-                if inside < 0.1 * depth {
-                    assert!(far > 3.5 * depth, "{far} of {depth}");
+                // At the edge the picture comes from beyond the shoulder, and past the middle of the
+                // shoulder it is nearly at its place.
+                if inside < 0.02 * depth {
+                    assert!(far > 1.5 * depth, "{far} of {depth}");
                 }
                 assert!(
-                    !(0.3 * depth..depth).contains(&inside) || far + inside < 3.1 * depth,
+                    inside < 0.5 * depth || far < 0.5 * depth,
                     "{far} at {inside} of {depth}"
                 );
-                // A bar is bent over more than a quarter of its height.
-                let bar = (half - 32.0 * scale).abs() < 4.0 * scale;
+                assert!(press > 1.0 || depth <= 0.5 * half + 5.0 * scale, "{half}");
+            }
+        }
+    }
+
+    /// The bend of a bar as it was measured in Apple's film of its glass, in shares of the height of
+    /// the bar: how far inside, and how far away the picture comes from.
+    #[test]
+    fn a_bar_bends_the_picture_as_apples_glass_does() {
+        const FILM: [[f32; 2]; 6] = [
+            [0.012, 0.42],
+            [0.049, 0.24],
+            [0.095, 0.127],
+            [0.14, 0.061],
+            [0.19, 0.022],
+            [0.235, 0.004],
+        ];
+        let Some(gpu) = Gpu::test_headless() else {
+            return;
+        };
+        let lens = kernel(&gpu, "lens");
+        for (height, scale) in [(40.0, 1.0), (48.0, 1.0), (48.0, 2.0), (36.0, 1.5)] {
+            let (high, half) = (height * scale, height * scale * 0.5);
+            let cells = FILM.map(|[inside, _]| [inside * high, half, half, 0.0]);
+            let found = compute(&lens, &uniforms(scale, 1.0, &[]), &cells);
+            for ([inside, expected], [far, ..]) in FILM.into_iter().zip(found) {
+                let far = far / high;
                 assert!(
-                    !bar || press > 1.0 || depth > 9.0 * scale,
-                    "{depth} of {half}"
+                    (far - expected).abs() < 0.05,
+                    "{far} at {inside} of {height}, and not {expected}"
                 );
             }
         }
+        // A panel four times as high has a rim 1.68 times as deep that reaches 1.52 times as far.
+        let cells = [48.0, 199.0].map(|height| [0.0, height * 0.5, 24.0, 0.0]);
+        let found = compute(&lens, &uniforms(1.0, 1.0, &[]), &cells);
+        let [bar, panel] = [found[0], found[1]];
+        let [far, depth] = [panel[0] / bar[0], panel[1] / bar[1]];
+        assert!(
+            (1.4..1.85).contains(&far) && (1.5..1.85).contains(&depth),
+            "{far} {depth}"
+        );
     }
 
     #[test]

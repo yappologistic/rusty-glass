@@ -143,7 +143,7 @@ impl<'a> Segments<'a> {
             .thickness(HEIGHT)
             .target(TARGET)
             .marker(fill, ink)
-            .hover(ground.fill(state::HOVER))
+            .hover(ground.film(state::HOVER))
             .ring(ground.line());
         for item in self.items {
             let name = item.label.clone();

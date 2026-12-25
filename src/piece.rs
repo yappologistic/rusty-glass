@@ -1012,7 +1012,7 @@ impl Piece {
                 look.side(),
                 1.0 + HOVER_RIM * self.hover.at,
                 look.soft.max(look.words() * scatter(2.0 * place.short())),
-                look.pool,
+                0.0,
             ],
             // Under words the page is a little softer than they are, or a line of its own would
             // lie in one plane with them. Under a symbol it is as clear as it can be.
@@ -1021,10 +1021,10 @@ impl Piece {
     }
 }
 
-/// How far the middle of glass this thick, in points, shows the picture blurred. Small liquid glass
-/// is clear. A piece as large as a menu carries lines of text over lines of text, and contrast
-/// alone does not keep the two apart, so it scatters. The bend at its rim stays sharp. Glass that
-/// only carries a symbol stays clear at any size.
+/// How far the middle of glass this thick, in points, shows the picture blurred and nothing of the
+/// sharp one. A piece as large as a menu carries lines of text over lines of text, and contrast
+/// alone does not keep the two apart, so it scatters. Glass that only
+/// carries a symbol does not, at any size.
 fn scatter(thick: f32) -> f32 {
     let t = ((thick - 80.0) / 56.0).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -1142,7 +1142,6 @@ pub(crate) fn blend(from: &Look, to: &Look, t: f32) -> Look {
         chroma: lerp(from.chroma, to.chroma, t),
         clear: lerp(from.clear, to.clear, t),
         soft: lerp(from.soft, to.soft, t),
-        pool: lerp(from.pool, to.pool, t),
         floor: lerp(from.floor, to.floor, t),
     };
     if from.side().to_bits() != to.side().to_bits() {

@@ -8,7 +8,7 @@ use rusty_glass::components::{
 };
 use rusty_glass::material3::{Role, Scheme, Seed};
 
-use crate::rig::{Picture, Rig, State, contrast, grey};
+use crate::rig::{Picture, Rig, State, contrast, grey, near};
 
 pub(crate) static SIGN: Icon = Icon {
     name: "sign",
@@ -599,7 +599,6 @@ fn fades(rig: &mut Rig, change: impl FnOnce(&mut State) + 'static, name: &str) {
     rig.settle();
     let after = rig.picture();
     assert!(before != after, "{name}: nothing happens");
-    let near = |a: [u8; 3], b: [u8; 3], by: u8| (0..3).all(|c| a[c].abs_diff(b[c]) <= by);
     for (frame, picture) in film.iter().enumerate() {
         // Where `page` puts it.
         for y in 180..520 {
@@ -636,7 +635,8 @@ fn a_switch_glides_unless_the_app_asks_for_less_motion() {
         rig.frames(2);
         // Where the handle was there is track already, or it is still on its way. Colours fade.
         let picture = rig.picture();
-        let gone = picture.at(x + 12.0, y + h * 0.5) == picture.at(x + 4.0, y + h * 0.5);
+        let [handle, track] = [12.0, 4.0].map(|along| picture.at(x + along, y + h * 0.5));
+        let gone = near(handle, track, 3);
         assert_eq!(gone, reduced_motion);
     }
 }
@@ -721,10 +721,9 @@ fn a_place_answers_the_pointer_before_it_is_pressed() {
                 &[[-20.0, 0.0], [20.0, 0.0]],
             );
             assert!(seen >= 4.5, "{seen}");
-            assert_eq!(
-                picture.at(search.0, search.1),
-                picture.at(x + w - 10.0, search.1)
-            );
+            // The film lets the glass through, and that is dithered.
+            let [here, there] = [search.0, x + w - 10.0].map(|x| picture.at(x, search.1));
+            assert!(near(here, there, 3), "{here:?} beside {there:?}");
             rig.stepper.runtime_mut().pointer_move(700.0, 700.0);
             rig.frames(30);
             assert!(rig.picture() == before, "it does not go back");

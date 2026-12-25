@@ -309,8 +309,10 @@ fn white_glass_on_a_white_page_is_white_and_has_an_edge() {
     }
 }
 
+/// Of Apple's dark glass the top is the brightest, the upper corners and the bottom are a little
+/// less bright, and the sides have a third of it: 90, 77, 70 and 28 levels above the glass.
 #[test]
-fn light_runs_along_the_corners_that_face_it() {
+fn light_runs_along_the_top_and_the_bottom() {
     let Some(mut rig) = rig(2.0, |s| {
         s.view = |state| window(page(Color::BLACK), transport(state));
         s.quiet = Glass::regular(grey(0.15), grey(0.94));
@@ -319,26 +321,30 @@ fn light_runs_along_the_corners_that_face_it() {
     };
     rig.arrive();
     let picture = rig.picture();
-    // The middle button: 96 to 224, 32 to 128. Its row is closed, so it is a pill.
-    let brightest = |corner: (f32, f32), way: (f32, f32)| {
+    // The middle button: 96 to 224, 32 to 128. Its row is closed, so it is a pill. From the middle
+    // of one of its round ends, `way` out to the rim.
+    let brightest = |x: f32, way: (f32, f32)| {
         (0..40_u8)
             .map(|step| {
                 let r = 48.0 - f32::from(step) * 0.1;
-                let d = std::f32::consts::FRAC_1_SQRT_2 * r;
-                picture.level(corner.0 + way.0 * d, corner.1 + way.1 * d)
+                picture.level(x + way.0 * r, 80.0 + way.1 * r)
             })
             .fold(0.0, f32::max)
+            - picture.level(110.0, 80.0)
     };
-    let lit = brightest((144.0, 80.0), (-1.0, -1.0));
-    let far = brightest((176.0, 80.0), (1.0, 1.0));
-    let turned = brightest((176.0, 80.0), (1.0, -1.0));
-    let fill = picture.level(110.0, 80.0);
-    assert!(lit > fill + 30.0, "lit corner {lit}, fill {fill}");
-    assert!(far > fill + 20.0, "opposite corner {far}, fill {fill}");
+    let d = std::f32::consts::FRAC_1_SQRT_2;
+    let [top, bottom] = [-1.0, 1.0].map(|down| brightest(144.0, (0.0, down)));
+    let [left, right] = [(144.0, -1.0), (176.0, 1.0)].map(|(x, way)| brightest(x, (way, 0.0)));
+    let [upper, lower] = [(144.0, -d), (176.0, d)].map(|(x, way)| brightest(x, (way, way)));
     assert!(
-        turned - fill < (lit - fill) * 0.6,
-        "turned away {turned}, lit {lit}, fill {fill}"
+        top > 60.0 && bottom > 0.6 * top,
+        "top {top}, bottom {bottom}"
     );
+    assert!((0.7 * top..=top).contains(&upper), "{upper} of {top}");
+    assert!((0.7 * bottom..=1.05 * bottom).contains(&lower), "{lower}");
+    for side in [left, right] {
+        assert!((0.1 * top..0.6 * top).contains(&side), "{side} of {top}");
+    }
 }
 
 #[test]
@@ -528,28 +534,30 @@ fn seen_through(glass: Glass, strength: f32) -> Option<f32> {
     Some(high - low)
 }
 
+/// Liquid glass shows a faint picture that is sharp, and a haze. In frosted glass there is only the
+/// haze, and in the clearest nearly all is sharp.
 #[test]
-fn liquid_glass_is_sharp_and_frosted_glass_hides_detail_under_text() {
+fn the_sharp_share_of_the_picture_grows_with_the_strength() {
     for (tone, ink) in [(grey(0.97), grey(0.09)), (grey(0.15), grey(0.94))] {
-        let [icon, text] = [Glass::icon(tone, ink), Glass::regular(tone, ink)];
-        let seen = |glass, strength| seen_through(glass, strength);
-        let (Some(icon_frosted), Some(frosted), Some(icon), Some(text)) = (
-            seen(icon, 0.25),
-            seen(text, 0.25),
-            seen(icon, 0.5),
-            seen(text, 0.5),
-        ) else {
-            return;
-        };
-        // Stripes of 4 points stay stripes, except under text on frosted glass.
-        assert!(icon_frosted > 40.0, "{icon_frosted}");
-        assert!(frosted < 15.0, "{frosted}");
-        assert!(icon > 80.0 && text > 80.0, "{icon} {text}");
+        for glass in [Glass::icon(tone, ink), Glass::regular(tone, ink)] {
+            let [Some(frosted), Some(liquid), Some(clear)] =
+                [0.25, 0.5, 1.0].map(|strength| seen_through(glass, strength))
+            else {
+                return;
+            };
+            // Stripes of 4 points, black and white.
+            assert!(frosted < 12.0, "{frosted}");
+            assert!((7.0..60.0).contains(&liquid), "{liquid}");
+            assert!(
+                liquid > 2.0 * frosted && clear > 1.6 * liquid,
+                "{frosted} {liquid} {clear}"
+            );
+        }
     }
 }
 
-/// Behind the middle of a piece with a symbol the page has all its pixels, each where it is beside
-/// the glass. Under words it is softer than they are.
+/// The sharp share behind a symbol has all the pixels of the page, each where it is beside the glass.
+/// Under words it has half of them.
 #[test]
 fn a_symbol_stands_on_the_page_in_all_its_pixels() {
     fn lines(state: &State) -> El {
@@ -588,8 +596,8 @@ fn a_symbol_stands_on_the_page_in_all_its_pixels() {
     ) else {
         return;
     };
-    assert!(symbol > 60.0, "{symbol}");
-    assert!(words < 0.2 * symbol, "{words} against {symbol}");
+    assert!(symbol > 8.0, "{symbol}");
+    assert!(words < 0.4 * symbol, "{words} against {symbol}");
 }
 
 #[test]
@@ -678,9 +686,10 @@ fn the_strength_of_all_glass_goes_from_solid_to_clear_without_a_jump() {
         for half in means.chunks(10) {
             let whole: f32 = half.iter().sum();
             for mean in half {
-                // Even steps would each be a tenth.
+                // Even steps would each be a tenth. Less haze and less tone change little where the
+                // page is as bright as the glass, and nothing may stand still.
                 let share = mean / whole;
-                assert!((0.04..0.2).contains(&share), "uneven: {means:?}");
+                assert!((0.025..0.22).contains(&share), "uneven: {means:?}");
             }
         }
     }

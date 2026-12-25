@@ -20,7 +20,7 @@ what floats and what does not.
 | actions for what is on screen | glass | `Toolbar`, `Button`, `IconButton` |
 | the main action | glass, in the accent | `Fab`, or `Role::Primary` |
 | what comes out of a control | glass | `Menu`, `FabMenu`, `Snackbar` |
-| what lies on glass | Material, opaque | `Ground`, `Selection`, `Slider`, `Switch` |
+| what lies on glass | Material, solid or a film | `Ground`, `Selection`, `Slider`, `Switch` |
 
 If you are not sure, ask whether the content goes on underneath. If it does, glass can show it. If
 nothing is ever behind, glass has nothing to do, and a surface of Material is the better choice.
@@ -48,11 +48,12 @@ nothing is ever behind, glass has nothing to do, and a surface of Material is th
 - **No glass in the content.** A list of glass cards looks busy and is hard to read.
 - **No glass on glass.** [Apple advises against
   it](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass), and there
-  is nothing sharp left to bend. Controls on glass are solid here.
+  is nothing sharp left to bend. Controls on glass are solid here, or a film of ink that lets the one
+  glass through.
 - **No clear glass over a page.** `Glass::clear` is for symbols over photos and video.
-- **No thin layer of ink on glass** to show a hover or a choice. That is right on Material's opaque
-  surfaces, with `state::layer`, but on glass it takes contrast from the words. `Env::fill` gives an
-  opaque colour.
+- **No `state::layer` on glass** to show a hover. It is made for Material's opaque surfaces and takes
+  contrast from words on glass. `Env::film` is the same layer with as much of the tone of the glass in
+  it as the words need. For a choice, which has to be seen at once, `Env::chosen` is solid.
 - **No navigation bar and toolbar at one foot.** The bar holds the places of the app and belongs to
   its first pages, a toolbar the actions of a page further in. Material does [not show both at
   once](https://m3.material.io/components/toolbars/guidelines).
@@ -66,8 +67,8 @@ nothing is ever behind, glass has nothing to do, and a surface of Material is th
 |---|---|---|---|
 | **A press** | a layer of ink, and corners that change | the glass grows and lights up | glass answers as glass, what is solid as Material, never both |
 | **Height** | tones and shadows in six levels | the material itself, with a shadow | glass brings its shadow; `Elevation` is for opaque surfaces |
-| **What shows through** | nothing | under text the regular glass blurs it and evens out its brightness | the brightness is evened out and the picture stays sharp; from `Env::strength` 0.25 down it is blurred |
+| **What shows through** | nothing | under text the regular glass blurs it and evens out its brightness | as Apple's since 2026: a faint sharp picture in a haze; the picture is sharp at `Env::strength` 1 and gone from 0.25 down |
 | **Colour** | many roles side by side | little, on the main action | the page may have many, the glass one |
 | **Dark and light** | the scheme decides | small glass can turn with what is behind it | the scheme decides; `adapts` lets a small piece or a button turn, and `Glass::suited` chooses where the app knows the backdrop |
 | **Dialogs and sheets** | an opaque surface over a scrim | glass, and a sheet at full height more opaque | Material's: words want a quiet ground |
-| **Sliders and switches** | opaque | glass while they are touched | opaque, because they lie on glass or on a page |
+| **Sliders and switches** | opaque | glass while they are touched | what carries the value is solid; empty tracks and disabled fills are films, so the glass goes on under them |

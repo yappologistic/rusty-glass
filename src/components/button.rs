@@ -238,15 +238,16 @@ impl<'a> Common<'a> {
         let (height, role) = (numbers.height, self.role(Role::Secondary));
         let own = (role != Role::Surface).then(|| ground.chosen(role));
         let line = own.map_or_else(|| ground.line(), |(_, ink)| ink);
-        let shade = |share: f32| match own {
-            Some((fill, ink)) => state::layer(fill, ink, share),
-            None => ground.fill(share),
+        // A fill of its own changes, and on bare glass a film lies over it.
+        let [hover, pressed] = match own {
+            Some((fill, ink)) => [state::HOVER, state::PRESSED].map(|v| state::layer(fill, ink, v)),
+            None => [ground.film(state::HOVER), ground.pressed()],
         };
         // `DisabledContainerOpacity`: what had a fill keeps a grey one.
         let filled = self.color != Role::Surface || self.checked == Some(true);
         let rest = match own {
             Some((fill, _)) => fill,
-            None if self.disabled && filled => ground.fill(state::DISABLED_CONTAINER),
+            None if self.disabled && filled => ground.film(state::DISABLED_CONTAINER),
             None => Color::TRANSPARENT,
         };
         let radius = self.corners();
@@ -269,7 +270,7 @@ impl<'a> Common<'a> {
         face = face.focus_ring(RING[0] + border, RING[1] - border, line);
         if !self.disabled {
             face = face
-                .group_fill(shade(state::HOVER))
+                .group_fill(hover)
                 // The shape a press takes: the same size with tighter corners. It lies under what
                 // stands on the button and over its fill.
                 .child(
@@ -281,7 +282,7 @@ impl<'a> Common<'a> {
                         .a11y_hidden()
                         .fill(Color::TRANSPARENT)
                         .group_press()
-                        .press_fill(shade(state::PRESSED)),
+                        .press_fill(pressed),
                 );
         }
         let content = content(

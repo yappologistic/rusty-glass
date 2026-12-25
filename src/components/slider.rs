@@ -112,8 +112,8 @@ impl Scale {
 /// It lies, or stands with its least value at the foot if it is [`vertical`](Self::vertical) or on a
 /// [`Toolbar`](super::Toolbar) that is.
 ///
-/// Both parts of the track are opaque. The part before the handle has the scheme's accent, moved
-/// toward the ink of the glass where it could not be seen over everything.
+/// The part of the track before the handle is opaque and has the scheme's accent, moved toward the
+/// ink of the glass where it could not be seen over everything. The rest lets the glass through.
 ///
 /// The focus ring is around the handle, which is what the keys move. Next to the round end of a bar
 /// the slider wants 8 points of room beside it, or above and below if it stands: without them the

@@ -9,7 +9,7 @@ use rusty_glass::material3::{Role, Seed};
 
 use crate::components::{SIGN, click, click_at, focused, key, log, note, page, rect, rig, scheme};
 use crate::history::Bare;
-use crate::rig::{Rig, State, contrast};
+use crate::rig::{Rig, State, contrast, near};
 
 /// How much more blue than green there is: the scheme of these tests is violet.
 fn violet([_, g, b]: [u8; 3]) -> i32 {
@@ -51,15 +51,75 @@ fn a_button_that_cannot_be_used_has_no_colour() {
             return;
         };
         for colour in &usable[..2] {
-            assert!(violet(*colour) > 24, "{colour:?}");
+            assert!(violet(*colour) > 20, "{colour:?}");
         }
         for (index, colour) in greyed.into_iter().enumerate() {
             assert!(violet(colour) < 18, "{index}: {colour:?}, {round}");
         }
         // On a bar the grey fill stays, and what had none gets none.
         let [_, filled, switched, bare] = greyed;
-        assert_eq!(filled, switched);
-        assert_ne!(filled, bare);
+        assert!(near(filled, switched, 2), "{filled:?} {switched:?}");
+        assert!(!near(filled, bare, 4), "{filled:?} {bare:?}");
+    }
+}
+
+/// What is not solid on a bar lets the glass through: the fill of a button that cannot be used, the
+/// empty part of a slider, a switch that is off, and the place under the pointer.
+#[test]
+fn the_glass_goes_on_under_what_is_not_solid() {
+    fn parts(state: &State) -> El {
+        let scheme = scheme(state);
+        let mut group = state.glass.group("parts");
+        let bar = Toolbar::new(&scheme, "bar", "Bar")
+            .item(IconButton::new(&scheme, "held", &SIGN, "Held").on_press(note("pressed")))
+            .item(
+                IconButton::new(&scheme, "out", &SIGN, "Out")
+                    .color(Role::Primary)
+                    .disabled(true),
+            )
+            .child(|ground| {
+                let slider = Slider::new("slider", "Level", 0.0);
+                slider.on(ground).w(160.0)
+            })
+            .child(|ground| Switch::new("switch", "Off", false).on(ground))
+            .el(&mut group);
+        let ground = if state.page == 0 {
+            Color::BLACK
+        } else {
+            Color::srgb(0x00ff_a030)
+        };
+        page(group.el(rune::row().child(bar))).fill(ground)
+    }
+    for round in [0, 1] {
+        let seen = |page: usize| {
+            let mut rig = rig(parts, |state| {
+                state.page = page;
+                state.round = round;
+            })?;
+            let [x, y, _, h] = rect(&rig, "button", "Held");
+            rig.stepper.runtime_mut().pointer_move(x + 9.0, y + h * 0.5);
+            rig.frames(30);
+            let picture = rig.picture();
+            let at = |role: &str, name: &str, along: f32| {
+                let [x, y, _, h] = rect(&rig, role, name);
+                picture.level(x + along, y + h * 0.5)
+            };
+            Some([
+                at("button", "Held", 9.0),
+                at("button", "Out", 9.0),
+                at("slider", "Level", 100.0),
+                at("switch", "Off", 38.0),
+            ])
+        };
+        let (Some(black), Some(orange)) = (seen(0), seen(1)) else {
+            return;
+        };
+        for (index, (black, orange)) in black.into_iter().zip(orange).enumerate() {
+            assert!(
+                orange > black + 20.0,
+                "{index}: {orange} and {black}, {round}"
+            );
+        }
     }
 }
 

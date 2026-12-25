@@ -15,8 +15,8 @@ const PRESSED: f32 = 28.0;
 
 /// A switch that lies on glass (`SwitchTokens.kt`).
 ///
-/// Its track is opaque and its outline is an ink of the glass, so both can be seen whatever moves
-/// behind.
+/// Switched on, its track is opaque. Switched off, it lets the glass through, and its outline is an
+/// ink of the glass. So both can be seen whatever moves behind.
 ///
 /// ```
 /// use rune::{Color, El, row};
@@ -92,7 +92,7 @@ impl Switch {
             let track = ground.accent(scheme.primary);
             (track, track, large)
         } else {
-            (ground.fill(state::HOVER), quiet, small)
+            (ground.film(state::HOVER), quiet, small)
         };
         // At rest, and under the pointer or with the keyboard: `SelectedHoverHandleColor` and
         // `UnselectedHoverHandleColor`, which are those of focus and press as well.

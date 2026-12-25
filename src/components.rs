@@ -7,8 +7,8 @@
 //! - **One answer to one event.** A button *of* glass grows and lights up under a press and has no
 //!   state layer. A button *on* glass, in a [`Toolbar`], answers with a fill and its corners, and
 //!   the bar keeps still.
-//! - **Glass is the outermost layer.** What lies on it is opaque. There is never glass on glass,
-//!   and never a translucent fill under words, which would take their contrast.
+//! - **Glass is the outermost layer.** What lies on it is solid or a film. There is never glass on
+//!   glass, and never a layer under words that takes their contrast: [`Ground::film`] does not.
 //!
 //! | on its own, of glass | on glass, solid |
 //! |---|---|

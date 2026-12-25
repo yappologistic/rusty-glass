@@ -34,8 +34,8 @@ and stops there.
 
 ## What is in it
 
-- **Glass** as an optical material: a sharp backdrop under a thin tone, a thick rim that bends it
-  and catches light, shadows, and pieces that join when they come near.
+- **Glass** as an optical material: a faint sharp picture in a haze, a thick rim that bends it and
+  catches light, shadows, and pieces that join when they come near.
 - **Motion** that needs no animation code. The app says what is there, and springs find the way.
 - **Material 3**: schemes from a seed with the 2025 rules, the type and shape scales, motion
   springs, elevation, states, window classes, and the way from every colour role to glass.
@@ -157,7 +157,7 @@ Only what floats over them is glass, and there is little of it.
 |---|---|
 | Does it navigate or act, and does content go on underneath? | glass |
 | Is it there to be read, such as a card, a list or a dialog? | Material |
-| Does it lie on glass? | Material, opaque, on a `Ground` |
+| Does it lie on glass? | Material, solid or a film, on a `Ground` |
 | Is it the one action that matters? | glass in the accent, and only once |
 
 [DESIGN.md](DESIGN.md) has the whole of it, with what to do, what not to do, and what Apple and
@@ -171,7 +171,7 @@ Google say.
 </p>
 
 Material 3 decides sizes, icons, type and colour roles. Glass takes the place of the container, with
-its press, its light and its shadow. What lies on glass is opaque, so there is never glass on glass.
+its press, its light and its shadow. What lies on glass is solid or a film of ink, so there is never glass on glass.
 
 | Component | For |
 |---|---|
@@ -228,8 +228,8 @@ the table, `Group::piece` makes glass of any size with your own content.
 
 | Glass | Carries | Least contrast, over anything | What is behind it |
 |---|---|---|---|
-| `Glass::regular` | text of any size | 4.5 to 1 | sharp, bright and dark brought closer together |
-| `Glass::icon` | a symbol | 3 to 1 | sharp, more of its range |
+| `Glass::regular` | text of any size | 4.5 to 1 | faint and sharp in a haze, bright and dark brought closer together |
+| `Glass::icon` | a symbol | 3 to 1 | the same, with more of its range |
 | `Glass::clear` | a bold white symbol over photos or video | 3 to 1 | sharp, only bright parts dimmed |
 | `.prominent()` | the one action that matters | as before | mostly the tone of the glass |
 
@@ -237,9 +237,9 @@ The contrast is calculated for the worst picture there can be, not measured from
 there. It holds for the next picture too.
 
 Two colours need care on glass. For quieter text, `Env::ink_at` gives an ink that keeps the promise:
-a theme's colour for secondary text is made for opaque surfaces. For the shade under a hovered or
-chosen row, `Env::fill` gives an opaque colour: a thin layer of ink would take the words on it below
-their contrast.
+a theme's colour for secondary text is made for opaque surfaces. For the shade under a hovered row,
+`Env::film` gives a thin layer that lets the glass through and never takes the words on it below
+their contrast. `Env::fill` gives an opaque one.
 
 ## How much glass
 
@@ -248,7 +248,7 @@ settings: a new value glides, and everything stays readable at every step.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/strength-dark.webp">
-  <img src="assets/strength-light.webp" width="904" alt="The same two pieces of glass over branches and berries at five strengths. At 0 they are solid, at 0.25 frosted, at 0.5 the picture behind is sharp and bent at the rim, and at 0.75 and 1 the glass grows clearer still.">
+  <img src="assets/strength-light.webp" width="904" alt="The same two pieces of glass over branches and berries at five strengths. At 0 they are solid, at 0.25 frosted, at 0.5 a faint picture shows in a haze and is bent at the rim, and at 0.75 and 1 it grows sharp.">
 </picture>
 
 ## Material 3

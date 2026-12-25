@@ -18,7 +18,7 @@ use crate::shape::{self, Body, Field};
 
 const WEIGHTS: Encoded = [0.2126, 0.7152, 0.0722];
 /// Toward the light, above and to the left.
-const LIGHT: [f32; 2] = [-0.552_4, -0.833_6];
+const LIGHT: [f32; 2] = [-0.2, -0.979_8];
 
 fn grey(e: Encoded) -> f32 {
     e.iter().zip(WEIGHTS).map(|(v, w)| v * w).sum()
@@ -485,8 +485,11 @@ impl<'a> Tile<'a> {
             .map(|look| look.body.field([p[0], p[1] - down]).distance)
             .fold(f32::MAX, f32::min);
         let bleed = BLEED * k;
-        let shade = lerp(0.15, 0.20, high) / (1.0 + (below / (lerp(4.6, 7.0, high) * k)).exp())
-            + 0.10 * fall(field.distance.max(0.0) / (1.3 * k));
+        let shade = lerp(0.10, 0.16, high) / (1.0 + (below / (lerp(4.6, 7.0, high) * k)).exp())
+            + 0.05 * fall(field.distance.max(0.0) / (1.3 * k));
+        let [across, _] = field.normal;
+        let far = field.distance.max(0.0) / (0.6 * k);
+        let shade = shade + 0.26 * self.style.liquid.min(1.0) * across * across * fall(far * far);
         shade * cast * self.style.shadow * (1.0 - smoothstep(bleed * 0.6, bleed, field.distance))
     }
 }
@@ -632,8 +635,6 @@ struct Look<'a> {
 struct Edge {
     /// How open the material is at the shoulder.
     brim: f32,
-    /// How deep in the pool.
-    pool: f32,
     /// Light along the edge.
     line: f32,
     /// Shade on the shoulder, and on the side where light enters.
@@ -701,11 +702,13 @@ impl<'a> Look<'a> {
 
         let [nx, ny] = field.normal;
         let facing = (nx * LIGHT[0] + ny * LIGHT[1]) / nx.hypot(ny).max(0.5);
-        let least = lerp(0.16, lerp(0.06, 0.24, pale), liquid);
-        let lobe = least + (1.0 - least) * facing * facing * if facing > 0.0 { 1.0 } else { 0.72 };
+        let turned = 1.0 - facing * facing;
+        let least = lerp(0.3, 0.1, pale);
+        let strength = if facing > 0.0 { 1.0 } else { 0.82 };
+        let lobe = least + (1.0 - least) * (1.0 - turned * turned) * strength;
         let wide = lerp(4.0, lerp(1.8, 3.0, pale), liquid);
         let fall = |width: f32| fall(inside / (width * k));
-        let line = fall(lerp(0.9, 1.0, liquid)) * lerp(0.66, 1.25, liquid)
+        let line = fall(lerp(0.9, 1.0, liquid)) * lerp(0.66, lerp(0.5, 1.25, pale), liquid)
             + fall(wide) * lerp(0.15, 0.30, liquid);
         let gleam = self.style.rim * self.presence;
         let shoulder = (fall(6.0) - fall(1.2)) * (0.35 + 0.65 * lobe);
@@ -720,7 +723,6 @@ impl<'a> Look<'a> {
         let border = self.style.border;
         Edge {
             brim: lerp(0.34, 0.5, liquid) * brim * brim * self.style.lens * (1.0 - clear),
-            pool: smoothstep(0.0, 0.6, inside / self.half),
             line: line * lobe * gleam * rim,
             shoulder: lerp(0.03, 0.13, pale) * shoulder * gleam * (1.0 - 0.6 * liquid),
             entry: lit_side.max(0.0) * dome * lerp(0.10, 0.12, pale),
@@ -741,7 +743,7 @@ impl<'a> Look<'a> {
         let [tr, tg, tb, density] = self.shape.tone;
         let [ir, ig, ib, lift] = self.shape.ink;
         let [.., clear] = self.shape.fx;
-        let [side, _, _, pool] = self.shape.more;
+        let [side, ..] = self.shape.more;
         let [_, _, limit, chroma] = self.shape.touch;
         let drowned = bright * (1.0 - pale);
         let against = drowned.max((1.0 - bright) * pale);
@@ -750,13 +752,10 @@ impl<'a> Look<'a> {
         let mut e = strengthen(under, level, lerp(1.0, chroma, self.presence), liquid);
         let dim = 1.0 - 0.36 * clear * smoothstep(0.3, 1.0, level);
         let open = (1.0 - edge.brim * (1.0 - lerp(0.6, 0.92, liquid) * against)) * self.presence;
-        let apart = opposed(bright, side) * (1.0 - clear);
-        let pool = pool * lerp(edge.pool, 1.0, apart);
-        let dense = 1.0 - (1.0 - (density + pool).min(1.0)) * (1.0 - OPPOSED * apart);
         let before = e.map(|v| v * dim);
-        e = squeeze(before, side, lift * open, liquid);
+        e = squeeze(before, side, lift * open, liquid, clear);
         e = amber(e, before, side, liquid);
-        e = colour::mix(e, [tr, tg, tb], dense * open);
+        e = colour::mix(e, [tr, tg, tb], density * open);
 
         let caught = lerp(lerp(0.55, 0.95, liquid), 1.3, level);
         let light = edge.line * caught * (1.0 - lerp(0.75, 0.45, liquid) * drowned);
@@ -767,7 +766,7 @@ impl<'a> Look<'a> {
         let strongest = under.iter().fold(0.2_f32, |most, v| most.max(*v));
         let tint = under.map(|v| lerp(1.0, v / strongest, 0.3));
         e = colour::mix(e, tint, (light * 1.25).clamp(0.0, 1.0) * (1.0 - fine));
-        e = e.map(|v| v - 0.10 * fine * (1.25 - 0.5 * edge.facing));
+        e = e.map(|v| v - 0.07 * fine * (1.25 - 0.5 * edge.facing));
         if glow > 0.0005 {
             let more = e.map(|v| (v + (1.0 - v * 0.85) * glow * (1.0 - 0.5 * clear)).min(1.0));
             let (before, after) = (colour::luminance(e), colour::luminance(more));
@@ -784,7 +783,7 @@ pub(crate) fn shoulder(half: f32, radii: [f32; 4], liquid: f32, k: f32) -> f32 {
     let round = radii.iter().fold(half, |least, r| least.min(*r));
     let frosted = (half * 0.62).min(30.0 * k).min(round);
     let beyond = (liquid - 1.0).max(0.0);
-    let drop = (half * 0.5).min(8.0 * k + 0.18 * half) * (1.45 + 0.25 * beyond);
+    let drop = (half * 0.5).min(9.4 * k + 0.108 * half) * (1.0 + 0.25 * beyond);
     let drop = drop.min((1.35 * round).max(10.0 * k));
     lerp(frosted, drop, liquid.min(1.0))
         .max(5.0 * k)
@@ -801,20 +800,8 @@ fn strengthen(e: Encoded, grey: f32, by: f32, liquid: f32) -> Encoded {
     from.map(|v| (grey + v * gain).clamp(0.0, 1.0))
 }
 
-/// Tone that glass gains on a page that is its opposite, `OPPOSED` in the shader.
-const OPPOSED: f32 = 0.5;
-
-fn opposed(bright: f32, side: f32) -> f32 {
-    let level = bright.sqrt();
-    lerp(
-        smoothstep(0.75, 0.95, level),
-        1.0 - smoothstep(0.1, 0.27, level),
-        side,
-    )
-}
-
 /// How much green a darkened yellow gives up, `AMBER` in the shader.
-const AMBER: f32 = 0.7;
+const AMBER: f32 = 0.35;
 
 fn amber(e: Encoded, before: Encoded, side: f32, liquid: f32) -> Encoded {
     let most = |e: Encoded| e.into_iter().fold(0.0, f32::max);
@@ -825,13 +812,18 @@ fn amber(e: Encoded, before: Encoded, side: f32, liquid: f32) -> Encoded {
 }
 
 /// Share of the squeeze, `SQUEEZE` in the shader.
-const SQUEEZE: f32 = 0.6;
+const SQUEEZE: f32 = 1.7;
+/// What dark glass has of its own over black, `SMOKE` in the shader.
+const SMOKE: f32 = 0.12;
 
-fn squeeze(e: Encoded, side: f32, lift: f32, liquid: f32) -> Encoded {
+/// `clear` glass has dimmed a white page before this, and has no grey of its own.
+fn squeeze(e: Encoded, side: f32, lift: f32, liquid: f32, clear: f32) -> Encoded {
     let l = lift.min(0.99);
-    let q = SQUEEZE * liquid * l / (1.0 - l);
-    let most = e.iter().fold(0.0_f32, |most, v| most.max((v - side).abs()));
-    e.map(|v| side + (v - side) * (1.0 - l) * (1.0 + q) / (1.0 + q * most))
+    let q = SQUEEZE * (1.0 - side) * liquid * l / (1.0 - l);
+    let most = grey(e.map(|v| (v - side) * (v - side))).sqrt();
+    let most = (most / (1.0 - 0.36 * clear)).min(1.0);
+    let smoke = 4.0 * SMOKE * l * (1.0 - l) * (1.0 - side) * (1.0 - clear) * (1.0 - most);
+    e.map(|v| side + (v - side) * (1.0 - l) * (1.0 + q) / (1.0 + q * most) + smoke)
 }
 
 #[expect(
@@ -840,4 +832,59 @@ fn squeeze(e: Encoded, side: f32, lift: f32, liquid: f32) -> Encoded {
 )]
 fn centre(pixel: u32) -> f32 {
     pixel as f32 + 0.5
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::env::{Air, Env};
+    use crate::material::Glass;
+
+    /// `Look::extremes` looks at black and at white. No colour between them is worse: not the
+    /// strongest red, which dark glass dims less than white.
+    #[test]
+    fn no_colour_of_the_page_is_worse_than_black_or_white() {
+        let grey = |level: f32| colour::decode([level; 3]);
+        let pairs = [(0.12, 0.93), (0.95, 0.11), (0.0, 1.0), (1.0, 0.0)];
+        for (tone, ink) in pairs.map(|(tone, ink)| (grey(tone), grey(ink))) {
+            for glass in [Glass::regular, Glass::icon].map(|make| make(tone, ink)) {
+                for strength in [0.25, 0.5, 0.75, 1.0] {
+                    let env = Env {
+                        strength,
+                        ..Env::default()
+                    };
+                    let air = Air::from(&env);
+                    let look = air.look(&glass);
+                    let [ir, ig, ib] = look.ink;
+                    let [r, g, b] = look.tone;
+                    let shape = Shape {
+                        rect: [0.0, 0.0, 200.0, 100.0],
+                        radii: [20.0; 4],
+                        tone: [r, g, b, look.density],
+                        ink: [ir, ig, ib, look.lift],
+                        fx: [0.0, 1.0, 0.0, look.clear],
+                        touch: [0.0, 0.0, look.limit(), look.chroma],
+                        more: [look.side(), 1.0, look.soft, 0.0],
+                        page: [0.0; 4],
+                    };
+                    let shown = Look::new((0, &shape), air.style(8.0), 1.0);
+                    for index in 0..9_u16.pow(3) {
+                        let page = [index / 81, index / 9 % 9, index % 9];
+                        let page = Page {
+                            colour: page.map(|v| f32::from(v) / 8.0),
+                            ..Page::default()
+                        };
+                        let under = shown.over(&page, &Edge::default(), 0.0);
+                        let contrast = colour::contrast(under, look.ink);
+                        assert!(
+                            contrast >= look.worst(look.ink) - 0.02,
+                            "{contrast} over {:?} at {strength}, and {} at worst",
+                            page.colour,
+                            look.worst(look.ink)
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

@@ -181,7 +181,7 @@ impl<'a> SearchBar<'a> {
             .input_mode(InputMode::Search)
             .placeholder(self.label, ground.quiet())
             .live_text_color(ground.ink())
-            .caret(ground.accent(self.scheme.primary), ground.fill(SELECTED))
+            .caret(ground.accent(self.scheme.primary), ground.film(SELECTED))
             .no_focus_ring()
             .min_w(0.0)
             .grow(1.0);
