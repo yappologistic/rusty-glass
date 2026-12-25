@@ -46,8 +46,10 @@
 //!
 //! The first step down reads and writes three quarters of all that the blur does, so what counts
 //! is the size of the region, not `n`. A pass clears and stores its whole target, also what lies
-//! outside its scissor, and on a card that draws in tiles that goes through memory. So a group gets
-//! textures of about its own size, not those of the largest group.
+//! outside its scissor. On a card that draws in tiles the clear is free and the store goes to
+//! memory, tile by tile
+//! (<https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/picking-the-most-efficient-load-store-operations>).
+//! So a group gets textures of about its own size, not those of the largest group.
 //!
 //! Smaller formats were weighed. Eight bits a channel round once more in every step, and the
 //! material strengthens colour up to 2.8 times after that: flat pages would show bands. Packed
@@ -182,9 +184,9 @@ struct Textures {
 
 /// GPU resources, made on first use and kept while the device lives. What they hold is bounded:
 /// at most [`SETS`] sets of textures, each no larger than half the window, rounded up, and uniforms
-/// of [`STRIDE`] bytes for each group of the fullest of the last frames, up to a power of two. Groups of about
-/// the same size share their textures: each group is blurred and drawn before the next one is
-/// blurred.
+/// of [`STRIDE`] bytes for each group of the fullest of the last frames, up to a power of two.
+/// Groups of about the same size share their textures: each group is blurred and drawn before the
+/// next one is blurred.
 #[derive(Default)]
 pub(crate) struct Painter {
     device: Option<DeviceKey>,
@@ -1108,6 +1110,21 @@ pub(crate) mod screens {
                 let own = area(given) <= 2 * area(size);
                 assert!(count > SETS || own, "{given:?} for {size:?}");
             }
+        }
+    }
+
+    /// One frame for each size, as while a window is resized.
+    #[test]
+    fn textures_of_passed_sizes_do_not_add_up() {
+        let Some(gpu) = Gpu::test_headless() else {
+            return;
+        };
+        let mut sets = Vec::new();
+        for step in 1..60 {
+            age(&mut sets);
+            let size = [step * ROOM; 2];
+            fitting(&mut sets, &gpu.device, size, [4096; 2]).unwrap();
+            assert!(sets.len() <= 2, "{} sets at {size:?}", sets.len());
         }
     }
 
