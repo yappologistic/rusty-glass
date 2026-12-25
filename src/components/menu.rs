@@ -3,7 +3,7 @@
 use std::fmt;
 use std::rc::Rc;
 
-use rune::{Color, El, Icon, IntoPressHandler, Tx, TxHandler};
+use rune::{Color, El, Icon, IntoPressHandler, ScrollSpec, Tx, TxHandler};
 
 use super::{Ground, IconButton, RING};
 use crate::Group;
@@ -58,7 +58,8 @@ impl MenuItem {
         self
     }
 
-    /// Makes it one of several choices, and says whether it is the one in force.
+    /// Makes it one of several choices, and says whether it is the one in force. That one has a
+    /// check in place of its icon.
     #[must_use]
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = Some(checked);
@@ -78,6 +79,11 @@ impl MenuItem {
         self.apart = true;
         self
     }
+
+    fn height(&self) -> f32 {
+        let apart = if self.apart { LINE + 2.0 * APART } else { 0.0 };
+        apart + super::TARGET
+    }
 }
 
 /// `SegmentedMenuTokens.kt`: `GroupPadding`, `ItemLeadingSpace`, `ItemBetweenSpace`,
@@ -92,6 +98,13 @@ const APART: f32 = 4.0;
 /// How strong that line is in the ink of the glass. It is no control, and needs no contrast.
 const LINE_SHARE: f32 = 0.24;
 
+/// Material's `check`, drawn as a line like [`CLOSE`](super::fab::CLOSE).
+static CHECK: Icon = Icon {
+    name: "check",
+    view: 24.0,
+    body: r#"<path d="M5.5 12.5l4.2 4.2L18.5 7.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
 /// A menu of glass that comes out of its button, a drop that lets go and spreads, and goes back
 /// into it (`SegmentedMenuTokens.kt`).
 ///
@@ -100,7 +113,12 @@ const LINE_SHARE: f32 = 0.24;
 /// is closed, or it cannot go back. The element is as large as with the menu open, with the button
 /// at its top and the menu under it.
 ///
-/// Lines are 48 high and not Material's 44, so that each is a full target.
+/// Lines are 48 high and not Material's 44, so that each is a full target, and their hints are in
+/// `label_medium` and not in `label_small`, which is thin for words on glass.
+///
+/// It stands where the layout puts it, under its button, and does not know the window. Near an edge
+/// choose [`at_start`](Self::at_start), [`above`](Self::above) and
+/// [`max_height`](Self::max_height).
 ///
 /// ```
 /// use rune::{Color, El, Icon, row};
@@ -133,7 +151,9 @@ pub struct Menu<'a> {
     button: IconButton<'a>,
     open: bool,
     width: f32,
+    most: f32,
     start: bool,
+    above: bool,
     items: Vec<MenuItem>,
     choose: Option<Choose>,
     dismiss: Option<TxHandler>,
@@ -158,7 +178,9 @@ impl<'a> Menu<'a> {
             button,
             open,
             width: 224.0,
+            most: f32::INFINITY,
             start: false,
+            above: false,
             items: Vec::new(),
             choose: None,
             dismiss: None,
@@ -177,6 +199,22 @@ impl<'a> Menu<'a> {
     #[must_use]
     pub fn at_start(mut self) -> Self {
         self.start = true;
+        self
+    }
+
+    /// It opens upward, for a button at the foot of the window. The element has the button at its
+    /// bottom then.
+    #[must_use]
+    pub fn above(mut self) -> Self {
+        self.above = true;
+        self
+    }
+
+    /// How high it can get, in points: what there is between its button and the edge of the window.
+    /// One with more lines scrolls, and opens at the line in force.
+    #[must_use]
+    pub fn max_height(mut self, points: f32) -> Self {
+        self.most = points.max(super::TARGET);
         self
     }
 
@@ -210,13 +248,17 @@ impl<'a> Menu<'a> {
         let stage = group.stage().clone();
         let parent = self.button.key().to_owned();
         let button = self.button.expanded(self.open).el(group);
-        let parts = self
-            .items
-            .iter()
-            .filter(|item| item.apart)
-            .fold(0.0, |n, _| n + 1.0);
-        let lines = self.items.iter().fold(0.0, |n, _| n + super::TARGET);
-        let height = 2.0 * AROUND + lines + parts * (LINE + 2.0 * APART);
+        // How far down the end of the last line is, and the middle of the one in force.
+        let (mut end, mut middle) = (AROUND, 0.0);
+        for item in &self.items {
+            end += item.height();
+            if item.checked == Some(true) {
+                middle = end - super::TARGET * 0.5;
+            }
+        }
+        let whole = end + AROUND;
+        let height = whole.min(self.most);
+        let scrolls = whole > height;
         let piece = group
             .piece(&self.key, glass)
             .size(self.width, height)
@@ -230,7 +272,7 @@ impl<'a> Menu<'a> {
             .padding(AROUND)
             .role("menu")
             .focus_group();
-        let icons = self.items.iter().any(|item| item.icon.is_some());
+        let icons = (self.items.iter()).any(|item| item.icon.is_some() || item.checked.is_some());
         for (index, item) in self.items.into_iter().enumerate() {
             if item.apart {
                 list = list.child(
@@ -252,24 +294,45 @@ impl<'a> Menu<'a> {
             ));
         }
         if self.open {
-            // The panel stays in the view when it closes. This goes, and the button gets the
-            // keyboard back.
+            // The panel stays in the view when it closes. This comes and goes: one that scrolls
+            // begins at the line in force, and the button gets the keyboard back.
+            let (lines, from) = (self.key.clone(), (middle - height * 0.5).max(0.0));
             list = list.child(
                 rune::el()
                     .key(format!("{}/open", self.key))
                     .absolute(0.0, 0.0)
                     .a11y_hidden()
+                    .on_mount_any(move |tx| {
+                        if scrolls {
+                            tx.scroll_to_instant(format!("{lines}/lines"), 0.0, from);
+                        }
+                    })
                     .on_unmount_any(move |tx| {
                         let ring = tx.focus_visible();
                         tx.return_focus(&*parent, ring);
                     }),
             );
         }
+        let list = if scrolls {
+            rune::col()
+                .key(format!("{}/lines", self.key))
+                .size(self.width, height)
+                .scroll(ScrollSpec::default())
+                .scroll_edge_fade(super::TARGET * 0.5)
+                .child(list)
+        } else {
+            list
+        };
         let mut panel = piece.child(list).el();
         if let (true, Some(dismiss)) = (self.open, self.dismiss) {
             panel = panel.modal_handler(true, dismiss);
         }
-        let whole = rune::col().gap(super::GAP).child(button).child(panel);
+        let (first, second) = if self.above {
+            (panel, button)
+        } else {
+            (button, panel)
+        };
+        let whole = rune::col().gap(super::GAP).child(first).child(second);
         if self.start {
             whole.items_start()
         } else {
@@ -286,7 +349,7 @@ fn line(
     icons: bool,
     press: Option<TxHandler>,
 ) -> El {
-    let chosen = (item.checked == Some(true)).then(|| ground.chosen(Role::SecondaryContainer));
+    let chosen = (item.checked == Some(true)).then(|| ground.chosen(Role::TertiaryContainer));
     let paint = |el: El, quiet: bool| match (chosen, quiet) {
         (Some((_, ink)), _) => el.color(ink),
         (None, true) => el.color(ground.quiet()),
@@ -297,8 +360,11 @@ fn line(
         None => ground.fill(share),
     };
     let ring = chosen.map_or_else(|| ground.quiet(), |(_, ink)| ink);
-    let sign = match item.icon {
-        Some(icon) => Some(paint(rune::icon(icon, ICON), false)),
+    // A line that is in force says so with a sign as well as with its colour (`Menu.kt`,
+    // `selectedLeadingIcon`), in place of an icon of its own.
+    let icon = chosen.map(|_| &CHECK).or(item.icon);
+    let sign = match icon {
+        Some(icon) => Some(paint(rune::icon(icon, ICON), true)),
         None => icons.then(|| rune::el().size(ICON, ICON)),
     };
     // Read after the name, and not as a part of it.
