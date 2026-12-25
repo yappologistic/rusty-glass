@@ -15,6 +15,7 @@ use std::rc::{Rc, Weak};
 use rune::{Color, Direction, El, Live, Tx};
 
 use crate::env::Env;
+use crate::group::opposite;
 use crate::motion::{LEAD, TRAIL, Value};
 use crate::piece::{self, Axis};
 use crate::stage::Stage;
@@ -70,6 +71,7 @@ pub struct Selection {
     fill: Color,
     on_fill: Color,
     hover: Option<Color>,
+    ring: Option<Color>,
     ink: Live<Color>,
     cells: Vec<Cell>,
 }
@@ -101,6 +103,7 @@ impl Selection {
             fill: Color::WHITE,
             on_fill: Color::BLACK,
             hover: None,
+            ring: None,
             ink: ink.clone(),
             cells: Vec::new(),
         }
@@ -169,6 +172,15 @@ impl Selection {
         self
     }
 
+    /// Colour of the focus ring, which lies on the glass around a choice: the ink of the glass.
+    /// [`Env::ink_at`](crate::Env::ink_at) gives it. [`Env::ring`](crate::Env::ring) is made for the
+    /// page and may not show here, so without this there is a second stroke in its opposite.
+    #[must_use]
+    pub fn ring(mut self, color: Color) -> Self {
+        self.ring = Some(color);
+        self
+    }
+
     /// Adds a choice, `length` points long. `make` builds what stands in it and is called twice,
     /// once for each ink. It must give the same layout both times. `label` is for screen readers.
     /// A length of less than nothing, or that is no number, is no room.
@@ -202,7 +214,10 @@ impl Selection {
             marker.aim((axis, thickness, total), span, on_fill, env);
             marker.hold()
         });
-        let ring = self.stage.env().ring;
+        let (ring, inverse) = match self.ring {
+            Some(ring) => (ring, None),
+            None => (self.stage.env().ring, Some(opposite(self.stage.env().ring))),
+        };
         let line = || match axis {
             Axis::X => rune::row().size(total, thickness),
             Axis::Y => rune::col().size(thickness, total),
@@ -293,7 +308,12 @@ impl Selection {
                     .radius(radius)
                     .inert()
                     .a11y_hidden()
-                    .focus_ring(2.0, 0.0, ring);
+                    .focus_ring(2.0, 0.0, ring)
+                    .children(inverse.map(|inverse| {
+                        // Around the first: inside of it the marker may have its colour.
+                        let stroke = rune::el().w_full().h_full().radius(radius);
+                        stroke.focus_ring(1.0, 2.0, inverse)
+                    }));
                 let reach = if self.hover.is_some() {
                     reach
                         .hover_group_shared(hovers(index))

@@ -32,7 +32,7 @@ const SIZES: [Size; 5] = [
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Buttons,
     Fab,
     Actions,
@@ -44,7 +44,7 @@ enum Kind {
     Snackbar,
 }
 
-const KINDS: [Kind; 9] = [
+pub(crate) const KINDS: [Kind; 9] = [
     Kind::Buttons,
     Kind::Fab,
     Kind::Actions,
@@ -62,26 +62,26 @@ const KINDS: [Kind; 9] = [
     reason = "independent wishes, as in the crate"
 )]
 #[derive(Clone, Copy, Debug)]
-struct Part {
-    id: usize,
-    kind: Kind,
+pub(crate) struct Part {
+    pub(crate) id: usize,
+    pub(crate) kind: Kind,
     /// Open, shown or on.
-    out: bool,
-    there: bool,
-    disabled: bool,
-    checked: Option<bool>,
-    count: usize,
-    selected: usize,
-    size: usize,
-    role: Role,
-    long: bool,
-    width: Option<f32>,
-    value: f32,
-    range: Option<[f32; 2]>,
-    step: Option<f32>,
+    pub(crate) out: bool,
+    pub(crate) there: bool,
+    pub(crate) disabled: bool,
+    pub(crate) checked: Option<bool>,
+    pub(crate) count: usize,
+    pub(crate) selected: usize,
+    pub(crate) size: usize,
+    pub(crate) role: Role,
+    pub(crate) long: bool,
+    pub(crate) width: Option<f32>,
+    pub(crate) value: f32,
+    pub(crate) range: Option<[f32; 2]>,
+    pub(crate) step: Option<f32>,
 }
 
-fn part(dice: &mut Dice, id: usize) -> Part {
+pub(crate) fn part(dice: &mut Dice, id: usize) -> Part {
     let maybe = |dice: &mut Dice| dice.next() < 0.5;
     Part {
         id,
@@ -103,18 +103,20 @@ fn part(dice: &mut Dice, id: usize) -> Part {
 }
 
 #[derive(Default)]
-struct Window {
-    stage: Stage,
-    env: Env,
-    parts: Vec<Part>,
-    seed: Option<Seed>,
-    dark: bool,
-    mirrored: bool,
+pub(crate) struct Window {
+    pub(crate) stage: Stage,
+    pub(crate) env: Env,
+    pub(crate) parts: Vec<Part>,
+    pub(crate) seed: Option<Seed>,
+    pub(crate) dark: bool,
+    pub(crate) mirrored: bool,
+    /// What lies behind it all: grey without this.
+    pub(crate) page: Option<Color>,
     /// What answered: which part, and which of its controls.
-    log: Vec<(usize, &'static str, usize)>,
+    pub(crate) log: Vec<(usize, &'static str, usize)>,
     /// What a slider said, and every value that the app gave to one.
-    said: Vec<(usize, f32)>,
-    had: Vec<u32>,
+    pub(crate) said: Vec<(usize, f32)>,
+    pub(crate) had: Vec<u32>,
 }
 
 impl Window {
@@ -370,7 +372,7 @@ fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
     group.el(rune::row().child(el))
 }
 
-fn view(state: &Window, _: &mut Cx<Window>) -> El {
+pub(crate) fn view(state: &Window, _: &mut Cx<Window>) -> El {
     state.stage.set_env(state.env);
     let seed = state.seed.unwrap_or(Seed::new(Color::srgb(0x0067_50a4)));
     let scheme = seed.scheme(state.dark);
@@ -388,7 +390,11 @@ fn view(state: &Window, _: &mut Cx<Window>) -> El {
         .h_full()
         .scroll(ScrollSpec::default())
         .child(list);
-    let page = rune::el().w_full().h_full().fill(grey(0.5)).child(list);
+    let page = rune::el()
+        .w_full()
+        .h_full()
+        .fill(state.page.unwrap_or(grey(0.5)))
+        .child(list);
     page.dir([Direction::Ltr, Direction::Rtl][usize::from(state.mirrored)])
 }
 

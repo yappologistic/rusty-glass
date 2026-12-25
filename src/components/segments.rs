@@ -148,7 +148,8 @@ impl<'a> Segments<'a> {
             .thickness(HEIGHT)
             .target(TARGET)
             .marker(fill, ink)
-            .hover(ground.fill(state::HOVER));
+            .hover(ground.fill(state::HOVER))
+            .ring(ground.line());
         let mut items = self.items;
         if backward {
             items.reverse();

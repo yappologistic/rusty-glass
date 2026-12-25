@@ -88,7 +88,8 @@ impl<'a> Places<'a> {
             .label(self.label)
             .thickness(thickness)
             .marker(fill, ink)
-            .hover(ground.fill(state::HOVER));
+            .hover(ground.fill(state::HOVER))
+            .ring(ground.line());
         if vertical {
             marks = marks.vertical();
         }

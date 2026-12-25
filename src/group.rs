@@ -477,7 +477,7 @@ impl Piece<'_> {
             return root;
         };
         let (pressing, hovering, moving) = (stage.clone(), stage.clone(), stage);
-        let inverse = colour::decode(colour::pole(colour::encode(env.ring)));
+        let inverse = opposite(env.ring);
         root.child(second_stroke(self.spec.radii, inverse))
             .on_press(press)
             .role("button")
@@ -496,8 +496,13 @@ impl Piece<'_> {
     }
 }
 
-/// The inner stroke of the focus ring of the piece it lies in, in black or white. The glass may lie on a
-/// picture, where a ring of one colour can be lost: one of two opposites always shows. Material 3
+/// Black or white, whichever is farther from `ring`.
+pub(crate) fn opposite(ring: Color) -> Color {
+    colour::decode(colour::pole(colour::encode(ring)))
+}
+
+/// The inner stroke of the focus ring of the piece it lies in, in black or white. The glass may lie
+/// on a picture, where a ring of one colour can be lost: one of two opposites always shows. Material 3
 /// draws its inset ring in two strokes for the same reason, 2 points in ink and 1 beside it that
 /// shows (Compose, `Ripple.kt`, `InsetFocusRingThemeConfiguration`).
 fn second_stroke(radii: [f32; 4], inverse: Color) -> El {
