@@ -1,12 +1,13 @@
 //! What README promises to the eye, for every component, over any page: read from the pixels.
 
 use rune::{Color, Cx, El, Key};
-use rusty_glass::material3::{Seed, Style};
-use rusty_glass::{Env, Glass, Selection};
+use rusty_glass::components::Ground;
+use rusty_glass::material3::{Fill, Role, Seed, Style, state};
+use rusty_glass::{Env, Glass, Selection, Stage};
 
 use crate::audit_life::{KINDS, Kind, Window, part, view};
 use crate::history::{Bare, FRAME, SIZE, below};
-use crate::rig::{Dice, grey};
+use crate::rig::{self, Dice, grey};
 
 fn light([r, g, b]: [u8; 3]) -> f32 {
     let linear = |v: u8| Color::srgb(u32::from(v)).b;
@@ -204,4 +205,39 @@ fn every_word_can_be_read() {
         }
     }
     assert!(count > 500, "only {count}");
+}
+
+/// A solid ground is the colour it is made of, whatever the glass of the window is, and all that can
+/// lie on it shows there.
+#[test]
+fn a_solid_ground_is_the_page_and_carries_every_control() {
+    let mut dice = Dice::new(5);
+    for round in 0..1000 {
+        let seed = Seed::new(dice.colour()).style(Style::ALL[below(&mut dice, 6)]);
+        let seed = seed.contrast(dice.next() * 2.0 - 1.0);
+        let scheme = seed.scheme(dice.next() < 0.5);
+        let stage = Stage::new();
+        let env = window(&mut dice, Kind::Bar).env;
+        stage.set_env(env);
+        let roles = Role::ALL.map(|role| scheme.fill(role));
+        let ink = scheme.on_surface;
+        let pages = [scheme.surface, scheme.surface_container_low].map(|color| Fill { color, ink });
+        let page = [&roles[..], &pages[..]].concat()[below(&mut dice, 12)];
+        let ground = Ground::solid(&scheme, &stage, page);
+        let about = format!("{round}: {page:?} {env:?}");
+        let fill = ground.fill(0.0);
+        assert!(rig::contrast(fill, page.color) < 1.01, "{fill:?} {about}");
+        let (chosen, on_chosen) = ground.chosen(Role::Secondary);
+        for (name, ink, under, floor) in [
+            ("ink", ground.ink().get(), page.color, 4.5),
+            ("line", ground.line(), page.color, 4.5),
+            ("quiet", ground.quiet(), page.color, 4.5),
+            ("held", ground.quiet(), ground.fill(state::PRESSED), 4.5),
+            ("accent", ground.accent(scheme.primary), page.color, 3.0),
+            ("chosen", on_chosen, chosen, 4.5),
+        ] {
+            let seen = rig::contrast(ink, under);
+            assert!(seen >= floor - 2e-3, "{name} {seen} {about}");
+        }
+    }
 }

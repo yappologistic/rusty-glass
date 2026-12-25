@@ -5,7 +5,7 @@ use rune::{Color, El, Live};
 use crate::colour;
 use crate::env::{Air, Env};
 use crate::group::Piece;
-use crate::material::{BODY_CONTRAST, Glass, SYMBOL_CONTRAST};
+use crate::material::{BODY_CONTRAST, Glass, Look, SYMBOL_CONTRAST};
 use crate::material3::{Fill, Role, Scheme, state};
 use crate::stage::Stage;
 
@@ -44,6 +44,8 @@ pub struct Ground<'a> {
     env: Env,
     glass: Glass,
     ink: Live<Color>,
+    /// The look of an opaque page. Glass has one that depends on the conditions.
+    page: Option<Look>,
 }
 
 impl<'a> Ground<'a> {
@@ -78,6 +80,14 @@ impl<'a> Ground<'a> {
         let glass = Glass::regular(fill.color, fill.ink);
         let mut ground = Self::new(scheme, stage, glass, &Live::new(glass.ink()));
         ground.env.strength = 0.0;
+        // Glass would turn white or black with increased contrast. The page is the app's, and has
+        // the colour it has: only the ink can do more.
+        let mut look = glass.opaque(fill.color);
+        if ground.env.increased_contrast {
+            look.ink = colour::pole(look.tone);
+        }
+        ground.ink = Live::new(colour::decode(look.ink));
+        ground.page = Some(look);
         ground
     }
 
@@ -89,6 +99,7 @@ impl<'a> Ground<'a> {
             env: stage.env(),
             glass,
             ink: ink.clone(),
+            page: None,
         }
     }
 
@@ -114,25 +125,27 @@ impl<'a> Ground<'a> {
 
     /// A quieter ink for second lines. It can be read on a [`fill`](Self::fill) as well.
     pub fn quiet(&self) -> Color {
-        self.env.ink_on(&self.glass, state::PRESSED, QUIET)
+        let look = self.look();
+        look.ink_at(QUIET, Some(look.fill(state::PRESSED)))
     }
 
     /// An opaque surface with `share` of the ink in it, such as [`state::HOVER`]. It takes the
     /// place of a state layer.
     pub fn fill(&self, share: f32) -> Color {
-        self.env.fill(&self.glass, share)
+        colour::decode(self.look().fill(share))
     }
 
     /// The full ink as it is now, for what cannot follow the glass, such as a focus ring.
     pub fn line(&self) -> Color {
-        self.env.ink_at(&self.glass, 1.0)
+        colour::decode(self.look().ink)
     }
 
     /// The surface under what is chosen, and the ink on it. With increased contrast it is the ink
     /// of the glass, and what stands on it has the tone. The ink has 4.5 to 1, for words.
     pub fn chosen(&self, role: Role) -> (Color, Color) {
         if self.env.increased_contrast {
-            return self.env.chosen(&self.glass, 1.0);
+            let look = self.look();
+            return (colour::decode(look.ink), colour::decode(look.tone));
         }
         let fill = self.scheme.fill(role);
         // Below the usual contrast the scheme's own pair has as little as 3 to 1.
@@ -154,9 +167,14 @@ impl<'a> Ground<'a> {
         self.seen(color, SYMBOL_CONTRAST * LIGHT)
     }
 
+    fn look(&self) -> Look {
+        self.page
+            .unwrap_or_else(|| Air::from(&self.env).look(&self.glass))
+    }
+
     /// `color`, moved toward the ink of the glass until it has `floor` over any backdrop.
     fn seen(&self, color: Color, floor: f32) -> Color {
-        let look = Air::from(&self.env).look(&self.glass);
+        let look = self.look();
         if self.env.increased_contrast {
             return colour::decode(look.ink);
         }

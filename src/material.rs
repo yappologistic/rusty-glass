@@ -450,6 +450,22 @@ impl Glass {
         }
     }
 
+    /// The look of a page that has `color` all over and no light in it.
+    pub(crate) fn opaque(&self, color: Color) -> Look {
+        let tone = colour::encode(color);
+        let look = self.look.solid();
+        Look {
+            tone,
+            ink: if colour::contrast(tone, look.ink) < BODY_CONTRAST {
+                colour::pole(tone)
+            } else {
+                look.ink
+            },
+            density: 1.0,
+            ..look
+        }
+    }
+
     /// Solid, and as far from the ink as a colour can be: for increased contrast.
     pub(crate) fn outlined(&self) -> Look {
         let look = self.look.solid();
