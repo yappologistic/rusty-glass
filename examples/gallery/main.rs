@@ -191,44 +191,48 @@ fn end(top: Option<f32>, bottom: Option<f32>, content: El) -> El {
         .child(content)
 }
 
-/// A phone: places at the foot, under the thumb.
+/// A phone: places at the foot, under the thumb. What it has in common with a desktop has the same
+/// key there, because a window goes from one to the other.
 fn narrow(window: El, state: &State, scheme: &Scheme) -> El {
     // The button makes way for the message.
     let above = if state.told { 168.0 } else { 112.0 };
     window
-        .child(scroll_edge(Edge::Top, scheme.surface, 88.0, EDGE))
-        .child(across(Some(320.0), None, parts::transport(state, scheme)))
+        .child(scroll_edge(Edge::Top, scheme.surface, 88.0, EDGE).key("top"))
+        .child(across(Some(320.0), None, parts::transport(state, scheme)).key("transport place"))
         .child(
             rune::row()
+                .key("spans place")
                 .absolute(16.0, 28.0)
                 .child(parts::spans(state, scheme)),
         )
-        .child(across(None, Some(EDGE), parts::bar(state, scheme)))
-        .child(end(None, Some(above), parts::create(state, scheme)))
-        .child(end(Some(EDGE), None, parts::more(state, scheme)))
+        .child(across(None, Some(EDGE), parts::bar(state, scheme)).key("bar place"))
+        .child(end(None, Some(above), parts::create(state, scheme)).key("create place"))
+        .child(end(Some(EDGE), None, parts::more(state, scheme)).key("more place"))
 }
 
 /// A desktop. Everything stands on the lines through the middle of the window, or at its edge and
 /// always as far from it.
 fn wide(window: El, state: &State, scheme: &Scheme) -> El {
     window
-        .child(scroll_edge(Edge::Top, scheme.surface, 88.0, EDGE))
+        .child(scroll_edge(Edge::Top, scheme.surface, 88.0, EDGE).key("top"))
         .child(
             rune::col()
+                .key("rail place")
                 .pin(Some(EDGE), Some(0.0), None, Some(0.0))
                 .justify_center()
                 .child(parts::rail(state, scheme)),
         )
-        .child(across(Some(28.0), None, parts::spans(state, scheme)))
-        .child(middle(parts::transport(state, scheme)))
-        .child(across(None, Some(EDGE), parts::tools(state, scheme)))
+        .child(across(Some(28.0), None, parts::spans(state, scheme)).key("spans place"))
+        .child(middle(parts::transport(state, scheme)).key("transport place"))
+        .child(across(None, Some(EDGE), parts::tools(state, scheme)).key("tools place"))
         .child(
             rune::row()
+                .key("expand place")
                 .pin(Some(EDGE), None, None, Some(28.0))
                 .child(parts::expand(state, scheme)),
         )
-        .child(end(None, Some(28.0), parts::create(state, scheme)))
-        .child(end(Some(EDGE), None, parts::more(state, scheme)))
+        .child(end(None, Some(28.0), parts::create(state, scheme)).key("create place"))
+        .child(end(Some(EDGE), None, parts::more(state, scheme)).key("more place"))
 }
 
 /// For the head of a page: few things, and one quiet picture.
