@@ -135,6 +135,15 @@ impl Opener<'_> {
         }
     }
 
+    /// What a screen reader calls it, and the menu as well.
+    fn name(&self) -> String {
+        match &self.0 {
+            Kind::Icon(button) => button.name().to_owned(),
+            Kind::Words(button) => button.name().to_owned(),
+            Kind::Split(button) => button.more_name().to_owned(),
+        }
+    }
+
     fn el(self, open: bool, group: &mut Group) -> El {
         let home = home(group, &self.key());
         let button = match self.0 {
@@ -318,7 +327,7 @@ impl<'a> Menu<'a> {
     pub fn el(self, group: &mut Group) -> El {
         let glass = self.scheme.glass();
         let stage = group.stage().clone();
-        let parent = self.button.key();
+        let (parent, name) = (self.button.key(), self.button.name());
         let button = self.button.el(self.open, group);
         // The key of the button is its own in the group alone. These are so in the window.
         let home = home(group, &parent);
@@ -350,11 +359,7 @@ impl<'a> Menu<'a> {
             .opens()
             .shown(self.open);
         let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
-        let mut list = rune::col()
-            .w_full()
-            .padding(AROUND)
-            .role("menu")
-            .focus_group();
+        let mut list = rune::col().w_full().padding(AROUND);
         let icons = (self.items.iter()).any(|item| item.icon.is_some() || item.checked.is_some());
         for (index, item) in self.items.into_iter().enumerate() {
             if item.apart {
@@ -406,7 +411,9 @@ impl<'a> Menu<'a> {
         } else {
             list
         };
-        let mut panel = piece.child(list).el();
+        // The panel is what is modal, and without a role of its own a dialog without a name.
+        let panel = piece.child(list).el();
+        let mut panel = panel.role("menu").label(name).focus_group();
         if let (true, Some(dismiss)) = (self.open, self.dismiss) {
             panel = panel.modal_handler(true, dismiss);
         }

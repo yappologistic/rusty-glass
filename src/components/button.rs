@@ -344,6 +344,11 @@ macro_rules! common {
                 &self.common.key
             }
 
+            /// Its name for screen readers.
+            pub(super) fn name(&self) -> &str {
+                &self.common.label
+            }
+
             /// How large it is.
             #[must_use]
             pub fn size(mut self, size: Size) -> Self {

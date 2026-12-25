@@ -78,7 +78,7 @@ impl<'a> Places<'a> {
         let selected = self.selected.filter(|index| *index < count);
         let mut marks = Selection::new(&stage, &self.key, selected, ground.ink())
             .known_as(known)
-            .label(self.label)
+            .label(&*self.label)
             .thickness(thickness)
             .marker(fill, ink)
             .hover(ground.fill(state::HOVER))
@@ -101,6 +101,7 @@ impl<'a> Places<'a> {
         }
         let marks = rune::row()
             .role("navigation")
+            .label(self.label)
             .child(marks.on_choose(choose));
         piece.child(directed(marks, direction)).el()
     }

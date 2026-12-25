@@ -170,6 +170,11 @@ impl<'a> SplitButton<'a> {
         format!("{}/more", self.key)
     }
 
+    /// The name of that part.
+    pub(super) fn more_name(&self) -> &str {
+        &self.more
+    }
+
     /// Both parts, as pieces of glass in `group`.
     #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, group: &mut Group) -> El {

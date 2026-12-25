@@ -4,10 +4,11 @@
 
 use std::collections::BTreeSet;
 
+use rune::a11y::Role;
 use rune::{ElementInfo, Key};
 use rusty_glass::Env;
 use rusty_glass::components::TARGET;
-use rusty_glass::material3::Role;
+use rusty_glass::material3::Role as Colour;
 
 use crate::audit_life::{KINDS, Part, Window, view};
 use crate::history::{Bare, FRAME};
@@ -41,7 +42,7 @@ fn every(mut check: impl FnMut(&str, Part)) {
                 count: 1 + state % 5,
                 selected: state % 4,
                 size: state / 2 % 5,
-                role: Role::ALL[state % 10],
+                role: Colour::ALL[state % 10],
                 long: state % 4 < 2,
                 width: None,
                 value: 0.4,
@@ -121,6 +122,33 @@ fn it_has_a_name_and_nothing_that_confuses_a_screen_reader() {
         assert!(issues.is_empty(), "{issues:?} in {about}");
     });
     assert_eq!(seen.len(), CONTROLS.len() + 1, "{seen:?}");
+}
+
+/// What holds controls is announced on the way in, by its name. This is the tree that a screen
+/// reader gets, where Rune makes a dialog of whatever is modal and says nothing else.
+#[test]
+fn what_holds_controls_has_a_name() {
+    let mut seen = Vec::new();
+    every(|about, part| {
+        for (_, node) in window(part, false).runtime.accessibility_tree().nodes {
+            let role = node.role();
+            if !matches!(
+                role,
+                Role::Menu | Role::Navigation | Role::Toolbar | Role::RadioGroup | Role::Dialog
+            ) {
+                continue;
+            }
+            assert!(
+                node.label().is_some_and(|name| !name.is_empty()),
+                "a {role:?} without a name in {about}"
+            );
+            assert_ne!(role, Role::Dialog, "{about}");
+            if !seen.contains(&role) {
+                seen.push(role);
+            }
+        }
+    });
+    assert_eq!(seen.len(), 4, "{seen:?}");
 }
 
 /// Tab goes from one to the next and the arrow keys go through what is one stop.
