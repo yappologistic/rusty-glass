@@ -350,19 +350,21 @@ fn a_layer_is_ink_over_a_fill() {
 #[test]
 fn a_window_changes_class_at_the_published_widths() {
     use WindowClass::{Compact, Expanded, ExtraLarge, Large, Medium};
-    for (width, class, margin, panes) in [
-        (0.0, Compact, 16.0, 1),
-        (599.0, Compact, 16.0, 1),
-        (600.0, Medium, 24.0, 1),
-        (839.0, Medium, 24.0, 1),
-        (840.0, Expanded, 24.0, 2),
-        (1200.0, Large, 24.0, 2),
-        (1600.0, ExtraLarge, 24.0, 3),
-        (f32::NAN, Compact, 16.0, 1),
+    for (width, class, margin, panes, pane) in [
+        (0.0, Compact, 16.0, 1, 360.0),
+        (599.0, Compact, 16.0, 1, 360.0),
+        (600.0, Medium, 24.0, 1, 360.0),
+        (839.0, Medium, 24.0, 1, 360.0),
+        (840.0, Expanded, 24.0, 2, 360.0),
+        (1199.0, Expanded, 24.0, 2, 360.0),
+        (1200.0, Large, 24.0, 2, 412.0),
+        (1600.0, ExtraLarge, 24.0, 3, 412.0),
+        (f32::NAN, Compact, 16.0, 1, 360.0),
     ] {
         let is = WindowClass::of(width);
         assert_eq!((is, is.panes()), (class, panes), "{width}");
         assert!((is.margin() - margin).abs() < 1e-6, "{width}");
+        assert!((is.pane() - pane).abs() < 1e-6, "{width}");
     }
     assert!(Large > Medium);
 }

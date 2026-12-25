@@ -40,7 +40,8 @@ pub struct Body {
 ///
 /// Glass near the corner of a window or a card should have it
 /// (<https://developer.apple.com/documentation/swiftui/concentricrectangle>), and so should what
-/// stands on glass close to its edge.
+/// stands on glass close to its edge. For Material's own shapes, which go down to a square corner,
+/// [`material3::shape::inside`](crate::material3::shape::inside) is shorter.
 ///
 /// ```
 /// use rusty_glass::shape::concentric;
@@ -49,7 +50,7 @@ pub struct Body {
 /// assert_eq!(concentric(28.0, 8.0, 4.0), 20.0);
 /// assert_eq!(concentric(28.0, 40.0, 4.0), 4.0);
 /// ```
-pub fn concentric(outer: f32, gap: f32, least: f32) -> f32 {
+pub const fn concentric(outer: f32, gap: f32, least: f32) -> f32 {
     (outer - gap.max(0.0)).max(least).max(0.0)
 }
 

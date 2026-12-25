@@ -4,15 +4,16 @@
 /// and not by the width.
 ///
 /// Classes, panes and margins are those of
-/// <https://m3.material.io/foundations/layout/breakpoints/overview> and the pages beside it. They have an order, so
-/// `class >= WindowClass::Expanded` can be asked.
+/// <https://m3.material.io/foundations/layout/breakpoints/overview> and the pages beside it. They
+/// have an order, so `class >= WindowClass::Expanded` can be asked.
 ///
 /// ```
 /// use rusty_glass::material3::WindowClass;
 ///
 /// let class = WindowClass::of(1000.0);
 /// assert_eq!(class, WindowClass::Expanded);
-/// assert_eq!(class.panes(), 2);
+/// // A list of 360 points, and what is open in the rest.
+/// assert_eq!((class.panes(), class.pane()), (2, 360.0));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum WindowClass {
@@ -62,6 +63,16 @@ impl WindowClass {
             Self::Compact | Self::Medium => 1,
             Self::Expanded | Self::Large => 2,
             Self::ExtraLarge => 3,
+        }
+    }
+
+    /// How wide the pane is that keeps its width beside one that takes the rest, such as a list
+    /// beside what is open from it: 360 points, and 412 from [`Large`](Self::Large) on
+    /// (<https://m3.material.io/foundations/layout/breakpoints/large-extra-large>).
+    pub const fn pane(self) -> f32 {
+        match self {
+            Self::Compact | Self::Medium | Self::Expanded => 360.0,
+            Self::Large | Self::ExtraLarge => 412.0,
         }
     }
 }

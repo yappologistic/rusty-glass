@@ -6,6 +6,8 @@
 //! 48 came with Material 3 Expressive. They fit [`Piece::radius`](crate::Piece::radius) as well as
 //! [`El::radius`](rune::El::radius).
 
+use crate::shape::concentric;
+
 /// 0.
 pub const NONE: f32 = 0.0;
 /// 4: tooltips, the inner corners of a list in segments.
@@ -30,10 +32,9 @@ pub const fn full(height: f32) -> f32 {
     height * 0.5
 }
 
-/// The radius for something `gap` points inside a box with corners of `outer`.
-///
-/// Both then turn around the same centre. Apple calls such corners concentric
-/// (<https://developer.apple.com/documentation/swiftui/geometryproxy/concentriccornerradii>).
+/// The radius for something `gap` points inside a box with corners of `outer`, down to a square one:
+/// [`concentric`](crate::shape::concentric) with nothing to keep it round. Both corners then turn
+/// around the same centre.
 ///
 /// ```
 /// use rusty_glass::material3::shape;
@@ -42,5 +43,5 @@ pub const fn full(height: f32) -> f32 {
 /// assert!((shape::inside(shape::LARGE, 4.0) - 12.0).abs() < 1e-6);
 /// ```
 pub const fn inside(outer: f32, gap: f32) -> f32 {
-    (outer - gap).max(0.0)
+    concentric(outer, gap, 0.0)
 }
