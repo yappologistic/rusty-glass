@@ -116,7 +116,8 @@ impl Scale {
 /// toward the ink of the glass where it could not be seen over everything.
 ///
 /// The focus ring is around the handle, which is what the keys move. Next to the round end of a bar
-/// the slider wants 8 points of room beside it, or the handle stands on the edge.
+/// the slider wants 8 points of room beside it, or above and below if it stands: without them the
+/// handle touches the edge of the glass at the ends.
 ///
 /// The arrow keys move it by a [`step`](Self::step), Page Up and Page Down by ten, Home and End to
 /// its ends. A press beside the handle takes it there, and a press on it moves nothing yet.

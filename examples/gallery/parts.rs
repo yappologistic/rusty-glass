@@ -360,7 +360,7 @@ pub(crate) fn sizes(state: &State, scheme: &Scheme) -> El {
         .item(tool("rate", &icons::STAR_LINE, "Rate"))
         .item(tool("queue", &icons::LIST, "Queue"))
         .item(tool("album", &icons::DISC, "Album").disabled(true))
-        .child(|ground| volume.on(ground))
+        .child(|ground| rune::col().py(8.0).child(volume.on(ground)))
         .action(Fab::new(scheme, "add", &icons::PLUS, "Add"), true)
         .el(&mut standing);
     let lines = rune::col()
