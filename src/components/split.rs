@@ -173,6 +173,7 @@ impl<'a> SplitButton<'a> {
     }
 
     /// Both parts, as pieces of glass in `group`.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, group: &mut Group) -> El {
         let (part, inner) = numbers(self.size);
         let round = shape::full(self.size.height());

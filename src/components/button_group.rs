@@ -105,6 +105,7 @@ impl<'a> ButtonGroup<'a> {
     }
 
     /// The buttons, each a piece of glass in `group`.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, group: &mut Group) -> El {
         let size = self.size;
         let mut row = rune::row()

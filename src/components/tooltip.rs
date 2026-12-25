@@ -14,12 +14,13 @@ const WIDEST: f32 = 200.0;
 const COMES: [f64; 2] = [0.15, 0.1];
 const FROM: f32 = 0.8;
 
-/// Material's plain tooltip (`PlainTooltipTokens.kt`) as the look of all tooltips of a window. Every
-/// icon button of this module has its name for one, and Rune draws it.
+/// Material's plain tooltip (`PlainTooltipTokens.kt`) as the look of all tooltips of a window.
+/// Every icon button of this module has its name for one, and Rune draws it.
 ///
 /// Its words are in `surface` and not in Material's `inverse_on_surface`, as those of a
-/// [`Snackbar`](super::Snackbar) are. It is solid: it lies over glass, is small, and is read at a glance. It stands over what it
-/// names, where no finger or pointer covers it, and comes for the keyboard as well.
+/// [`Snackbar`](super::Snackbar) are. It is solid: it lies over glass, is small, and is read at a
+/// glance. It stands over what it names, where no finger or pointer covers it, and comes for the
+/// keyboard as well.
 ///
 /// ```
 /// use rune::{Color, Cx, El, el};

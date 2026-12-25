@@ -86,8 +86,8 @@ impl MenuItem {
     }
 }
 
-/// What a [`Menu`] comes out of: an [`IconButton`], a [`Button`] or a [`SplitButton`], each of which
-/// turns into one.
+/// What a [`Menu`] comes out of: an [`IconButton`], a [`Button`] or a [`SplitButton`], each of
+/// which turns into one.
 pub struct Opener<'a>(Kind<'a>);
 
 enum Kind<'a> {
@@ -300,6 +300,7 @@ impl<'a> Menu<'a> {
     }
 
     /// The button and its menu, as pieces of glass in `group`.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, group: &mut Group) -> El {
         let glass = self.scheme.glass();
         let stage = group.stage().clone();

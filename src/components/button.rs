@@ -160,8 +160,8 @@ impl<'a> Common<'a> {
         }
     }
 
-    /// The role it has now. A switch that is off is quiet, and one that is on has a colour. One that
-    /// cannot be used has none, or it would still look like the thing to press.
+    /// The role it has now. A switch that is off is quiet, and one that is on has a colour. One
+    /// that cannot be used has none, or it would still look like the thing to press.
     fn role(&self, on: Role) -> Role {
         if self.disabled {
             return Role::Surface;

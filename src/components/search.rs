@@ -164,6 +164,7 @@ impl<'a> SearchBar<'a> {
     }
 
     /// The bar as a piece of glass in `group`.
+    #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, group: &mut Group) -> El {
         let glass = self.scheme.glass();
         let stage = group.stage().clone();
