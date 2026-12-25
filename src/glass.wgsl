@@ -315,7 +315,6 @@ struct Matter {
     glow: f32,
     pool: f32,
     limit: f32,
-    reach: f32,              // the longest in the group
     swell: f32,              // 1 under a full press
     cast: f32,               // how strong a shadow falls here, of the pieces about as near
     high: f32,               // and how high the piece lies that casts it
@@ -348,7 +347,7 @@ fn matter(p: vec2<f32>) -> Matter {
             by_lead = max(by_lead, reach * (1.0 - smoothstep(0.0, BESIDE * g.scale, each[i].x - two)));
         }
     }
-    var m = Matter(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    var m = Matter(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0);
     for (var i = 0u; i < count; i++) {
         let s = g.shapes[i];
         let reach = max(s.fx.x, select(by_rest, by_lead, i == lead));
@@ -356,6 +355,17 @@ fn matter(p: vec2<f32>) -> Matter {
         // The larger of the rival's distance and 0, without the corner where they are equal.
         let other = select(one, two, i == lead);
         let ahead = each[i].x - 0.5 * (other + sqrt(other * other + ramp * ramp));
+        let from = (p - s.touch.xy) / (GLOW_RADIUS * g.scale);
+        // Light under a press goes on into the pieces beside it, as far as it reaches.
+        m.glow = max(m.glow, s.fx.z * exp(-dot(from, from)));
+        let half = min(s.rect.z, s.rect.w);
+        // Not of the nearest alone: a drop that is only coming would take away the shadow of the
+        // button it hangs on.
+        let near = clamp(1.0 - (each[i].x - one) / (NEAR * g.scale), 0.0, 1.0);
+        m.cast = max(m.cast, near * s.fx.y);
+        m.high = max(m.high, near * smoothstep(40.0, 68.0, half / g.scale));
+        // Past the ramp a piece adds nothing of its own, and most of a crowd lies there.
+        if (i > 0u && ahead >= ramp) { continue; }
         // The lowest lies under all others. With one piece there is no rival.
         let w = select(1.0 - smoothstep(-ramp, ramp, ahead), 1.0, i == 0u);
         m.tone = mix(m.tone, s.tone, w);
@@ -363,23 +373,13 @@ fn matter(p: vec2<f32>) -> Matter {
         m.fx = mix(m.fx, s.fx, w);
         m.more = mix(m.more, s.more, w);
         m.chroma = mix(m.chroma, s.touch.w, w);
-        let half = min(s.rect.z, s.rect.w);
         m.half = mix(m.half, half, w);
         let round = min(min(s.radii.x, s.radii.y), min(s.radii.z, s.radii.w));
         m.round = mix(m.round, min(round, half), w);
-        let from = (p - s.touch.xy) / (GLOW_RADIUS * g.scale);
-        // Light under a press goes on into the pieces beside it, as far as it reaches.
-        m.glow = max(m.glow, s.fx.z * exp(-dot(from, from)));
         m.pool = mix(m.pool, s.more.w, w);
         m.limit = mix(m.limit, s.touch.z, w);
         m.fine = mix(m.fine, s.page.x, w);
-        m.reach = max(m.reach, s.fx.x);
         m.swell = mix(m.swell, s.fx.z / 0.16, w);
-        // Not of the nearest alone: a drop that is only coming would take away the shadow of the
-        // button it hangs on.
-        let near = clamp(1.0 - (each[i].x - one) / (NEAR * g.scale), 0.0, 1.0);
-        m.cast = max(m.cast, near * s.fx.y);
-        m.high = max(m.high, near * smoothstep(40.0, 68.0, half / g.scale));
     }
     return m;
 }
