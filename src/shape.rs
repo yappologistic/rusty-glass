@@ -213,7 +213,7 @@ fn hull(p: [f32; 2], a: &Body, b: &Body, normals: [[f32; 2]; 3], least: f32) -> 
 /// In the very middle between two shapes the distance is level and grows in no direction. The
 /// normal there is that of the nearest shape.
 pub fn union(p: [f32; 2], bodies: &[Body]) -> Option<Field> {
-    let joined = joined(p, bodies)?;
+    let (joined, _) = joined(p, bodies, 1.0)?;
     let [x, y] = joined.normal;
     let length = x.hypot(y);
     if length > 1e-4 {
@@ -227,8 +227,16 @@ pub fn union(p: [f32; 2], bodies: &[Body]) -> Option<Field> {
     Some(Field { normal, ..joined })
 }
 
-/// The same with the gradient for a normal: shorter than 1 where the distance is nearly level.
-pub(crate) fn joined(p: [f32; 2], bodies: &[Body]) -> Option<Field> {
+/// The same with the normal that light and lens take, as the shader has it: near the gradient, and
+/// without its sudden turns. `scale` is how many pixels of `p` a point has.
+pub(crate) fn lit(p: [f32; 2], bodies: &[Body], scale: f32) -> Option<Field> {
+    let (joined, normal) = joined(p, bodies, scale)?;
+    Some(Field { normal, ..joined })
+}
+
+/// The outline with the gradient for a normal, shorter than 1 where the distance is nearly level,
+/// and next to it the normal of [`lit`].
+fn joined(p: [f32; 2], bodies: &[Body], scale: f32) -> Option<(Field, [f32; 2])> {
     let nothing = Field {
         distance: 0.0,
         normal: [0.0; 2],
@@ -239,7 +247,11 @@ pub(crate) fn joined(p: [f32; 2], bodies: &[Body]) -> Option<Field> {
     }
     let least = |a: Field, b: Field| if b.distance < a.distance { b } else { a };
     let alone = fields.iter().copied().reduce(least)?;
-    let mut pairs: Few<[Field; 2], 6> = Few::new([nothing; 2]);
+    let mut pairs: Few<Pair, 6> = Few::new(Pair {
+        eased: nothing,
+        whole: nothing,
+        lit: [0.0; 2],
+    });
     let each = || bodies.iter().zip(fields.iter()).enumerate();
     for (index, first) in each() {
         for (_, second) in each().skip(index + 1) {
@@ -248,8 +260,8 @@ pub(crate) fn joined(p: [f32; 2], bodies: &[Body]) -> Option<Field> {
             } else {
                 (second, first)
             };
-            if let Some(pair) = join(p, near, far, alone.distance)
-                && pair[1].distance < alone.distance
+            if let Some(pair) = join(p, near, far, alone.distance, scale)
+                && pair.whole.distance < alone.distance
             {
                 pairs.push(pair);
             }
@@ -257,13 +269,42 @@ pub(crate) fn joined(p: [f32; 2], bodies: &[Body]) -> Option<Field> {
     }
     let mut every = pairs.iter();
     Some(match (every.next(), every.next()) {
-        (None, _) => alone,
-        (Some([_, whole]), None) => *whole,
+        (None, _) => (alone, alone.normal),
+        (Some(pair), None) => (pair.whole, pair.lit),
         _ => {
-            let eased = fill(alone, pairs.iter().map(|[eased, _]| *eased));
-            fill(eased, pairs.iter().map(|[_, whole]| *whole))
+            let eased = fill(alone, pairs.iter().map(|pair| pair.eased));
+            let outline = fill(eased, pairs.iter().map(|pair| pair.whole));
+            (outline, mean(alone, &pairs))
         }
     })
+}
+
+/// What the pairs say of the direction, those that fill more with more weight.
+fn mean(alone: Field, pairs: &Few<Pair, 6>) -> [f32; 2] {
+    let mut weight = 0.0;
+    let mut turn = [0.0; 2];
+    for pair in pairs.iter() {
+        let cube = (alone.distance - pair.whole.distance).powi(3);
+        weight += cube;
+        turn[0] += cube * (pair.lit[0] - alone.normal[0]);
+        turn[1] += cube * (pair.lit[1] - alone.normal[1]);
+    }
+    let share = 1.0 / f32::max(weight, 1e-12);
+    [
+        alone.normal[0] + turn[0] * share,
+        alone.normal[1] + turn[1] * share,
+    ]
+}
+
+/// Two shapes that join.
+#[derive(Clone, Copy)]
+struct Pair {
+    /// Over half the reach.
+    eased: Field,
+    /// Over all of it.
+    whole: Field,
+    /// Its normal for the light.
+    lit: [f32; 2],
 }
 
 /// A list that needs memory of its own only past `N`. A pixel is no place to ask for some, and few
@@ -336,20 +377,15 @@ fn join(
     (a, first): (&Body, &Field),
     (b, second): (&Body, &Field),
     least: f32,
-) -> Option<[Field; 2]> {
+    scale: f32,
+) -> Option<Pair> {
     let reach = a.reach.max(b.reach);
     let gap = second.distance - first.distance;
     if reach < 0.5 || gap >= reach {
         return None;
     }
     // The gradient of the filled field, exactly.
-    let slope = |near: f32| {
-        let share = 0.5 * near.sqrt();
-        [
-            first.normal[0] * (1.0 - share) + second.normal[0] * share,
-            first.normal[1] * (1.0 - share) + second.normal[1] * share,
-        ]
-    };
+    let slope = |near: f32| mix(first.normal, second.normal, 0.5 * near.sqrt());
     let filled = |near: f32, reach: f32| first.distance - near * near.sqrt() * reach * FILL;
     let near = 1.0 - gap / reach;
     if filled(near, reach) >= least {
@@ -357,7 +393,7 @@ fn join(
     }
     let normals = [first.normal, second.normal, unit(slope(near))];
     let hull = hull(p, a, b, normals, least)?;
-    Some([EASED * reach, reach].map(|reach| {
+    let over = |reach: f32| {
         let near = (1.0 - gap / reach).max(0.0);
         let filled = filled(near, reach);
         if filled < hull.distance {
@@ -371,7 +407,24 @@ fn join(
                 normal: slope(near),
             }
         }
-    }))
+    };
+    // As in the shader, which says why.
+    let ease = 4.0 * scale;
+    let held = ((hull.distance - filled(near, reach) + ease) / (2.0 * ease)).clamp(0.0, 1.0);
+    let held = held * held * (3.0 - 2.0 * held);
+    let soft = mix(first.normal, second.normal, 0.5 * near);
+    Some(Pair {
+        eased: over(EASED * reach),
+        whole: over(reach),
+        lit: mix(soft, hull.normal, held),
+    })
+}
+
+fn mix(a: [f32; 2], b: [f32; 2], share: f32) -> [f32; 2] {
+    [
+        a[0] * (1.0 - share) + b[0] * share,
+        a[1] * (1.0 - share) + b[1] * share,
+    ]
 }
 
 /// Share of the reach over which pairs are joined before the fills of several are added up.
@@ -388,12 +441,16 @@ mod tests {
     use super::*;
 
     /// The same sum over every pair there is.
-    fn plain(p: [f32; 2], bodies: &[Body]) -> Option<Field> {
+    fn plain(p: [f32; 2], bodies: &[Body]) -> Option<(Field, [f32; 2])> {
         let fields: Vec<_> = bodies.iter().map(|b| b.field(p)).collect();
         let fields: Vec<_> = bodies.iter().zip(&fields).collect();
         let alone = fields.iter().map(|(_, field)| **field);
         let alone = alone.reduce(|a, b| if b.distance < a.distance { b } else { a })?;
-        let mut pairs = Vec::new();
+        let mut pairs = Few::new(Pair {
+            eased: alone,
+            whole: alone,
+            lit: [0.0; 2],
+        });
         for (index, one) in fields.iter().enumerate() {
             for other in &fields[index + 1..] {
                 let one_first = one.1.distance <= other.1.distance;
@@ -402,16 +459,20 @@ mod tests {
                 } else {
                     (other, one)
                 };
-                pairs.extend(join(p, *near, *far, f32::INFINITY));
+                if let Some(pair) = join(p, *near, *far, f32::INFINITY, 1.0)
+                    && pair.whole.distance < alone.distance
+                {
+                    pairs.push(pair);
+                }
             }
         }
-        pairs.retain(|[_, whole]| whole.distance < alone.distance);
-        Some(match pairs.as_slice() {
-            [] => alone,
-            [[_, whole]] => *whole,
+        Some(match (pairs.count, pairs.iter().next()) {
+            (1, Some(pair)) => (pair.whole, pair.lit),
+            (_, None) => (alone, alone.normal),
             _ => {
-                let eased = fill(alone, pairs.iter().map(|[eased, _]| *eased));
-                fill(eased, pairs.iter().map(|[_, whole]| *whole))
+                let eased = fill(alone, pairs.iter().map(|pair| pair.eased));
+                let outline = fill(eased, pairs.iter().map(|pair| pair.whole));
+                (outline, mean(alone, &pairs))
             }
         })
     }
@@ -426,9 +487,9 @@ mod tests {
             state ^= state << 5;
             f32::from(u16::try_from(state >> 16).unwrap()) / 65_536.0
         };
-        let bits = |field: Field| {
+        let bits = |(field, [right, down]): (Field, [f32; 2])| {
             let [x, y] = field.normal;
-            [field.distance, x, y].map(f32::to_bits)
+            [field.distance, x, y, right, down].map(f32::to_bits)
         };
         let mut joined_somewhere = 0;
         for round in 0..3000 {
@@ -466,10 +527,11 @@ mod tests {
             }
             for _ in 0..40 {
                 let p = [next(), next()].map(|v| v * (spread + 80.0) - 40.0);
-                let (quick, plain) = (joined(p, &bodies).unwrap(), plain(p, &bodies).unwrap());
+                let quick = joined(p, &bodies, 1.0).unwrap();
+                let plain = plain(p, &bodies).unwrap();
                 assert_eq!(bits(quick), bits(plain), "{p:?} {bodies:?}");
                 let alone = bodies.iter().map(|b| b.field(p).distance);
-                joined_somewhere += u32::from(quick.distance < alone.fold(f32::MAX, f32::min));
+                joined_somewhere += u32::from(quick.0.distance < alone.fold(f32::MAX, f32::min));
             }
         }
         assert!(joined_somewhere > 20_000, "{joined_somewhere}");

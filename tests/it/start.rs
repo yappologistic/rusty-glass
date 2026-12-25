@@ -127,6 +127,73 @@ fn glass_without_a_card_looks_like_glass_with_one() {
     }
 }
 
+/// Buttons that come out of the first, and a list that opens from it.
+fn crowd(state: &State) -> El {
+    let page = rune::el().w_full().h_full().fill(grey(0.11));
+    let mut group = state.glass.group("crowd");
+    let mut row = rune::row().gap(8.0);
+    for index in 0..4 {
+        let key = index.to_string();
+        let piece = group.piece(&key, state.quiet).size(48.0, 48.0).pill();
+        let piece = piece.on_press(|_: &mut State| {});
+        row = row.child(
+            if index == 0 {
+                piece.el()
+            } else {
+                piece.behind("0").shown(state.out).el()
+            }
+            .key(key),
+        );
+    }
+    let list = group.piece("list", state.quiet).size(160.0, 96.0);
+    let list = list.radius(16.0).behind("0").opens().shown(state.out).el();
+    let all = rune::col().gap(8.0).child(row).child(list);
+    page.child(rune::row().absolute(24.0, 20.0).child(group.el(all)))
+}
+
+/// The same on the way, where pieces join and part and one is lit by a press. An edge that moves
+/// lies between two pixels, so there it may be more, and no more than a trained eye finds in a
+/// still picture.
+#[test]
+fn glass_that_moves_looks_the_same_without_a_card() {
+    let dark = Glass::regular(grey(0.13), grey(0.93));
+    let Some(mut rig) = Rig::new(SIZE, 1.0, |s| {
+        s.view = crowd;
+        s.quiet = dark;
+    }) else {
+        return;
+    };
+    rig.settle();
+    for out in [true, false] {
+        rig.press("0");
+        rig.stepper.update(|state, _| state.out = out);
+        rig.frames(1);
+        for frame in 0..30 {
+            if frame == 10 {
+                rig.release("0");
+            }
+            // It takes no time, so the card draws the same moment after it.
+            let own = without_card(&mut rig);
+            rig.frames(1);
+            let card = rig.picture();
+            let mut off = 0;
+            for y in 0..card.height {
+                for x in 0..card.width {
+                    let (a, b) = (card.pixel(x, y), own.pixel(x, y));
+                    let most = a.iter().zip(b).map(|(a, b)| a.abs_diff(b)).max();
+                    off += usize::from(most > Some(3));
+                    assert!(
+                        most <= Some(8),
+                        "frame {frame}, out {out}: {a:?} with a card and {b:?} without one at \
+                         {x}, {y}"
+                    );
+                }
+            }
+            assert!(off < 20, "frame {frame}, out {out}: {off} pixels");
+        }
+    }
+}
+
 /// A program that ends while the driver builds a pipeline can crash in the driver.
 #[test]
 fn nothing_is_built_any_more_once_the_window_is_closed() {

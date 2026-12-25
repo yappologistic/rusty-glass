@@ -43,6 +43,10 @@ const TILE_RADIUS: f32 = 4.95;
 /// Points by which a piece may be farther away than the nearest one and still have a say in the
 /// shadow, `NEAR` in the shader.
 const NEAR: f32 = 10.0;
+/// The same for how softly pieces go over into each other, `BESIDE` in the shader.
+const BESIDE: f32 = 24.0;
+/// Points over which the light under a press fades.
+const GLOW_RADIUS: f32 = 40.0;
 /// The longest way that a shadow falls down, in points.
 const DROP: f32 = 8.0;
 
@@ -72,7 +76,9 @@ pub(crate) fn paint(site: &mut CpuEffectSite<'_>, draw: &Draw) {
         group.band(from, &mut colours);
         for (y, line) in (from..top + height).zip(colours.chunks_exact(wide)) {
             for (x, colour) in (left..).zip(line) {
-                if *colour != [0.0; 4] {
+                // Where there is no alpha there is no colour either.
+                let [.., alpha] = *colour;
+                if alpha > 0.0 {
                     site.target.blend_over_rgba(x, y, *colour);
                 }
             }
@@ -135,7 +141,7 @@ impl Group<'_> {
         clipped: bool,
     ) -> Option<[f32; 4]> {
         let p = self.place(x, y);
-        let (field, look) = row.field(p)?;
+        let (field, seen) = row.field(p)?;
         if field.distance > BLEED * self.site.scale {
             return None;
         }
@@ -151,7 +157,15 @@ impl Group<'_> {
             return None;
         }
         line.page.see(under, self.decoded);
-        let mut paint = line.pixel(field, look);
+        let mut paint = match seen {
+            Seen::One(look) => line.pixel(field, look, row.tile.glow(p)),
+            // Between two pieces no pixel is like the next.
+            Seen::Several(shape) => {
+                let look = Look::new((0, &shape), row.tile.style, row.tile.k);
+                line.page
+                    .under(field, &look, &look.edge(field), row.tile.glow(p))
+            }
+        };
         let cover = (0.5 - field.distance).clamp(0.0, 1.0);
         if cover < 1.0 {
             paint = paint.map(|v| v * cover);
@@ -176,6 +190,13 @@ fn clear_of_clip(site: &CpuEffectSite<'_>, [x, y]: [f32; 2]) -> bool {
         && bottom - y >= far
 }
 
+/// Whose material shows in a pixel.
+enum Seen<'a> {
+    One(&'a Look<'a>),
+    /// A mixture, where one piece goes over into another.
+    Several(Shape),
+}
+
 /// One line of pixels in a tile.
 struct Row<'t, 'a> {
     tile: &'t Tile<'a>,
@@ -188,27 +209,27 @@ struct Row<'t, 'a> {
 }
 
 impl<'a> Row<'_, 'a> {
-    /// The outline at `p`, and the piece that is nearest to it.
-    fn field(&mut self, p: [f32; 2]) -> Option<(Field, &'a Look<'a>)> {
-        if self.level.is_some() {
-            return self.level;
+    /// The outline at `p`, and what the glass is there.
+    fn field(&mut self, p: [f32; 2]) -> Option<(Field, Seen<'a>)> {
+        if let Some((field, look)) = self.level {
+            return Some((field, Seen::One(look)));
         }
         if let Some(look) = self.tile.near.only() {
-            return Some((look.body.field(p), look));
+            return Some((look.body.field(p), Seen::One(look)));
         }
-        let (first, look, joins) = self.nearest(p)?;
+        let (first, seen, joins) = self.nearest(p)?;
         if joins == 0 {
-            return Some((first, look));
+            return Some((first, seen));
         }
-        Some((shape::joined(p, self.bodies.get(..joins)?)?, look))
+        Some((shape::lit(p, self.bodies.get(..joins)?, self.tile.k)?, seen))
     }
 
-    /// The nearest piece and its outline alone, and how many of `bodies` can join there. What is
-    /// farther than the nearest by the longest reach neither joins it nor comes below it with
-    /// another. 0 where that leaves none to join.
-    fn nearest(&mut self, p: [f32; 2]) -> Option<(Field, &'a Look<'a>, usize)> {
+    /// The outline of the nearest piece alone, what shows there, and how many of `bodies` can join.
+    /// What is farther than the nearest by the longest reach neither joins it nor comes below it
+    /// with another. 0 where that leaves none to join.
+    fn nearest(&mut self, p: [f32; 2]) -> Option<(Field, Seen<'a>, usize)> {
         let mut away = [0.0; MAX_PIECES];
-        let mut found: Option<(Field, &Look<'_>)> = None;
+        let mut found: Option<(Field, &'a Look<'a>)> = None;
         let mut second = f32::MAX;
         for (away, look) in away.iter_mut().zip(self.tile.near.iter()) {
             let field = look.body.field(p);
@@ -234,7 +255,12 @@ impl<'a> Row<'_, 'a> {
                 }
             }
         }
-        Some((first, look, count))
+        let lead = [first.distance, second];
+        let seen = match self.tile.shown(look, lead, &away) {
+            Some(look) => Seen::One(look),
+            None => Seen::Several(self.tile.mixed(p)?),
+        };
+        Some((first, seen, count))
     }
 
     fn shade(&self, p: [f32; 2], field: Field) -> f32 {
@@ -248,10 +274,16 @@ struct Tile<'a> {
     near: Few<'a>,
     /// Those that have a say in the shadow. None where the tile is all glass.
     cast: Few<'a>,
+    /// All pieces of the group.
+    looks: &'a [Look<'a>],
+    /// Whether one of them is lit by a press.
+    lit: bool,
     /// The longest reach in the group.
     reach: f32,
+    /// The widest ramp over which a piece goes over into the next, half of it.
+    ramp: f32,
     k: f32,
-    shadow: f32,
+    style: Style,
 }
 
 /// Some pieces of a group, without memory of their own.
@@ -301,23 +333,108 @@ impl<'a> Tile<'a> {
             return None;
         }
         let any = looks.first()?;
-        // Of the pieces, those that some pixel has within `more` of its nearest one.
-        let within = |more: f32| {
-            let near = looks.iter().zip(away);
-            let near = near.filter(|(_, away)| *away <= least + 2.0 * TILE_RADIUS + more);
+        let ramp = ramp(reach, k);
+        // Of the pieces, those that some pixel has within `more` of its nearest one, or of which it
+        // shows something `over` the others.
+        let within = |more: f32, over: f32| {
+            let far = (least + 2.0 * TILE_RADIUS + more).max(TILE_RADIUS + over);
+            let near = looks.iter().zip(away).filter(|(_, away)| *away <= far);
             Few::of(near.map(|(look, _)| look), any)
         };
         let whole = least + TILE_RADIUS < -0.5;
         Some(Self {
-            near: within(reach),
-            cast: within(if whole {
-                f32::MIN
-            } else {
-                (2.0 * DROP).max(NEAR) * k
-            }),
+            near: within(reach + ramp, ramp),
+            cast: within(
+                if whole {
+                    f32::MIN
+                } else {
+                    (2.0 * DROP).max(NEAR) * k
+                },
+                f32::MIN,
+            ),
+            looks,
+            lit: looks.iter().any(|look| look.light() > 0.0),
             reach,
+            ramp,
             k,
-            shadow: any.style.shadow,
+            style: any.style,
+        })
+    }
+
+    /// The one piece whose material shows where the pieces of `near` are this far `away`. `None`
+    /// where it goes over into another one. `lead` is the nearest, and `one` and `two` say how far
+    /// it and the next are.
+    ///
+    /// Pieces are painted back to front, as [`mixed`](Self::mixed) does. Here every ramp is taken
+    /// for the widest one, so that most pixels have no need of it.
+    fn shown(
+        &self,
+        lead: &'a Look<'a>,
+        [one, two]: [f32; 2],
+        away: &[f32; MAX_PIECES],
+    ) -> Option<&'a Look<'a>> {
+        let mut shown = Some(lead);
+        for (look, away) in self.near.iter().zip(away) {
+            let other = if look.index == lead.index { two } else { one };
+            if away - other.max(0.0) <= -self.ramp {
+                shown = Some(look);
+            } else if ahead(*away, other, self.ramp) < self.ramp {
+                shown = None;
+            }
+        }
+        shown
+    }
+
+    /// `matter` in the shader.
+    fn mixed(&self, p: [f32; 2]) -> Option<Shape> {
+        let k = self.k;
+        let mut away = [f32::MAX; MAX_PIECES];
+        let (mut one, mut two, mut lead) = (f32::MAX, f32::MAX, 0);
+        for (away, look) in away.iter_mut().zip(self.looks) {
+            *away = look.body.field(p).distance;
+            if *away < one {
+                (two, one, lead) = (one, *away, look.index);
+            } else {
+                two = two.min(*away);
+            }
+        }
+        let longest = |beside: f32, but: Option<usize>| {
+            let looks = self.looks.iter().zip(away);
+            let looks = looks.filter(|(look, _)| Some(look.index) != but);
+            looks.fold(0.0_f32, |most, (look, away)| {
+                let near = 1.0 - smoothstep(0.0, BESIDE * k, away - beside);
+                most.max(look.body.reach * near)
+            })
+        };
+        let (by_lead, by_rest) = (longest(two, Some(lead)), longest(one, None));
+        let mut looks = self.looks.iter().zip(away);
+        let (lowest, _) = looks.next()?;
+        let mut mixed = lowest.matter();
+        // `mixed` has the lowest already, which lies under all others whatever its own share is.
+        for (look, away) in looks {
+            let (other, beside) = if look.index == lead {
+                (two, by_lead)
+            } else {
+                (one, by_rest)
+            };
+            let ramp = ramp(look.body.reach.max(beside), k);
+            let share = 1.0 - smoothstep(-ramp, ramp, ahead(away, other, ramp));
+            if share > 0.0 {
+                mixed = blend(&mixed, &look.matter(), share);
+            }
+        }
+        Some(mixed)
+    }
+
+    /// Light under a press. It goes on into the pieces beside it, as far as it reaches.
+    fn glow(&self, p: [f32; 2]) -> f32 {
+        if !self.lit {
+            return 0.0;
+        }
+        self.looks.iter().fold(0.0, |most, look| {
+            let [x, y, ..] = look.shape.touch;
+            let from = [p[0] - x, p[1] - y].map(|v| v / (GLOW_RADIUS * self.k));
+            most.max(look.light() * fall(from[0] * from[0] + from[1] * from[1]))
         })
     }
 
@@ -370,7 +487,37 @@ impl<'a> Tile<'a> {
         let bleed = BLEED * k;
         let shade = lerp(0.15, 0.20, high) / (1.0 + (below / (lerp(4.6, 7.0, high) * k)).exp())
             + 0.10 * fall(field.distance.max(0.0) / (1.3 * k));
-        shade * cast * self.shadow * (1.0 - smoothstep(bleed * 0.6, bleed, field.distance))
+        shade * cast * self.style.shadow * (1.0 - smoothstep(bleed * 0.6, bleed, field.distance))
+    }
+}
+
+/// Half of the way over which a piece that reaches this far goes over into the next.
+fn ramp(reach: f32, k: f32) -> f32 {
+    (reach * 0.4).min(20.0 * k).max(0.75) * 0.5
+}
+
+/// How much farther a piece is than the outline of its rival, if that is outside.
+fn ahead(away: f32, other: f32, ramp: f32) -> f32 {
+    away - f32::midpoint(other, other.hypot(ramp))
+}
+
+fn blend(a: &Shape, b: &Shape, share: f32) -> Shape {
+    let of = |part: fn(&Shape) -> [f32; 4]| {
+        let (mut mixed, b) = (part(a), part(b));
+        for (a, b) in mixed.iter_mut().zip(b) {
+            *a = lerp(*a, b, share);
+        }
+        mixed
+    };
+    Shape {
+        rect: of(|s| s.rect),
+        radii: of(|s| s.radii),
+        tone: of(|s| s.tone),
+        ink: of(|s| s.ink),
+        fx: of(|s| s.fx),
+        touch: of(|s| s.touch),
+        more: of(|s| s.more),
+        page: of(|s| s.page),
     }
 }
 
@@ -410,6 +557,15 @@ impl Page {
         };
         self.thin = lerp(1.7, 1.0, self.bright.sqrt());
     }
+
+    /// The premultiplied colour of the glass over it, at a place that the glass covers all of.
+    fn under(&self, field: Field, look: &Look<'_>, edge: &Edge, glow: f32) -> [f32; 4] {
+        if field.distance >= 0.5 {
+            return [0.0; 4];
+        }
+        let [r, g, b] = look.over(self, edge, glow);
+        [r, g, b, 1.0].map(|v| v * look.strength)
+    }
 }
 
 /// What the last pixel of a line was. Along a straight edge the next one has the same place in the
@@ -425,19 +581,22 @@ struct Line {
 
 impl Line {
     /// The premultiplied colour of the glass at a place that it covers all of.
-    fn pixel(&mut self, field: Field, look: &Look<'_>) -> [f32; 4] {
+    fn pixel(&mut self, field: Field, look: &Look<'_>, glow: f32) -> [f32; 4] {
+        if glow > 0.0 {
+            return self.page.under(field, look, &look.edge(field), glow);
+        }
         if field.distance >= 0.5 {
             return [0.0; 4];
         }
-        let [x, y] = field.normal.map(f32::to_bits);
-        let place = Some(([field.distance.to_bits(), x, y], look.index));
+        let [right, down] = field.normal.map(f32::to_bits);
+        let place = Some(([field.distance.to_bits(), right, down], look.index));
         if self.place != place || self.under != self.page.bytes {
             if self.place != place {
                 self.place = place;
                 self.edge = look.edge(field);
             }
             self.under = self.page.bytes;
-            self.colour = look.over(&self.page, &self.edge);
+            self.colour = look.over(&self.page, &self.edge, 0.0);
         }
         let [r, g, b] = self.colour;
         [r, g, b, 1.0].map(|v| v * look.strength)
@@ -490,7 +649,7 @@ struct Edge {
 
 impl<'a> Look<'a> {
     fn new((index, shape): (usize, &'a Shape), style: Style, k: f32) -> Self {
-        let [x, y, w, h] = shape.rect;
+        let [across, down, w, h] = shape.rect;
         let [tr, tg, tb, _] = shape.tone;
         let [reach, presence, ..] = shape.fx;
         let half = w.min(h);
@@ -500,7 +659,7 @@ impl<'a> Look<'a> {
             style,
             k,
             body: Body {
-                centre: [x, y],
+                centre: [across, down],
                 half: [w, h],
                 radii: shape.radii,
                 reach,
@@ -515,6 +674,21 @@ impl<'a> Look<'a> {
             pale: grey([tr, tg, tb]),
             high: smoothstep(40.0, 68.0, half / k),
         }
+    }
+
+    /// The material alone, with the measures that belong to it.
+    fn matter(&self) -> Shape {
+        Shape {
+            rect: [0.0, 0.0, self.half, self.half],
+            radii: [self.round; 4],
+            ..*self.shape
+        }
+    }
+
+    /// How strong the light under a press is.
+    fn light(&self) -> f32 {
+        let [_, _, light, _] = self.shape.fx;
+        light
     }
 
     fn edge(&self, field: Field) -> Edge {
@@ -562,13 +736,13 @@ impl<'a> Look<'a> {
     }
 
     /// Colour of the material over a page.
-    fn over(&self, page: &Page, edge: &Edge) -> Encoded {
+    fn over(&self, page: &Page, edge: &Edge, glow: f32) -> Encoded {
         let (under, bright, liquid, pale) = (page.colour, page.bright, self.liquid, self.pale);
         let [tr, tg, tb, density] = self.shape.tone;
         let [ir, ig, ib, lift] = self.shape.ink;
         let [.., clear] = self.shape.fx;
         let [side, _, _, pool] = self.shape.more;
-        let chroma = self.shape.touch[3];
+        let [_, _, limit, chroma] = self.shape.touch;
         let drowned = bright * (1.0 - pale);
         let against = drowned.max((1.0 - bright) * pale);
 
@@ -594,6 +768,12 @@ impl<'a> Look<'a> {
         let tint = under.map(|v| lerp(1.0, v / strongest, 0.3));
         e = colour::mix(e, tint, (light * 1.25).clamp(0.0, 1.0) * (1.0 - fine));
         e = e.map(|v| v - 0.10 * fine * (1.25 - 0.5 * edge.facing));
+        if glow > 0.0005 {
+            let more = e.map(|v| (v + (1.0 - v * 0.85) * glow * (1.0 - 0.5 * clear)).min(1.0));
+            let (before, after) = (colour::luminance(e), colour::luminance(more));
+            let share = (limit - before) / (after - before).max(1e-5);
+            e = colour::mix(e, more, share.clamp(0.0, 1.0));
+        }
         e = colour::mix(e, [ir, ig, ib], edge.border);
         e.map(|v| v.clamp(0.0, 1.0))
     }
