@@ -2,9 +2,11 @@
 //! under any number of groups, sizes and scales, and after the device lost it all.
 
 use rune::{CacheTrim, Color, El};
+use rusty_glass::{Env, Glass};
 
 use crate::history::below;
-use crate::rig::{Dice, Rig, State};
+use crate::rig::{Dice, Rig, State, grey};
+use crate::soak::soak;
 
 /// `page` groups of many sizes over stripes, so that more of them are there than textures are kept.
 fn many(state: &State) -> El {
@@ -31,8 +33,148 @@ fn many(state: &State) -> El {
     page
 }
 
+/// Bars that turn with a page of one grey. `out` says whether they have another glass to turn to,
+/// `page` holds the grey in its last bit and the number of bars in the others.
+fn turning(state: &State) -> El {
+    let bright = state.page % 2 == 1;
+    let page = grey(if bright { 1.0 } else { 0.0 });
+    let mut page = rune::el().w_full().h_full().fill(page);
+    for index in 0..state.page / 2 {
+        let mut group = state.glass.group(&format!("bar {index}"));
+        let dark = Glass::regular(grey(0.12), grey(0.95));
+        let mut bar = group.piece("bar", dark).size(200.0, 40.0).pill();
+        if state.out {
+            bar = bar.adapts(Glass::regular(grey(0.97), grey(0.08)));
+        }
+        let bar = bar.el();
+        #[expect(clippy::cast_precision_loss, reason = "a handful of groups")]
+        let top = index as f32 * 48.0;
+        page = page.child(group.el(bar).absolute(4.0, top));
+    }
+    page
+}
+
+/// Whether the ink of a bar is that of light glass.
+fn light(rig: &Rig, index: usize) -> bool {
+    let group = rig.stepper.state().glass.group(&format!("bar {index}"));
+    group.ink("bar").unwrap().get().g < 0.18
+}
+
+/// Draws one frame and then, as a window does, only as long as one is asked for.
+fn rest(rig: &mut Rig) {
+    for _ in 0..240 {
+        rig.frames(1);
+        rig.collect();
+        if !rig.moving() {
+            return;
+        }
+    }
+    panic!("it asks for frames for ever");
+}
+
+fn bars(page: usize) -> Option<Rig> {
+    Rig::new((240.0, 200.0), 1.0, |state| {
+        (state.view, state.out, state.page) = (turning, true, page);
+        state.env = Some(Env::default());
+    })
+}
+
 mod screens {
     use super::*;
+
+    #[test]
+    fn a_page_that_changes_as_the_card_goes_is_read() {
+        let Some(mut rig) = bars(2) else { return };
+        rest(&mut rig);
+        for bright in [true, false, true] {
+            rig.stepper
+                .update(|state, _| state.page = 2 + usize::from(bright));
+            rig.pass.borrow_mut().release_gpu();
+            rest(&mut rig);
+            assert_eq!(light(&rig, 0), bright, "it did not see the page change");
+        }
+    }
+
+    #[test]
+    fn a_piece_that_may_turn_again_starts_in_its_own_glass() {
+        let Some(mut rig) = bars(3) else { return };
+        rest(&mut rig);
+        assert!(light(&rig, 0));
+        // A reading is on its way as the other glass is taken from it.
+        rig.stepper.update(|state, _| state.round += 1);
+        rig.frames(1);
+        rig.stepper.update(|state, _| state.out = false);
+        rest(&mut rig);
+        assert!(!light(&rig, 0), "it kept what is no longer its own");
+        rig.stepper
+            .update(|state, _| (state.page, state.out) = (2, true));
+        for frame in 0..30 {
+            let group = rig.stepper.state().glass.group("bar 0");
+            let ink = group.ink("bar").unwrap().get();
+            assert_eq!(
+                ink,
+                grey(0.95),
+                "it turns over a dark page in frame {frame}"
+            );
+            rig.frames(1);
+            rig.collect();
+        }
+    }
+
+    #[test]
+    fn bars_that_turn_forget_their_past() {
+        let Some(mut rig) = bars(2) else { return };
+        let mut dice = Dice::new(29);
+        for round in 0..TURNS {
+            for _ in 0..5 {
+                let (page, out) = (below(&mut dice, 10), dice.next() < 0.7);
+                match below(&mut dice, 7) {
+                    0..=2 => rig.stepper.update(|state, _| state.page = page),
+                    3 => rig.stepper.update(|state, _| state.out = out),
+                    4 => {
+                        let size = [(240.0, 200.0), (30.0, 20.0), (2.0, 2.0)][below(&mut dice, 3)];
+                        let scale = [1.0, 1.5][below(&mut dice, 2)];
+                        rig.stepper.resize(size, scale).unwrap();
+                    }
+                    5 => {
+                        let trim = CacheTrim::Rest { all: out };
+                        rig.pass.borrow_mut().trim_caches(trim);
+                    }
+                    _ => rig.pass.borrow_mut().release_gpu(),
+                }
+                for _ in 0..below(&mut dice, 4) {
+                    rig.frames(1);
+                    if below(&mut dice, 2) == 0 {
+                        rig.collect();
+                    }
+                }
+            }
+            let page = 2 + below(&mut dice, 8);
+            rig.stepper.resize((240.0, 200.0), 1.0).unwrap();
+            rig.stepper
+                .update(|state, _| (state.page, state.out) = (page, true));
+            rest(&mut rig);
+            for index in 0..page / 2 {
+                assert_eq!(light(&rig, index), page % 2 == 1, "bar {index} in {round}");
+            }
+        }
+    }
+
+    #[test]
+    fn soak_glass_that_turns_leaves_nothing() {
+        let Some(mut rig) = bars(2) else { return };
+        soak(150, |round| {
+            rig.stepper.update(|state, _| {
+                state.page = (round * 7) % 10;
+                state.out = round % 5 != 0;
+            });
+            rig.frames(1 + round % 4);
+            if round % 11 == 0 {
+                rig.pass.borrow_mut().release_gpu();
+            }
+            rig.collect();
+        });
+    }
 
     const SIZE: (f32, f32) = (420.0, 300.0);
 
@@ -84,3 +226,4 @@ mod screens {
 }
 
 const ROUNDS: usize = 12;
+const TURNS: usize = 30;

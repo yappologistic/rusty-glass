@@ -234,7 +234,9 @@ impl Stage {
     /// Tells pieces how bright it is behind them.
     pub(crate) fn found(&self, readings: &[Reading]) {
         let mut inner = self.0.borrow_mut();
-        for piece in inner.groups.iter_mut().flat_map(|g| &mut g.pieces) {
+        let pieces = inner.groups.iter_mut().flat_map(|g| &mut g.pieces);
+        // One that no longer asks would take the answer for that of the next page.
+        for piece in pieces.filter(|p| p.spec.other.is_some()) {
             let mine = readings.iter().find(|r| r.piece == piece.id);
             piece.behind = mine.map(|r| r.light).or(piece.behind);
         }

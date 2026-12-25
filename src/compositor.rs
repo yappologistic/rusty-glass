@@ -156,12 +156,12 @@ impl fmt::Debug for GlassPass {
 impl GlassPass {
     /// Reads where the glass was laid out, and moves it on.
     pub fn begin<S: 'static>(&mut self, stage: &Stage, frame: &Frame<'_, S>) {
+        self.painter.meet(frame.device_key());
         let (written, asks) = stage.asks();
         let found = self.painter.meter.begin(frame.device, written, asks);
         stage.found(&found);
         self.place(stage, frame.effect_slots(), frame.dt);
-        self.painter
-            .begin(frame.device, frame.device_key(), self.draws.len());
+        self.painter.begin(frame.device, self.draws.len());
     }
 
     /// The same for a frame that is painted without a graphics card.

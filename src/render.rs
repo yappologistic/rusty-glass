@@ -238,12 +238,16 @@ fn plan(width: f32) -> (usize, f32) {
 type Area = [f32; 4];
 
 impl Painter {
-    /// Call at the start of a frame with the number of groups in it.
-    pub(crate) fn begin(&mut self, device: &wgpu::Device, key: DeviceKey, groups: usize) {
+    /// Call first in a frame: lets go of what another device made.
+    pub(crate) fn meet(&mut self, key: DeviceKey) {
         if self.device != Some(key) {
             self.release();
             self.device = Some(key);
         }
+    }
+
+    /// Call at the start of a frame with the number of groups in it.
+    pub(crate) fn begin(&mut self, device: &wgpu::Device, groups: usize) {
         self.bound = None;
         age(&mut self.textures);
         let has = self.uniforms.as_ref().map_or(0, |(_, room)| *room);
@@ -1195,7 +1199,8 @@ pub(crate) mod screens {
         let room = |painter: &Painter| painter.uniforms.as_ref().map_or(0, |(_, room)| *room);
         for (groups, wanted) in [(9, 16), (3, 4), (0, 0), (1, 1)] {
             for _ in 0..=IDLE_FRAMES {
-                painter.begin(&gpu.device, key, groups);
+                painter.meet(key);
+                painter.begin(&gpu.device, groups);
                 assert!(room(&painter) >= groups);
             }
             assert_eq!(room(&painter), wanted);
