@@ -3,8 +3,8 @@
 use rune::{Color, Cx, El, ElementInfo, Icon, Key, TextEdit};
 use rusty_glass::Stage;
 use rusty_glass::components::{
-    Button, IconButton, Menu, MenuItem, NavigationBar, SearchBar, Segments, Size, Slider, Snackbar,
-    Toolbar,
+    Button, FabMenu, IconButton, Menu, MenuItem, NavigationBar, SearchBar, Segments, Size, Slider,
+    Snackbar, Toolbar,
 };
 use rusty_glass::material3::{Scheme, Seed};
 
@@ -150,6 +150,73 @@ fn a_menu_gives_the_keyboard_back_to_its_own_button() {
     rig.key(Key::Escape);
     rig.rest();
     assert_eq!(focused(&rig).as_deref(), Some("more right"));
+}
+
+#[derive(Default)]
+struct Speed {
+    stage: Stage,
+    open: bool,
+    chosen: Vec<usize>,
+}
+
+/// A floating button with two actions, and another button after it.
+fn speed(state: &Speed, _: &mut Cx<Speed>) -> El {
+    let scheme = scheme(false);
+    let mut group = state.stage.group("speed");
+    let menu = FabMenu::new(&scheme, "create", &SIGN, "Create", state.open)
+        .item(&SIGN, "Text")
+        .item(&SIGN, "Drawing")
+        .on_toggle(|state: &mut Speed| state.open = !state.open)
+        .on_choose(|state: &mut Speed, index, _| {
+            state.chosen.push(index);
+            state.open = false;
+        })
+        .el(&mut group);
+    let other = Button::new(&scheme, "other", "Other").on_press(|_: &mut Speed| {});
+    let other = other.el(&mut group);
+    rune::row().child(group.el(rune::row().child(menu).child(other)))
+}
+
+/// Whatever closes the menu, the keyboard is on something that is there, and one that was taken
+/// elsewhere in the meantime stays there. Closed, the menu is not there for a screen reader.
+#[test]
+fn the_actions_of_a_floating_button_take_the_keyboard_and_give_it_back() {
+    let told = |rig: &Bare<Speed>| rig.runtime.find_by_role("menu", "Create").is_ok();
+    let ways: [(&[Key], &str); 5] = [
+        (&[Key::Escape], "Create"),
+        (&[Key::Enter], "Create"),
+        (&[Key::Down, Key::Enter], "Create"),
+        (&[Key::Tab, Key::Enter], "Create"),
+        (&[Key::Tab, Key::Tab], "Other"),
+    ];
+    for (keys, end) in ways {
+        let mut rig = Bare::new(Speed::default(), speed, |state| &state.stage);
+        rig.rest();
+        assert!(!told(&rig), "a closed menu is told");
+        rig.key(Key::Tab);
+        rig.key(Key::Enter);
+        rig.rest();
+        assert!(told(&rig));
+        assert_eq!(focused(&rig).as_deref(), Some("Text"));
+        for key in keys {
+            rig.key(key.clone());
+            rig.rest();
+        }
+        rig.runtime.update(|state, _| state.open = false);
+        rig.rest();
+        assert_eq!(focused(&rig).as_deref(), Some(end), "after {keys:?}");
+        assert!(!told(&rig));
+    }
+    // A press with the pointer opens it without the keyboard.
+    let mut rig = Bare::new(Speed::default(), speed, |state| &state.stage);
+    rig.rest();
+    let [x, y, w, h] = rect(&rig, "button", "Create");
+    rig.runtime.pointer_move(x + w * 0.5, y + h * 0.5);
+    rig.runtime.pointer_down(x + w * 0.5, y + h * 0.5);
+    rig.runtime.pointer_up(x + w * 0.5, y + h * 0.5);
+    rig.rest();
+    assert!(told(&rig));
+    assert_ne!(focused(&rig).as_deref(), Some("Text"));
 }
 
 #[derive(Default)]

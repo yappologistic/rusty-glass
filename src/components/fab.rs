@@ -4,7 +4,7 @@ use std::fmt;
 
 use rune::{El, HasPopup, Icon, IntoPressHandler, TextStyle, Tx, TxHandler};
 
-use super::menu::{Choose, chooser};
+use super::menu::{Choose, chooser, home};
 use crate::Group;
 use crate::material3::{Role, Scheme, shape, type_scale};
 
@@ -350,12 +350,20 @@ impl<'a> FabMenu<'a> {
     pub fn el(self, group: &mut Group) -> El {
         let count = self.items.len();
         let glass = self.scheme.fill(Role::PrimaryContainer).glass().prominent();
+        // The key of the button is its own in the group alone. These are so in the window.
+        let home = home(group, &self.key);
+        let lines = group.scoped(&format!("{}/lines", self.key));
         let mut actions = rune::col()
+            .key(&*lines)
             .items_end()
             .gap(super::GAP)
-            .role("menu")
-            .label(&*self.label)
             .focus_group();
+        // Closed, there is no menu to tell of, only the room it takes.
+        actions = if self.open {
+            actions.role("menu").label(&*self.label)
+        } else {
+            actions.a11y_hidden()
+        };
         for (index, (icon, label)) in self.items.into_iter().enumerate() {
             let mut item = group
                 .piece(&format!("{}/{index}", self.key), glass)
@@ -384,6 +392,29 @@ impl<'a> FabMenu<'a> {
                 );
             actions = actions.child(item.child(content).el().h(ITEM).role("menuitem"));
         }
+        let mut whole = rune::col().items_end().gap(super::GAP).child(actions);
+        if self.open {
+            // The actions stay in the view when the menu closes. This comes and goes with it, and
+            // takes the keyboard to the first action and back, but never from anywhere else.
+            let (from, to) = (home.clone(), home.clone());
+            whole = whole.child(
+                rune::el()
+                    .key(format!("{}/open", self.key))
+                    .absolute(0.0, 0.0)
+                    .a11y_hidden()
+                    .on_mount_any(move |tx| {
+                        if tx.focus_visible() && tx.focus_within(&from) {
+                            tx.focus_next_in(&*lines, true);
+                        }
+                    })
+                    .on_unmount_any(move |tx| {
+                        if tx.focused_path().is_none() {
+                            let ring = tx.focus_visible();
+                            tx.return_focus(&*to, ring);
+                        }
+                    }),
+            );
+        }
         // Open, it is a round button that closes, in the strong colour.
         let numbers = FabSize::Baseline.numbers();
         let (role, corner) = if self.open {
@@ -410,11 +441,7 @@ impl<'a> FabMenu<'a> {
             .expanded(self.open)
             .has_popup(HasPopup::Menu)
             .help(self.label);
-        let mut whole = rune::col()
-            .items_end()
-            .gap(super::GAP)
-            .child(actions)
-            .child(button);
+        whole = whole.child(rune::row().shrink().key(home).child(button));
         if let (true, Some(toggle)) = (self.open, self.toggle) {
             whole = whole.on_escape_handler(toggle);
         }
