@@ -352,6 +352,14 @@ impl Piece<'_> {
         group.stage.reserve(group.id, &self.key, &self.spec).1.ink
     }
 
+    pub(crate) fn glass(&self) -> Glass {
+        self.spec.glass
+    }
+
+    pub(crate) fn stage(&self) -> &Stage {
+        &self.group.stage
+    }
+
     /// Room beside a small piece, `wide` and `high` points more than the piece in all, where a press
     /// is one on the piece. It has to lie under the piece and has no place in the layout.
     pub(crate) fn beside(&self, [wide, high]: [f32; 2]) -> El {

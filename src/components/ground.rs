@@ -4,14 +4,17 @@ use rune::{Color, El, Live};
 
 use crate::colour;
 use crate::env::{Air, Env};
+use crate::group::Piece;
 use crate::material::{BODY_CONTRAST, Glass, SYMBOL_CONTRAST};
-use crate::material3::{Role, Scheme, state};
+use crate::material3::{Fill, Role, Scheme, state};
 use crate::stage::Stage;
 
 /// The glass that solid controls lie on: its ink, and opaque colours that can be told from it and
 /// read on it, whatever moves behind.
 ///
-/// [`Toolbar`](super::Toolbar) makes one for what it carries. For a piece of the app's own:
+/// [`Toolbar`](super::Toolbar) makes one for what it carries. A piece of the app's own gives one to
+/// [`of`](Self::of), and a page or a dialog, where there is no glass, is one by
+/// [`solid`](Self::solid).
 ///
 /// ```
 /// use rune::{Color, El, row};
@@ -23,10 +26,9 @@ use crate::stage::Stage;
 ///
 /// fn volume(player: &Player) -> El {
 ///     let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
-///     let glass = scheme.glass();
 ///     let mut group = player.glass.group("volume");
-///     let piece = group.piece("volume", glass).size(312.0, 64.0).pill();
-///     let ground = Ground::new(&scheme, &player.glass, glass, &piece.ink());
+///     let piece = group.piece("volume", scheme.glass()).size(312.0, 64.0).pill();
+///     let ground = Ground::of(&scheme, &piece);
 ///     let slider = Slider::new("level", "Volume", player.volume)
 ///         .width(264.0)
 ///         .on_change(|player: &mut Player, volume, _| player.volume = volume)
@@ -45,8 +47,42 @@ pub struct Ground<'a> {
 }
 
 impl<'a> Ground<'a> {
-    /// The ground that a piece of `glass` is, whose ink is `ink`: see
-    /// [`Piece::ink`](crate::Piece::ink).
+    /// The ground that `piece` is. Make it before the piece gets the controls as its content.
+    pub fn of(scheme: &'a Scheme, piece: &Piece<'_>) -> Self {
+        Self::new(scheme, piece.stage(), piece.glass(), &piece.ink())
+    }
+
+    /// An opaque surface in the colours of `fill`, such as a page, a card or a dialog: Material's
+    /// controls with no glass under them. Settings mostly stand on one, because glass is for what
+    /// floats.
+    ///
+    /// ```
+    /// use rune::{Color, El, col};
+    /// use rusty_glass::Stage;
+    /// use rusty_glass::components::{Ground, Switch};
+    /// use rusty_glass::material3::{Fill, Seed};
+    ///
+    /// struct App { glass: Stage, sounds: bool }
+    ///
+    /// fn settings(app: &App) -> El {
+    ///     let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+    ///     let page = Fill { color: scheme.surface, ink: scheme.on_surface };
+    ///     let ground = Ground::solid(&scheme, &app.glass, page);
+    ///     let sounds = Switch::new("sounds", "Sounds", app.sounds)
+    ///         .on_press(|app: &mut App| app.sounds = !app.sounds);
+    ///     col().fill(page.color).child(sounds.on(&ground))
+    /// }
+    /// # let _ = settings(&App { glass: Stage::new(), sounds: true });
+    /// ```
+    pub fn solid(scheme: &'a Scheme, stage: &Stage, fill: Fill) -> Self {
+        let glass = Glass::regular(fill.color, fill.ink);
+        let mut ground = Self::new(scheme, stage, glass, &Live::new(glass.ink()));
+        ground.env.strength = 0.0;
+        ground
+    }
+
+    /// The ground that a piece of `glass` is, whose ink is `ink`: [`of`](Self::of) for a piece that
+    /// is out of reach.
     pub fn new(scheme: &'a Scheme, stage: &Stage, glass: Glass, ink: &Live<Color>) -> Self {
         Self {
             scheme,
@@ -174,6 +210,30 @@ const QUIET: f32 = 0.75;
 mod tests {
     use super::*;
     use crate::material3::{Seed, Style};
+
+    /// Material keeps its accent apart from every surface, so nothing has to be moved there, however
+    /// clear the glass of the window is.
+    #[test]
+    fn a_page_leaves_the_accent_as_it_is() {
+        let stage = Stage::new();
+        stage.set_env(Env {
+            strength: 1.0,
+            ..Env::default()
+        });
+        for style in Style::ALL {
+            for seed in [0x0067_50a4, 0x00ff_e000, 0x0000_7a3d] {
+                for dark in [false, true] {
+                    let scheme = Seed::new(Color::srgb(seed)).style(style).scheme(dark);
+                    for color in [scheme.surface, scheme.surface_container_high] {
+                        let ink = scheme.on_surface;
+                        let ground = Ground::solid(&scheme, &stage, Fill { color, ink });
+                        let accent = ground.accent(scheme.primary);
+                        assert_eq!(accent.hex(), scheme.primary.hex(), "{style:?} {dark}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn an_accent_can_be_seen_over_anything_and_is_kept_where_it_can() {
