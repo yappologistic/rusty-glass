@@ -172,7 +172,8 @@ impl Group {
     }
 }
 
-/// A piece of glass under construction. See [`Group::piece`].
+/// A piece of glass under construction. See [`Group::piece`], and [`components`](crate::components)
+/// for the usual controls ready made.
 ///
 /// It has a size, corners and content like any element, and a few words on how it comes and goes:
 ///

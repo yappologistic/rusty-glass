@@ -7,12 +7,13 @@
 //!
 //! # An application with glass
 //!
-//! Three things make glass appear. The state of the window holds a [`Stage`], the view builds
-//! pieces in a [`Group`], and [`GlassCompositor`] draws them.
+//! Three things make glass appear. The state of the window holds a [`Stage`], the view puts
+//! [`components`] or pieces of its own in a [`Group`], and [`GlassCompositor`] draws them.
 //!
 //! ```no_run
 //! use rune::{App, AppSpec, Color, Cx, El, el, row};
-//! use rusty_glass::material3::{Scheme, Seed, type_scale};
+//! use rusty_glass::components::Button;
+//! use rusty_glass::material3::{Role, Scheme, Seed};
 //! use rusty_glass::{Env, GlassCompositor, Stage};
 //!
 //! struct Notes {
@@ -32,13 +33,10 @@
 //!     // What the person asked of the system: less motion, less transparency, more contrast.
 //!     notes.glass.set_env(Env::of(cx, notes.scheme.on_surface));
 //!     let mut group = notes.glass.group("actions");
-//!     let save = group
-//!         .piece("save", notes.scheme.glass_prominent())
-//!         .size(120.0, 56.0)
-//!         .pill()
-//!         .text(if notes.saved { "Saved" } else { "Save" }, type_scale::LABEL_LARGE)
+//!     let save = Button::new(&notes.scheme, "save", if notes.saved { "Saved" } else { "Save" })
+//!         .color(Role::Primary)
 //!         .on_press(|notes: &mut Notes| notes.saved = true)
-//!         .el();
+//!         .el(&mut group);
 //!     // What stands before the glass in the view is what shows through it.
 //!     el().w_full()
 //!         .h_full()
@@ -55,12 +53,14 @@
 //!
 //! | For | See |
 //! |---|---|
+//! | buttons, bars, menus, sliders, ready to use | [`components`] |
 //! | the kinds of glass, and which one carries what | [`Glass`], and [`material`] for the reasons |
-//! | putting glass on screen and making it move | [`Stage`], [`Group`], [`Piece`] |
+//! | glass of your own, and making it move | [`Stage`], [`Group`], [`Piece`] |
 //! | tabs, pages, any choice of one | [`Selection`] |
 //! | how much glass, and what the system asks for | [`Env`] |
 //! | content that scrolls under a bar | [`scroll_edge`], [`hard_scroll_edge`] |
 //! | colours from one seed, type, shapes, springs | [`material3`] |
+//! | glass in those colours | [`Scheme::glass`](material3::Scheme::glass) |
 //! | the outline of joined pieces as numbers | [`mod@shape`] |
 //! | an app that has a compositor of its own | [`GlassPass`] |
 //! | a quicker first frame | [`warm`] |
@@ -72,8 +72,9 @@
 //!
 //! # Safety
 //!
-//! There is no `unsafe` code, and nothing in the library unwraps or panics on purpose. A length that is
-//! no number counts as 0. What a stage remembers of a group goes when its element has left the view.
+//! There is no `unsafe` code, and nothing in the library unwraps or panics on purpose. A length
+//! that is no number counts as 0. What a stage remembers of a group goes when its element has left
+//! the view.
 
 mod colour;
 pub mod components;

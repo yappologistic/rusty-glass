@@ -34,8 +34,9 @@
 //! eight. Type, shape, motion, elevation and states are the tokens of `androidx.compose.material3`,
 //! and each module names its file.
 //!
-//! Material's colours for components are not here: a token such as "the container of a filled
-//! button" is one of the roles, and [`Role`] has the pairs that something stands on.
+//! Material's components are in [`components`](crate::components), and their colours are roles of
+//! the scheme: a token such as "the container of a filled button" is one of them, and [`Role`] has
+//! the pairs that something stands on.
 
 mod elevation;
 mod glass;

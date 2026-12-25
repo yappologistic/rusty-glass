@@ -18,9 +18,10 @@
 //!
 //! # Using them
 //!
-//! All take their colours from one [`Scheme`]. Those of glass end with `el(&mut group)`: the group
-//! is the app's, so that a message can come out of a bar and an action part from it. Those on glass
-//! end with `on(&ground)`, and a [`Ground`] is what they have to know of the glass below.
+//! All take their colours from one [`Scheme`], and their glass from [`Scheme::glass`] and
+//! [`Scheme::fill`]. Those of glass end with `el(&mut group)`: the group is the app's, so that a
+//! message can come out of a bar and an action part from it. Those on glass end with `on(&ground)`,
+//! and a [`Ground`] is what they have to know of the glass below.
 //!
 //! ```
 //! use rune::{Color, El, Icon, row};
