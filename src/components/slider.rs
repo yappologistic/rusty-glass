@@ -20,8 +20,6 @@ const INSIDE: f32 = 2.0;
 /// `Slider.kt`, `drawTrack`: ticks stand between the middles of the two round ends. Nearer to each
 /// other than this they would be a dotted line, and are left out.
 const TICKS: f32 = 3.0 * STOP;
-/// The share of the ink in the part of the track beyond the handle.
-const REST: f32 = 0.24;
 
 /// Gives the element its handlers. They know the state of the app, and the slider does not.
 type Wire = Box<dyn FnOnce(El, Scale, f32, bool) -> El>;
@@ -284,7 +282,7 @@ impl Slider {
             pinned(dot(ground.line()), None, Some(away), low_edge)
         };
         let after = pinned(rune::el(), Some(GAP), Some(0.0), 0.0)
-            .fill(ground.fill(REST))
+            .fill(ground.track())
             .children(ticks.iter().copied().map(from_end))
             .child(from_end(self.width - round));
         // Its sides are a border, which goes while it has the keyboard, and reaches under the

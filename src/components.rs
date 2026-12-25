@@ -14,8 +14,8 @@
 //! |---|---|
 //! | [`IconButton`], [`Button`], [`Fab`] | [`IconButton`], [`Button`] in a [`Toolbar`] |
 //! | [`ButtonGroup`], [`SplitButton`], [`SearchBar`] | [`Slider`], [`Switch`] |
-//! | [`Toolbar`], [`NavigationBar`], [`NavigationRail`], [`Segments`] | [`tooltip`] |
-//! | [`Menu`], [`FabMenu`], [`Snackbar`] | |
+//! | [`Toolbar`], [`NavigationBar`], [`NavigationRail`], [`Segments`] | [`Progress`] |
+//! | [`Menu`], [`FabMenu`], [`Snackbar`] | [`tooltip`] |
 //!
 //! # Using them
 //!
@@ -77,6 +77,7 @@ mod fab;
 mod ground;
 mod menu;
 mod navigation;
+mod progress;
 mod search;
 mod segments;
 mod slider;
@@ -96,6 +97,7 @@ pub use fab::{Fab, FabMenu, FabSize};
 pub use ground::Ground;
 pub use menu::{Menu, MenuItem, Opener};
 pub use navigation::{NavigationBar, NavigationRail};
+pub use progress::Progress;
 pub use search::SearchBar;
 pub use segments::Segments;
 pub use slider::Slider;

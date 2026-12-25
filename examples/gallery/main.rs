@@ -326,6 +326,7 @@ fn main() {
                 s.page = Page::Sheet(Sheet::Groups);
                 s.more = true;
             }),
+            ("progress", |s| s.page = Page::Sheet(Sheet::Progress)),
             ("messages", |s| {
                 s.page = Page::Sheet(Sheet::Messages);
                 s.create = true;

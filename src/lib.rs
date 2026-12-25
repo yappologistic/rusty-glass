@@ -108,6 +108,7 @@ pub mod material;
 pub mod material3;
 mod motion;
 mod piece;
+mod progress;
 mod render;
 mod selection;
 pub mod shape;

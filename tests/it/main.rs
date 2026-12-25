@@ -16,6 +16,7 @@ mod material3;
 mod odd;
 mod opening;
 mod outline;
+mod progress;
 mod readme;
 mod resources;
 mod rig;

@@ -9,6 +9,7 @@ use crate::env::{Air, Env, Weather};
 use crate::group::Group;
 use crate::material::Glass;
 use crate::piece::{Area, Body, Lives, Piece, Place, Pull, Spec, point};
+use crate::progress::Progress;
 use crate::render::{Draw, MAX_PIECES, frost};
 use crate::selection::Marker;
 
@@ -66,7 +67,8 @@ struct Inner {
     /// In the order of their ids.
     groups: Vec<GroupState>,
     markers: Vec<Marker>,
-    /// With as many groups or markers it looks which of them are still there: twice what it found
+    progress: Vec<Progress>,
+    /// With as many groups, markers or indicators it looks which of them are still there: twice what it found
     /// last time, so that it costs nothing in a window that has many.
     room: usize,
     moving: bool,
@@ -322,6 +324,20 @@ impl Stage {
         out
     }
 
+    /// What is done with the progress indicator `key`, which is made if there is none.
+    pub(crate) fn progress<T>(&self, key: &str, f: impl FnOnce(&mut Progress, &Env) -> T) -> T {
+        let mut inner = self.0.borrow_mut();
+        let env = inner.env;
+        if let Some(progress) = inner.progress.iter_mut().find(|p| p.is(key)) {
+            return f(progress, &env);
+        }
+        inner.make_room();
+        let mut progress = Progress::new(key);
+        let out = f(&mut progress, &env);
+        inner.progress.push(progress);
+        out
+    }
+
     /// One frame. Returns what to draw, which is what the content on screen was placed by, and
     /// then moves everything on by `dt` seconds for the next frame.
     pub(crate) fn frame(
@@ -411,14 +427,21 @@ impl Inner {
     fn forget(&mut self) {
         self.groups.retain(|g| g.alive.strong_count() > 0);
         self.markers.retain(Marker::alive);
+        self.progress.retain(Progress::alive);
     }
 
     /// The same before something is added, for a view that runs and is never drawn.
     fn make_room(&mut self) {
-        if self.groups.len().max(self.markers.len()) >= self.room.max(FEW) {
+        if self.most() >= self.room.max(FEW) {
             self.forget();
-            self.room = 2 * self.groups.len().max(self.markers.len());
+            self.room = 2 * self.most();
         }
+    }
+
+    /// As many as there are of what there is most of.
+    fn most(&self) -> usize {
+        let most = self.groups.len().max(self.markers.len());
+        most.max(self.progress.len())
     }
 
     /// An id that nothing here has. They start again when all were given once.
@@ -461,6 +484,9 @@ impl Inner {
         }
         for marker in &mut self.markers {
             moving |= marker.step(dt);
+        }
+        for progress in &mut self.progress {
+            moving |= progress.step(dt);
         }
         self.moving = moving;
     }

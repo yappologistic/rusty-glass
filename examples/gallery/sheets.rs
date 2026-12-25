@@ -3,10 +3,10 @@
 
 use rune::{El, TextEdit};
 use rusty_glass::components::{
-    Button, ButtonGroup, Fab, IconButton, Menu, MenuItem, NavigationBar, NavigationRail, SearchBar,
-    Segments, Size, Slider, Snackbar, SplitButton, Switch, Toolbar, Width,
+    Button, ButtonGroup, Fab, Ground, IconButton, Menu, MenuItem, NavigationBar, NavigationRail,
+    Progress, SearchBar, Segments, Size, Slider, Snackbar, SplitButton, Switch, Toolbar, Width,
 };
-use rusty_glass::material3::{Role, Scheme};
+use rusty_glass::material3::{Fill, Role, Scheme};
 
 use crate::{State, icons, parts};
 
@@ -20,6 +20,7 @@ pub(crate) enum Sheet {
     Messages,
     Groups,
     Fields,
+    Progress,
 }
 
 const LONG: &str = "Benachrichtigungseinstellungen";
@@ -33,6 +34,7 @@ pub(crate) fn sheet(sheet: Sheet, state: &State, scheme: &Scheme) -> El {
         Sheet::Messages => messages(state, scheme),
         Sheet::Groups => groups(state, scheme),
         Sheet::Fields => fields(state, scheme),
+        Sheet::Progress => progress(state, scheme),
     };
     rune::col()
         .absolute(40.0, 40.0)
@@ -197,6 +199,62 @@ fn controls(state: &State, scheme: &Scheme) -> Vec<El> {
         lines.push(group.el(rune::row().child(bar)));
     }
     lines
+}
+
+/// Known and unknown work, on glass and on a card, and sizes beside the usual ones.
+fn progress(state: &State, scheme: &Scheme) -> Vec<El> {
+    const DONE: [Option<f32>; 6] = [
+        Some(0.0),
+        Some(0.02),
+        Some(0.4),
+        Some(0.98),
+        Some(1.0),
+        None,
+    ];
+    let bar = |name: &str, value: Option<f32>| {
+        Progress::linear(&format!("{name} bar {value:?}"), "Download").value(value)
+    };
+    let ring = |name: &str, value: Option<f32>| {
+        Progress::circular(&format!("{name} ring {value:?}"), "Download").value(value)
+    };
+    let bars = |name: &str, ground: &Ground<'_>| {
+        let bars = DONE.map(|value| bar(name, value).on(ground));
+        rune::col().gap(20.0).children(bars)
+    };
+    let rings = |name: &str, ground: &Ground<'_>| {
+        let rings = DONE.map(|value| ring(name, value).on(ground));
+        line().children(rings)
+    };
+    let sizes = |name: &str, ground: &Ground<'_>| {
+        let small = ring(name, Some(0.6)).size(24.0).on(ground);
+        let tiny = ring(name, None).size(16.0).on(ground);
+        let large = ring(name, Some(0.7)).size(96.0).on(ground);
+        let short = bar(name, Some(0.5)).size(64.0).on(ground);
+        line().children([small, tiny, large, short])
+    };
+    let all = |name: &str, ground: &Ground<'_>| {
+        rune::col()
+            .padding(28.0)
+            .gap(28.0)
+            .child(bars(name, ground))
+            .child(rings(name, ground))
+            .child(sizes(&format!("{name} other"), ground))
+    };
+    let mut group = state.glass.group("progress");
+    let piece = group.piece("card", scheme.glass()).radius(28.0);
+    let ground = Ground::of(scheme, &piece);
+    let content = all("glass", &ground);
+    let glass = piece.child(content).el();
+    let page = Fill {
+        color: scheme.surface,
+        ink: scheme.on_surface,
+    };
+    let solid = Ground::solid(scheme, &state.glass, page);
+    let card = rune::row()
+        .radius(28.0)
+        .fill(page.color)
+        .child(all("page", &solid));
+    vec![line().child(group.el(rune::row().child(glass))).child(card)]
 }
 
 fn places(state: &State, scheme: &Scheme) -> Vec<El> {

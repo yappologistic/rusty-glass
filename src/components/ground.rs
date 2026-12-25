@@ -41,6 +41,7 @@ use crate::stage::Stage;
 #[derive(Clone, Debug)]
 pub struct Ground<'a> {
     scheme: &'a Scheme,
+    stage: Stage,
     env: Env,
     glass: Glass,
     ink: Live<Color>,
@@ -98,6 +99,7 @@ impl<'a> Ground<'a> {
     pub fn new(scheme: &'a Scheme, stage: &Stage, glass: Glass, ink: &Live<Color>) -> Self {
         Self {
             scheme,
+            stage: stage.clone(),
             env: stage.env(),
             glass,
             ink: ink.clone(),
@@ -191,6 +193,16 @@ impl<'a> Ground<'a> {
 
 /// For the parts of a control that lie on one another.
 impl Ground<'_> {
+    /// The stage that moves what is on it.
+    pub(super) fn stage(&self) -> &Stage {
+        &self.stage
+    }
+
+    /// The part of a track that a value has not reached.
+    pub(super) fn track(&self) -> Color {
+        self.fill(TRACK)
+    }
+
     /// The ground of a bar that stands if `standing`.
     pub(super) fn standing(mut self, standing: bool) -> Self {
         self.standing = standing;
@@ -242,6 +254,9 @@ const LIGHT: f32 = 1.04;
 
 /// How far coloured words stay above the least contrast of text. They are few, and say what to do.
 const READ_WELL: f32 = 1.25;
+
+/// The share of the ink in the part of a track beyond the value.
+const TRACK: f32 = 0.24;
 
 /// Strength of the ink of second lines.
 const QUIET: f32 = 0.75;
