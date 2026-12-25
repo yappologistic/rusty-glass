@@ -136,12 +136,20 @@ impl Opener<'_> {
     }
 
     fn el(self, open: bool, group: &mut Group) -> El {
-        match self.0 {
+        let home = home(group, &self.key());
+        let button = match self.0 {
             Kind::Icon(button) => button.expanded(open).el(group),
             Kind::Words(button) => button.expanded(open).el(group),
-            Kind::Split(button) => button.expanded(open).el(group),
-        }
+            // The keyboard goes back to its second part, which has its home there.
+            Kind::Split(button) => return button.expanded(open).el(group),
+        };
+        rune::row().shrink().key(home).child(button)
     }
+}
+
+/// The key of what stands around the button `key` alone, where the keyboard goes back to.
+pub(super) fn home(group: &Group, key: &str) -> String {
+    group.scoped(&format!("{key}/home"))
 }
 
 /// `SegmentedMenuTokens.kt`: `GroupPadding`, `ItemLeadingSpace`, `ItemBetweenSpace`,
@@ -308,8 +316,8 @@ impl<'a> Menu<'a> {
         let parent = self.button.key();
         let button = self.button.el(self.open, group);
         // The key of the button is its own in the group alone. These are so in the window.
-        let [home, lines] = ["home", "lines"].map(|of| group.scoped(&format!("{}/{of}", self.key)));
-        let button = rune::row().shrink().key(&*home).child(button);
+        let home = home(group, &parent);
+        let lines = group.scoped(&format!("{}/lines", self.key));
         // How far down the end of the last line is, and the middle of the one in force.
         let (mut end, mut middle) = (AROUND, 0.0);
         for item in &self.items {

@@ -4,6 +4,7 @@ use std::fmt;
 
 use rune::{El, Icon, IntoPressHandler, TxHandler};
 
+use super::menu::home;
 use super::{Button, IconButton, Size};
 use crate::Group;
 use crate::material3::{Role, Scheme, shape};
@@ -207,9 +208,10 @@ impl<'a> SplitButton<'a> {
         if let Some(toggle) = self.toggle {
             second = second.on_press(toggle);
         }
-        rune::row()
-            .gap(BETWEEN)
-            .child(first.el(group))
-            .child(second.el(group))
+        rune::row().gap(BETWEEN).child(first.el(group)).child(
+            rune::row()
+                .key(home(group, &more_key))
+                .child(second.el(group)),
+        )
     }
 }
