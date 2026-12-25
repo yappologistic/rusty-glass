@@ -656,7 +656,7 @@ impl Piece {
             self.round.iter_mut().for_each(Value::snap);
             self.corner.snap();
         }
-        self.glow.to = pressed;
+        self.glow.to = pressed * air.glow;
         self.glow.step(motion::EFFECT, dt, 0.002);
         self.hover.to = if self.hovered && !self.spec.disabled {
             1.0

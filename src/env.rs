@@ -49,6 +49,10 @@ pub struct Env {
     /// Rune does not ask the system for it, so [`Env::of`] says no and the application may offer
     /// it.
     pub show_borders: bool,
+    /// The light under a press is faint. It is for people whom flashes disturb: the systems of Apple
+    /// have it as Reduce Bright Effects since their versions 26.4
+    /// (<https://support.apple.com/en-us/123075>). Rune does not ask the system for this one either.
+    pub reduced_bright_effects: bool,
     /// Glass recedes in a window that is not in use.
     pub focused: bool,
     /// How much glass, from 0 to 1. At 0 it is as solid as with
@@ -70,6 +74,7 @@ impl Default for Env {
             reduced_transparency: false,
             increased_contrast: false,
             show_borders: false,
+            reduced_bright_effects: false,
             focused: true,
             strength: TUNED,
             ring: Color::WHITE,
@@ -85,6 +90,7 @@ impl Env {
             reduced_transparency: cx.system_reduced_transparency(),
             increased_contrast: cx.system_increased_contrast(),
             show_borders: false,
+            reduced_bright_effects: false,
             focused: cx.window_focused(),
             strength: TUNED,
             ring,
@@ -141,6 +147,8 @@ impl Env {
 pub(crate) struct Air {
     pub reduced_motion: bool,
     pub contrast: bool,
+    /// The share of the light under a press.
+    pub glow: f32,
     /// How much glass, 0 to 1. Reduced transparency is 0.
     strength: f32,
     /// 1 in the window in use, 0 in another.
@@ -157,6 +165,11 @@ impl From<&Env> for Air {
         Self {
             reduced_motion: env.reduced_motion,
             contrast: env.increased_contrast,
+            glow: if env.reduced_bright_effects {
+                FAINT
+            } else {
+                1.0
+            },
             strength,
             focus,
             outline,
@@ -219,6 +232,8 @@ impl Weather {
     }
 }
 
+/// What is left of the light under a press for someone who asked for less of it.
+const FAINT: f32 = 0.25;
 /// Opacity that glass gains in a window that is not in use, and the shares of rim and shadow it
 /// keeps there.
 const AWAY: [f32; 3] = [0.08, 0.6, 0.5];

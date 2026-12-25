@@ -151,6 +151,7 @@ impl Window {
                     reduced_transparency: dice.next() < 0.3,
                     increased_contrast: dice.next() < 0.3,
                     show_borders: dice.next() < 0.3,
+                    reduced_bright_effects: dice.next() < 0.3,
                     focused: dice.next() < 0.8,
                     strength: number(dice, 1.0),
                     ring: Color::BLACK,

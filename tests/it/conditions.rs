@@ -239,6 +239,35 @@ fn borders_are_shown_without_taking_the_glass_away() {
     }
 }
 
+/// The light under a press is there, and does not flash.
+#[test]
+fn a_press_is_faint_where_bright_effects_are_reduced() {
+    let glass = Glass::icon(grey(0.09), Color::WHITE);
+    let Some(mut rig) = rig(glass) else {
+        return;
+    };
+    let mut lit = |reduced_bright_effects: bool| {
+        let env = Env {
+            reduced_bright_effects,
+            ..at(0.5)
+        };
+        let x = BUTTON[0] + BUTTON[1] * 0.5;
+        let y = TOP + 12.0;
+        let rest = show(&mut rig, 1, glass, env).level(x, y);
+        let runtime = rig.stepper.runtime_mut();
+        runtime.pointer_move(x, y);
+        runtime.pointer_down(x, y);
+        rig.frames(40);
+        let held = rig.picture().level(x, y);
+        rig.stepper.runtime_mut().pointer_up(x, y);
+        rig.frames(60);
+        held - rest
+    };
+    let (full, faint) = (lit(false), lit(true));
+    assert!(full > 12.0, "no light: {full}");
+    assert!((1.0..0.5 * full).contains(&faint), "{faint} of {full}");
+}
+
 /// A page of `paper` with content of the opposite end of the scale under both ends.
 fn ended(paper: Color, content: Color) -> El {
     rune::el()

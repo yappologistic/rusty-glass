@@ -35,6 +35,7 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - `hard_scroll_edge`: an even end with a straight boundary, for text beside the glass, pinned heads
   and crowded bars.
 - `Env::show_borders`: a thin line around every piece for people who want to see edges.
+- `Env::reduced_bright_effects`: a press that does not flash, for people whom that disturbs.
 - `shape::concentric`: the radius for a corner inside of another one.
 - `Glass::suited`: light or dark glass by the colour behind it, where the app knows that colour.
 - Light under a press goes on into the pieces beside it.

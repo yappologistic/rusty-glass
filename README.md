@@ -314,7 +314,8 @@ on into them.
   outline. **Reduced motion** lets pieces fade where they stand. `Env::of` reads all three from the
   system, and they win over `Env::strength`.
 - **Borders** around every piece are one switch, `Env::show_borders`, for people who want to see
-  where a control ends.
+  where a control ends. **Bright effects** are another, `Env::reduced_bright_effects`: a press does
+  not flash.
 - **The keyboard** reaches every button and choice. The focus ring has two strokes, light and dark,
   so one of them shows over any picture.
 - **Screen readers** get a role and a name from every component, and from `Piece::label` for glass

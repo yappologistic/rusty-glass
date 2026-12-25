@@ -94,6 +94,7 @@ impl Dice {
             reduced_transparency: self.chance(0.2),
             increased_contrast: self.chance(0.2),
             show_borders: self.chance(0.2),
+            reduced_bright_effects: self.chance(0.2),
             focused: self.chance(0.8),
             strength: self.number(1.0),
             ring: self.colour(),
