@@ -145,8 +145,9 @@ pub(crate) struct Plan {
 pub(crate) fn plan(progress: f32, unrolls: bool) -> Plan {
     Plan {
         size: range(progress, 0.0, 0.6),
-        unroll: range(progress, 0.6, 1.0),
-        // Once there is room for it. A row has room only when it is nearly spread.
+        unroll: range(progress, 0.56, 0.94),
+        // Once there is room for it. A row has room only when it is nearly spread: before that the
+        // end of a line of text would stand beside the glass.
         content: if unrolls {
             range(progress, 0.8, 1.0)
         } else {
@@ -185,9 +186,12 @@ pub(crate) struct Opening {
 
 /// The phases of opening. The far side needs none. It is the progress.
 ///
-/// The glass stands on the outline of its parent at first and must not cover it at once. The words
-/// come from a third of the way on: a menu may take no longer than it takes to look at it.
-pub(crate) fn opening(progress: f32) -> Opening {
+/// The glass stands on the outline of its parent at first. Where the parent is glass, it lies on top
+/// and hides it, so the drop has its colour from the first moment that it shows, and to the last:
+/// half there, it would hang on the parent as a grey fog. Where the parent is none, the glass must
+/// not cover what stands there at once. `parent` is how much of its glass there is. The words come
+/// from a third of the way on: a menu may take no longer than it takes to look at it.
+pub(crate) fn opening(progress: f32, parent: f32) -> Opening {
     let left = 1.0 - progress.clamp(0.0, 1.0);
     Opening {
         // Twice as fast at first, and arriving without speed: it must not go past its place, where
@@ -195,7 +199,7 @@ pub(crate) fn opening(progress: f32) -> Opening {
         near: 1.0 - left * left,
         wide: progress - LAG * progress.clamp(0.0, 1.0) * left,
         round: DROP * range(progress, 0.0, 0.3) * (1.0 - range(progress, 0.35, 0.95)),
-        glass: range(progress, 0.0, 0.25),
+        glass: range(progress, 0.0, 0.25 - 0.21 * parent),
         content: range(progress, 0.33, 0.75),
         reach: JOIN * (1.0 - range(progress, 0.5, 0.92)),
     }
@@ -309,6 +313,17 @@ mod tests {
         }
     }
 
+    /// Where it hangs on glass, what is seen of it has its whole colour.
+    #[test]
+    fn a_drop_is_no_fog() {
+        for step in 0..=100_u16 {
+            let progress = f32::from(step) / 100.0;
+            let [glass, none] = [1.0, 0.0].map(|parent| opening(progress, parent).glass);
+            assert!(glass >= 1.0 || progress < 0.05, "{glass} at {progress}");
+            assert!(none < 0.3 || progress > 0.08, "{none} at {progress}");
+        }
+    }
+
     #[test]
     fn content_is_gone_before_the_piece_shrinks() {
         for step in 0..=1000_u16 {
@@ -316,6 +331,9 @@ mod tests {
                 let plan = plan(f32::from(step) / 1000.0, unrolls);
                 assert!(plan.content <= 0.0 || plan.size >= 0.98, "{plan:?}");
                 assert!(plan.unroll <= 0.0 || plan.size >= 0.9, "{plan:?}");
+                // A word on a row of 130 by 56, with 24 points beside it, stays on the glass.
+                let room = plan.content <= 0.0 || (1.0 - plan.unroll) * 74.0 < 24.0;
+                assert!(!unrolls || room, "{plan:?}");
             }
         }
     }

@@ -237,6 +237,8 @@ pub(crate) struct Pull {
 pub(crate) struct Parent {
     pub rest: Place,
     pub now: Place,
+    /// How much of its glass is there. One that is not glass, or away, still says where from.
+    pub presence: f32,
 }
 
 /// A piece at one moment, in points.
@@ -670,6 +672,7 @@ impl Piece {
         Some(Parent {
             rest,
             now: self.pulled_place(&rest, rest, pull),
+            presence: self.presence.at.clamp(0.0, 1.0),
         })
     }
 
@@ -692,9 +695,7 @@ impl Piece {
             return None;
         }
         let mut body = match parent.filter(|_| !air.reduced_motion) {
-            Some(parent) if self.spec.travel == Travel::Opens => {
-                opening(&rest, &parent.now, progress)
-            }
+            Some(parent) if self.spec.travel == Travel::Opens => opening(&rest, parent, progress),
             Some(parent) => self.travelling(&rest, parent, progress),
             None => forming(rest, progress, air.reduced_motion || self.appears()),
         };
@@ -711,7 +712,9 @@ impl Piece {
     }
 
     fn travelling(&self, rest: &Place, parent: &Parent, progress: f32) -> Body {
-        let Parent { rest: parent, now } = parent;
+        let Parent {
+            rest: parent, now, ..
+        } = parent;
         let plan = motion::plan(progress, self.unrolls());
         let way = way(rest, parent);
         let short = rest.short();
@@ -895,7 +898,7 @@ fn axis_clamp(v: f32, low: f32, high: f32) -> f32 {
 /// is rounder than at its place, and narrower: it falls first and then spreads. It never covers
 /// more than the two of them do, and what is written on it stands where it will be: the edge
 /// uncovers it.
-fn opening(rest: &Place, parent: &Place, progress: f32) -> Body {
+fn opening(rest: &Place, parent: &Parent, progress: f32) -> Body {
     let motion::Opening {
         near,
         wide,
@@ -903,7 +906,8 @@ fn opening(rest: &Place, parent: &Place, progress: f32) -> Body {
         glass,
         content,
         reach,
-    } = motion::opening(progress);
+    } = motion::opening(progress, parent.presence);
+    let parent = &parent.now;
     let way = way(rest, parent);
     let (mut centre, mut half) = ([0.0; 2], [0.0; 2]);
     for axis in [Axis::X, Axis::Y] {
