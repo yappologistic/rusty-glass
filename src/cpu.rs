@@ -203,8 +203,9 @@ impl<'a> Row<'_, 'a> {
         Some((shape::joined(p, self.bodies.get(..joins)?)?, look))
     }
 
-    /// The nearest piece and its outline alone, and how many of `bodies` have to be joined there. 0
-    /// where none fill anything.
+    /// The nearest piece and its outline alone, and how many of `bodies` can join there. What is
+    /// farther than the nearest by the longest reach neither joins it nor comes below it with
+    /// another. 0 where that leaves none to join.
     fn nearest(&mut self, p: [f32; 2]) -> Option<(Field, &'a Look<'a>, usize)> {
         let mut away = [0.0; MAX_PIECES];
         let mut found: Option<(Field, &Look<'_>)> = None;
@@ -221,36 +222,16 @@ impl<'a> Row<'_, 'a> {
             }
         }
         let (first, look) = found?;
-        let least = first.distance;
         let reach = self.tile.reach;
-        if reach < 0.5 || second - least >= reach {
-            return Some((first, look, 0));
-        }
-        // Of all pairs only those that fill something have to be looked at closely, and they are
-        // few.
-        let mut fills = [false; MAX_PIECES];
-        let near = || self.tile.near.iter().zip(away).enumerate();
-        for (i, (one, a)) in near().filter(|(_, (_, a))| *a < least + reach) {
-            for (j, (other, b)) in near().skip(i + 1) {
-                if joins(p, least, (&one.body, a), (&other.body, b)) {
-                    for index in [i, j] {
-                        if let Some(fills) = fills.get_mut(index) {
-                            *fills = true;
-                        }
-                    }
-                }
-            }
-        }
-        if !fills.contains(&true) {
-            return Some((first, look, 0));
-        }
         let mut count = 0;
-        for ((piece, a), fills) in self.tile.near.iter().zip(away).zip(fills) {
-            if (fills || a <= least)
-                && let Some(slot) = self.bodies.get_mut(count)
-            {
-                *slot = piece.body;
-                count += 1;
+        if reach >= 0.5 && second - first.distance < reach {
+            for (piece, away) in self.tile.near.iter().zip(away) {
+                if away < first.distance + reach
+                    && let Some(slot) = self.bodies.get_mut(count)
+                {
+                    *slot = piece.body;
+                    count += 1;
+                }
             }
         }
         Some((first, look, count))
@@ -259,25 +240,6 @@ impl<'a> Row<'_, 'a> {
     fn shade(&self, p: [f32; 2], field: Field) -> f32 {
         self.even.unwrap_or_else(|| self.tile.shade(p, field))
     }
-}
-
-/// Whether two pieces, `a` and `b` away, can fill anything at `p` that is less than `least` away. A
-/// join fills a third of its reach at most and less the less even they are, and it stays inside of
-/// the hull of the two, and so inside of the box around it: along a straight side that both share
-/// there is nothing to fill, and that is most of what lies between two pieces.
-fn joins(p: [f32; 2], least: f32, (one, a): (&Body, f32), (other, b): (&Body, f32)) -> bool {
-    let reach = one.reach.max(other.reach);
-    let near = reach - (a - b).abs();
-    if near <= 0.0 || a.min(b) - 0.34 * near >= least {
-        return false;
-    }
-    let sides = |body: &Body| {
-        let [x, y] = [p[0] - body.centre[0], p[1] - body.centre[1]];
-        let [w, h] = body.half;
-        [x - w, -x - w, y - h, -y - h]
-    };
-    let both = sides(one).into_iter().zip(sides(other));
-    both.map(|(a, b)| a.min(b)).fold(f32::MIN, f32::max) < least - 1e-3
 }
 
 /// What the pixels of one tile have to look at.
@@ -294,18 +256,19 @@ struct Tile<'a> {
 
 /// Some pieces of a group, without memory of their own.
 struct Few<'a> {
-    pieces: [Option<&'a Look<'a>>; MAX_PIECES],
+    /// The first `count` are of use.
+    pieces: [&'a Look<'a>; MAX_PIECES],
     count: usize,
 }
 
 impl<'a> Few<'a> {
-    fn of(pieces: impl Iterator<Item = &'a Look<'a>>) -> Self {
+    fn of(pieces: impl Iterator<Item = &'a Look<'a>>, any: &'a Look<'a>) -> Self {
         let mut few = Self {
-            pieces: [None; MAX_PIECES],
+            pieces: [any; MAX_PIECES],
             count: 0,
         };
         for (slot, piece) in few.pieces.iter_mut().zip(pieces) {
-            *slot = Some(piece);
+            *slot = piece;
             few.count += 1;
         }
         few
@@ -314,11 +277,11 @@ impl<'a> Few<'a> {
     /// The one that is there, if there is one alone.
     fn only(&self) -> Option<&'a Look<'a>> {
         let [first, ..] = self.pieces;
-        first.filter(|_| self.count == 1)
+        (self.count == 1).then_some(first)
     }
 
     fn iter(&self) -> impl Iterator<Item = &'a Look<'a>> {
-        self.pieces.iter().take(self.count).flatten().copied()
+        self.pieces.get(..self.count).unwrap_or(&[]).iter().copied()
     }
 }
 
@@ -337,13 +300,12 @@ impl<'a> Tile<'a> {
         if least - TILE_RADIUS - joins > BLEED * k {
             return None;
         }
+        let any = looks.first()?;
         // Of the pieces, those that some pixel has within `more` of its nearest one.
         let within = |more: f32| {
             let near = looks.iter().zip(away);
-            Few::of(
-                near.filter(move |(_, away)| *away <= least + 2.0 * TILE_RADIUS + more)
-                    .map(|(look, _)| look),
-            )
+            let near = near.filter(|(_, away)| *away <= least + 2.0 * TILE_RADIUS + more);
+            Few::of(near.map(|(look, _)| look), any)
         };
         let whole = least + TILE_RADIUS < -0.5;
         Some(Self {
@@ -355,7 +317,7 @@ impl<'a> Tile<'a> {
             }),
             reach,
             k,
-            shadow: looks.first()?.style.shadow,
+            shadow: any.style.shadow,
         })
     }
 
