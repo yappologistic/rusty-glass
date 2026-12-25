@@ -1,6 +1,6 @@
 //! What each component looks like and does in the states that `components.rs` does not go through.
 
-use rune::{Color, Direction, El, Key, KeyEvent, Mods, TouchPhase};
+use rune::{Color, Direction, El, ElementInfo, Key, KeyEvent, Mods, TouchPhase};
 use rusty_glass::components::{
     Button, ButtonGroup, Fab, IconButton, Menu, MenuItem, SearchBar, Segments, Size, Slider,
     SplitButton, Switch, Toolbar, Width, tooltip,
@@ -245,7 +245,20 @@ fn a_long_menu_scrolls_to_what_the_keys_reach() {
     key(&mut rig, Key::Enter);
     rig.settle();
     let panel = panel(&rig);
-    assert!((panel[3] - 248.0).abs() < 0.1, "{panel:?}");
+    // The room is 248 high. An edge goes through the words of a line, which shows that there are
+    // more: here the upper one, because the line in force is near the end.
+    let words = rig.stepper.runtime().elements().into_iter();
+    let words = words.filter(|el| {
+        el.text
+            .as_deref()
+            .is_some_and(|text| CHAPTERS.contains(&text))
+    });
+    let cut = |el: &ElementInfo| {
+        let through = |edge: f32| el.rect[1] + 4.0 < edge && edge < el.rect[1] + el.rect[3];
+        through(panel[1]) || through(panel[1] + panel[3])
+    };
+    assert_eq!(words.filter(cut).count(), 1, "{panel:?}");
+    assert!((200.0..=248.0).contains(&panel[3]), "{panel:?}");
     // It opens at the line that is in force.
     for (pressed, wanted) in [
         (None, "Eight"),

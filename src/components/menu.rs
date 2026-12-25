@@ -161,6 +161,10 @@ const ICON: f32 = 20.0;
 /// The line between two parts, and the space on both sides of it.
 const LINE: f32 = 1.0;
 const APART: f32 = 4.0;
+/// How much of the line at the edge a menu that scrolls shows, and how far its lines fade there. Its
+/// words are cut through: a whole line, or the empty space above one, would look like the end.
+const CUT: f32 = 31.0;
+const FADE: f32 = 16.0;
 /// How strong that line is in the ink of the glass. It is no control, and needs no contrast.
 const LINE_SHARE: f32 = 0.24;
 
@@ -277,7 +281,8 @@ impl<'a> Menu<'a> {
     }
 
     /// How high it can get, in points: what there is between its button and the edge of the window.
-    /// One with more lines scrolls, and opens at the line in force.
+    /// One with more lines scrolls, and opens at the line in force. It takes as much of that height
+    /// as ends in the middle of a line, which says that there are more.
     #[must_use]
     pub fn max_height(mut self, points: f32) -> Self {
         self.most = points.max(super::TARGET);
@@ -319,16 +324,22 @@ impl<'a> Menu<'a> {
         let home = home(group, &parent);
         let lines = group.scoped(&format!("{}/lines", self.key));
         // How far down the end of the last line is, and the middle of the one in force.
-        let (mut end, mut middle) = (AROUND, 0.0);
+        let (mut end, mut middle, mut cut) = (AROUND, 0.0, None);
         for item in &self.items {
             end += item.height();
+            let ends = end - super::TARGET + CUT;
+            cut = Some(ends).filter(|ends| *ends <= self.most).or(cut);
             if item.checked == Some(true) {
                 middle = end - super::TARGET * 0.5;
             }
         }
         let whole = end + AROUND;
-        let height = whole.min(self.most);
-        let scrolls = whole > height;
+        let scrolls = whole > self.most;
+        let height = if scrolls {
+            cut.unwrap_or(self.most)
+        } else {
+            whole
+        };
         let piece = group
             .piece(&self.key, glass)
             .size(self.width, height)
@@ -388,7 +399,7 @@ impl<'a> Menu<'a> {
                 .key(lines)
                 .size(self.width, height)
                 .scroll(ScrollSpec::default())
-                .scroll_edge_fade(super::TARGET * 0.5)
+                .scroll_edge_fade(FADE)
                 .child(list)
         } else {
             list
