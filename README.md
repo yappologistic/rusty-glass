@@ -353,6 +353,8 @@ its numbers only with others from the same computer.
   stands there in its own glass. Where the app knows the colour behind, `Glass::suited` chooses at
   once.
 - Without a GPU the glass has its colours, light and shadow, but does not bend or blur.
+- Mesa's software renderer compiles the glass anew for every size a window has had, and keeps about a
+  tenth of a megabyte for each.
 
 ## Checks
 
