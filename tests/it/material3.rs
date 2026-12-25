@@ -345,6 +345,12 @@ fn a_layer_is_ink_over_a_fill() {
         hex(state::layer(Color::WHITE, Color::BLACK, f32::NAN)),
         "ffffff"
     );
+    let odd = Color {
+        g: f32::NAN,
+        ..Color::WHITE
+    };
+    let found = state::layer(odd, Color::BLACK, 0.0);
+    assert!(found.g.abs() < 1e-6 && found.r > 0.99, "{found:?}");
 }
 
 #[test]
