@@ -145,7 +145,7 @@ cargo run --example gallery
 The contrast is calculated for the worst picture there can be, not measured from the one that is
 there. It holds for the next picture too.
 
-Two inks need care on glass. For quieter text, `Env::ink_at` gives an ink that keeps the promise: a
+Two colours need care on glass. For quieter text, `Env::ink_at` gives an ink that keeps the promise: a
 theme's colour for secondary text is made for opaque surfaces. For the shade under a hovered or
 chosen row, `Env::fill` gives an opaque colour: a thin layer of ink would take the words on it below
 their contrast.
@@ -187,7 +187,7 @@ The colours match those of Google's
 [material-color-utilities](https://github.com/material-foundation/material-color-utilities) bit for bit,
 which a test checks in 120 schemes. The rest of the module holds Material's published tokens:
 
-| | |
+| Item | What it holds |
 |---|---|
 | `type_scale` | fifteen styles, and the emphasized set |
 | `shape` | corner radii, and the radius for a corner inside of another |

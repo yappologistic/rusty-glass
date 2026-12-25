@@ -40,7 +40,7 @@ cargo nextest run -E 'test(name_of_the_test)'
 
 Look at what you draw. There are three ways, and only the first opens a window:
 
-| | |
+| Command | For |
 |---|---|
 | `cargo run --example gallery` | try it by hand |
 | `cargo run --example strips -- <directory> [motion] [ground] [scale]` | every motion frame by frame, as sheets |

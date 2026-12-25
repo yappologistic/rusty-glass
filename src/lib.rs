@@ -67,7 +67,7 @@
 //!
 //! # Units
 //!
-//! Lengths are points, times seconds, and colours [`rune::Color`], which holds linear light.
+//! Lengths are points, times seconds, and colours `rune::Color`, which holds linear light.
 //! Contrast is the ratio of WCAG 2.2, from 1 to 21.
 //!
 //! # Safety

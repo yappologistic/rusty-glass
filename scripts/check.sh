@@ -26,7 +26,7 @@ text 'TODO|FIXME|XXX|HACK' && fail "unfinished work: do it, or say in the docs t
 git diff --check "$(git hash-object -t tree /dev/null)" -- ':!LICENSES' || fail "white space"
 [ ! -e .github/workflows ] || fail "a workflow: checks run here, not on GitHub"
 # Links from one file of the repository to another.
-git ls-files '*.md' | while read -r page; do
+git ls-files --cached --others --exclude-standard '*.md' | while read -r page; do
     grep -oE '(\]\(|src(set)?=")[^)" #]+' "$page" | sed -E 's/^(\]\(|src(set)?=")//' |
         grep -vE '^[a-z]+:' | while read -r link; do
         [ -e "$(dirname "$page")/$link" ] || {
@@ -85,7 +85,13 @@ elif grep -q "no GPU adapter" "$log"; then
     ' "$log" | sort >"$scratch/tests"
     grep -E '^(skipped|passed)' "$scratch/tests"
     if grep '^failed' "$scratch/tests"; then
-        cat "$log"
+        # What each of them said.
+        awk '
+            NR == FNR { if ($1 == "failed") said[$2] = 1; next }
+            /^---- .* stdout ----$/ { show = ($2 in said) }
+            /^failures:$/ { show = 0 }
+            show
+        ' "$scratch/tests" "$log"
         fail "tests"
     fi
     skipped=$(grep -c '^skipped' "$scratch/tests" || true)
