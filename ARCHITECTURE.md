@@ -15,7 +15,9 @@ them in the code, and this page says where.
 | `piece` | one piece: its springs, and the body it has at this moment |
 | `stage` | all groups and pieces of a window, kept between frames |
 | `group` | `Group` and `Piece`, the builders that a view calls |
+| `adapt` | how bright the page is behind a piece that turns with it |
 | `selection` | the marker that slides over a row of choices |
+| `progress` | the motion of a progress indicator |
 | `edge` | the ends of content that scrolls under a bar |
 | `compositor` | the connection to Rune's frame |
 | `render`, `glass.wgsl`, `blur.wgsl` | drawing on the GPU |

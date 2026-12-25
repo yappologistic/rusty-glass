@@ -1,0 +1,35 @@
+name: Something is wrong
+description: Glass that looks, moves or behaves as it should not, a build that fails, a page that is not true
+body:
+  - type: markdown
+    attributes:
+      value: >
+        If glass does not show at all, the list "When it does not look right" on the first page of
+        `cargo doc --open` may have the reason.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: A picture says most. An app draws one when it is started with `-- --snap app.png`.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: The least code that shows it
+      description: A change to `examples/hello/main.rs` is best. Or say which scene of which example shows it.
+      render: rust
+  - type: input
+    id: revision
+    attributes:
+      label: Commit of Rusty Glass
+      description: "`cargo tree -i rusty-glass` prints it."
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System, graphics card and driver
+      placeholder: Debian 13 on Wayland, Radeon 780M, Mesa 25.0
+    validations:
+      required: true

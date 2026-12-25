@@ -11,6 +11,8 @@ cargo run --example gallery
 
 shows everything in one window. Its keys are listed at the top of `examples/gallery/main.rs`.
 
+The first build compiles all of Rune and takes several minutes.
+
 ## Check
 
 ```sh
@@ -58,6 +60,9 @@ the permission of anyone else. Other sheets do not belong in git.
 - **Code.** `unsafe` is forbidden. The library has no `unwrap`, `expect` or `panic`, and slices are
   not indexed. A lint is silenced only with `#[expect(..., reason = "...")]`. Rune is the only
   dependency.
+- **Versions.** The crate is written for the toolchain in `rust-toolchain.toml`, and `rust-version`
+  names the same release. Older compilers are not supported. Raise both, or the revision of Rune, in
+  a commit of its own.
 - **Numbers.** A number has its source beside it: a link, a formula or a test that measured it. None
   is made up.
 - **Tests.** A fix or a feature brings a test that fails without it. Break the code once to see that
