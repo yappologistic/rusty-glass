@@ -15,6 +15,7 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - `ButtonGroup`, whose buttons give way to the one that is pressed, `SplitButton`, `SearchBar` and
   `tooltip`.
 - Menus with a check at what is chosen, a greatest height, and a way up. Any button can open one.
+- `Slider::vertical`: a slider that stands. On a vertical toolbar it does so by itself.
 - `Piece::adapts`: glass that turns light or dark with the page behind it, where the app does not
   know that page.
 - `Selection::ring`: the colour of the focus ring around a choice.
@@ -85,6 +86,8 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - Words on a marker, and quiet words on a solid page, have their contrast at every level of it.
 - Without a graphics card a button keeps all of its glass while a piece goes home into it, and a
   press has its light.
+- The focus ring of a button on a bar is wide enough where borders are shown.
+- A slider on a vertical toolbar no longer reaches out of it.
 - A slider answers ranges, steps and values that do not fit each other.
 
 ## [0.1.0] - 2026-12-24

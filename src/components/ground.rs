@@ -46,6 +46,8 @@ pub struct Ground<'a> {
     ink: Live<Color>,
     /// The look of an opaque page. Glass has one that depends on the conditions.
     page: Option<Look>,
+    /// Whether it is a bar that stands, which has no room for anything long that lies.
+    standing: bool,
 }
 
 impl<'a> Ground<'a> {
@@ -100,6 +102,7 @@ impl<'a> Ground<'a> {
             glass,
             ink: ink.clone(),
             page: None,
+            standing: false,
         }
     }
 
@@ -188,6 +191,16 @@ impl<'a> Ground<'a> {
 
 /// For the parts of a control that lie on one another.
 impl Ground<'_> {
+    /// The ground of a bar that stands if `standing`.
+    pub(super) fn standing(mut self, standing: bool) -> Self {
+        self.standing = standing;
+        self
+    }
+
+    pub(super) fn stands(&self) -> bool {
+        self.standing
+    }
+
     /// `el` with changes that are there at once where nothing may travel. The app can ask for that
     /// on its own, and Rune only knows what the system asks for.
     pub(super) fn paced(&self, el: El) -> El {

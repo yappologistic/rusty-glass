@@ -24,7 +24,7 @@ const TICKS: f32 = 3.0 * STOP;
 const REST: f32 = 0.24;
 
 /// Gives the element its handlers. They know the state of the app, and the slider does not.
-type Wire = Box<dyn FnOnce(El, Scale, f32) -> El>;
+type Wire = Box<dyn FnOnce(El, Scale, f32, bool) -> El>;
 
 /// The values a slider goes through.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -111,6 +111,9 @@ impl Scale {
 /// With a [`step`](Self::step) it has a tick for each, unless they would stand nearer than 12
 /// points.
 ///
+/// It lies, or stands with its least value at the foot if it is [`vertical`](Self::vertical) or on a
+/// [`Toolbar`](super::Toolbar) that is.
+///
 /// Both parts of the track are opaque. The part before the handle has the scheme's accent, moved
 /// toward the ink of the glass where it could not be seen over everything.
 ///
@@ -127,6 +130,7 @@ pub struct Slider {
     value: f32,
     scale: Scale,
     width: f32,
+    vertical: bool,
     spoken: Option<String>,
     disabled: bool,
     wire: Option<Wire>,
@@ -155,6 +159,7 @@ impl Slider {
                 step: None,
             },
             width: 200.0,
+            vertical: false,
             spoken: None,
             disabled: false,
             wire: None,
@@ -177,10 +182,17 @@ impl Slider {
         self
     }
 
-    /// How long it is, in points: 200 without this.
+    /// How long it is, in points: 200 without this. One that stands is as high.
     #[must_use]
     pub fn width(mut self, points: f32) -> Self {
         self.width = length(points);
+        self
+    }
+
+    /// It stands, and up is more, as with the arrow keys.
+    #[must_use]
+    pub fn vertical(mut self) -> Self {
+        self.vertical = true;
         self
     }
 
@@ -204,8 +216,8 @@ impl Slider {
     /// value back to where it was.
     #[must_use]
     pub fn on_change<S: 'static>(mut self, change: impl Fn(&mut S, f32, bool) + 'static) -> Self {
-        self.wire = Some(Box::new(move |el, scale, value| {
-            wire(el, scale, value, &Rc::new(change))
+        self.wire = Some(Box::new(move |el, scale, value, stands| {
+            wire(el, scale, value, stands, &Rc::new(change))
         }));
         self
     }
@@ -215,6 +227,29 @@ impl Slider {
     pub fn on(mut self, ground: &Ground<'_>) -> El {
         self.scale = self.scale.sound();
         let [handle, height] = HANDLE;
+        let stands = self.vertical || ground.stands();
+        // Everything is laid out from the least value to the greatest, and across that way.
+        let sized = |el: El, along: f32, across: f32| {
+            if stands {
+                el.size(across, along)
+            } else {
+                el.size(along, across)
+            }
+        };
+        let pinned = |el: El, low: Option<f32>, high: Option<f32>, across: f32| {
+            if stands {
+                el.pin(Some(across), high, None, low)
+            } else {
+                el.pin(low, Some(across), high, None)
+            }
+        };
+        let rounded = |el: El, low: f32, high: f32| {
+            el.corners(if stands {
+                [high, high, low, low]
+            } else {
+                [low, high, high, low]
+            })
+        };
         let share = self.scale.share(self.value);
         let accent = ground.accent(ground.scheme().primary);
         let (round, low_edge) = (TRACK * 0.5, (TRACK - STOP) * 0.5);
@@ -227,45 +262,40 @@ impl Slider {
                 .a11y_hidden()
         };
         let track = |share: f32, part: El| {
-            rune::row()
-                .flex_basis(0.0)
-                .grow(share)
-                .min_w(0.0)
-                .h(TRACK)
-                .clip_x()
-                .child(part.h(TRACK).a11y_hidden())
+            let room = rune::row().flex_basis(0.0).grow(share);
+            if stands {
+                let part = part.w(TRACK).clip_y().a11y_hidden();
+                room.min_h(0.0).w(TRACK).clip_y().child(part)
+            } else {
+                let part = part.h(TRACK).clip_x().a11y_hidden();
+                room.min_w(0.0).h(TRACK).clip_x().child(part)
+            }
         };
         // Each part of the track keeps the gap from the handle, and is gone where there is no room
         // for more than that.
-        let before = rune::el()
-            .pin(Some(0.0), Some(0.0), Some(GAP), None)
-            .corners([round, INSIDE, INSIDE, round])
+        let before = pinned(rune::el(), Some(0.0), Some(GAP), 0.0)
             .fill(accent)
-            .clip_x()
             .children(ticks.iter().map(|middle| {
-                dot(Ground::over(accent, ground.scheme().on_primary)).pin(
-                    Some(middle - STOP * 0.5),
-                    Some(low_edge),
-                    None,
-                    None,
-                )
+                let tick = dot(Ground::over(accent, ground.scheme().on_primary));
+                pinned(tick, Some(middle - STOP * 0.5), None, low_edge)
             }));
         let from_end = |middle: f32| {
             let away = self.width - middle - STOP * 0.5;
-            dot(ground.line()).pin(None, Some(low_edge), Some(away), None)
+            pinned(dot(ground.line()), None, Some(away), low_edge)
         };
-        let after = rune::el()
-            .pin(Some(GAP), Some(0.0), Some(0.0), None)
-            .corners([INSIDE, round, round, INSIDE])
+        let after = pinned(rune::el(), Some(GAP), Some(0.0), 0.0)
             .fill(ground.fill(REST))
-            .clip_x()
             .children(ticks.iter().copied().map(from_end))
             .child(from_end(self.width - round));
         // Its sides are a border, which goes while it has the keyboard, and reaches under the
         // middle so that no line shows between the two.
         let side = (handle - HELD) * 0.5;
-        let grip = rune::row()
-            .size(handle, height)
+        let rib = if stands {
+            rune::el().absolute(0.0, side)
+        } else {
+            rune::el().absolute(side, 0.0)
+        };
+        let grip = sized(rune::row(), handle, height)
             .shrink_by(0.0)
             .center()
             .radius(handle * 0.5)
@@ -273,26 +303,23 @@ impl Slider {
             .focus_border(Color::TRANSPARENT)
             .focus_ring(RING[0], RING[0], ground.line())
             .motion(MotionScheme::EXPRESSIVE.fast_effects)
-            .child(
-                rune::el()
-                    .absolute(side, 0.0)
-                    .size(HELD, height)
-                    .radius(HELD * 0.5)
-                    .fill(accent),
-            );
+            .child(sized(rib, HELD, height).radius(HELD * 0.5).fill(accent));
         let (low, high) = (self.scale.low, self.scale.high);
-        let mut line = rune::row()
-            .size(self.width, TARGET)
-            .items_center()
-            .child(track(share, before))
-            .child(ground.squeezed(grip, [HELD / handle, 1.0]))
-            .child(track(1.0 - share, after));
+        let narrow = HELD / handle;
+        let grip = ground.squeezed(grip, if stands { [1.0, narrow] } else { [narrow, 1.0] });
+        let before = track(share, rounded(before, round, INSIDE));
+        let after = track(1.0 - share, rounded(after, INSIDE, round));
+        let line = if stands {
+            rune::col().child(after).child(grip).child(before)
+        } else {
+            rune::row().child(before).child(grip).child(after)
+        };
+        let mut line = sized(line, self.width, TARGET).items_center();
         if self.disabled {
             line = line.layer_opacity(state::DISABLED);
         }
-        let mut slider = rune::row()
+        let mut slider = sized(rune::row(), self.width, TARGET)
             .key(&*self.key)
-            .size(self.width, TARGET)
             .role("slider")
             .label(self.label)
             .range_value(
@@ -311,7 +338,7 @@ impl Slider {
             slider = slider.a11y_value(words);
         }
         match self.wire {
-            Some(wire) if !self.disabled => wire(slider, self.scale, self.value),
+            Some(wire) if !self.disabled => wire(slider, self.scale, self.value, stands),
             _ => slider,
         }
     }
@@ -321,13 +348,14 @@ fn wire<S: 'static, F: Fn(&mut S, f32, bool) + 'static>(
     slider: El,
     scale: Scale,
     value: f32,
+    stands: bool,
     change: &Rc<F>,
 ) -> El {
     let hand = || Rc::clone(change);
     let (dragged, stepped, ended, set) = (hand(), hand(), hand(), hand());
     slider
         .on_drag(move |state: &mut S, drag, tx| {
-            drag_to(scale, value, drag, tx, |to, done| {
+            drag_to(scale, value, stands, drag, tx, |to, done| {
                 dragged(state, to, done);
             });
         })
@@ -351,10 +379,20 @@ fn wire<S: 'static, F: Fn(&mut S, f32, bool) + 'static>(
 
 /// One event of a drag. A press on the handle takes hold of it where it is, and one beside it
 /// brings it there.
-fn drag_to(scale: Scale, value: f32, drag: &mut Drag, tx: &mut Tx, change: impl FnOnce(f32, bool)) {
+fn drag_to(
+    scale: Scale,
+    value: f32,
+    stands: bool,
+    drag: &mut Drag,
+    tx: &mut Tx,
+    change: impl FnOnce(f32, bool),
+) {
     let backward = drag.direction() == Direction::Rtl;
-    let (x, width) = (drag.x, drag.w);
-    let along = if backward { width - x } else { x };
+    let (along, width) = match (stands, backward) {
+        (true, _) => (drag.h - drag.y, drag.h),
+        (false, true) => (drag.w - drag.x, drag.w),
+        (false, false) => (drag.x, drag.w),
+    };
     if drag.phase == Phase::Down {
         let [handle, _] = HANDLE;
         let middle = handle * 0.5 + scale.share(value) * (width - handle).max(1.0);

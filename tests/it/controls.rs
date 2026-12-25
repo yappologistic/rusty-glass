@@ -547,3 +547,62 @@ fn a_tooltip_can_be_read() {
         }
     }
 }
+
+#[test]
+fn a_slider_stands_up_in_a_standing_bar() {
+    let view = |state: &State| {
+        let scheme = scheme(state);
+        let mut group = state.glass.group("standing");
+        #[expect(clippy::cast_precision_loss, reason = "from 0 to 10")]
+        let slider = Slider::new("level", "Level", state.page as f32)
+            .range(0.0, 10.0)
+            .step(1.0)
+            .width(160.0)
+            .on_change(|state: &mut State, value, _| {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "steps"
+                )]
+                let value = value as usize;
+                state.page = value;
+            });
+        let tool = IconButton::new(&scheme, "tool", &SIGN, "Tool").on_press(note("pressed"));
+        let bar = Toolbar::new(&scheme, "bar", "Bar")
+            .vertical()
+            .item(tool)
+            .child(|ground| slider.on(ground))
+            .el(&mut group);
+        page(group.el(rune::row().child(bar)))
+    };
+    let Some(mut rig) = rig(view, |state| state.page = 2) else {
+        return;
+    };
+    let [x, y, w, h] = rect(&rig, "slider", "Level");
+    let [left, top, wide, high] = rect(&rig, "toolbar", "Bar");
+    assert!(
+        x >= left && x + w <= left + wide && y >= top && y + h <= top + high,
+        "{:?} is not in {:?}",
+        [x, y, w, h],
+        [left, top, wide, high]
+    );
+    assert!((h - 160.0).abs() < 0.5 && w < 64.0, "{w} {h}");
+    // Drawn: the strong part of the track is at the foot. Beside the line on which the ticks are.
+    let picture = rig.picture();
+    let level = |share: f32| picture.level(x + w * 0.5 - 5.0, y + h * share);
+    assert!(
+        level(0.92) + 40.0 < level(0.5),
+        "{} {}",
+        level(0.92),
+        level(0.5)
+    );
+    // Up is more, for the hand and for the keys.
+    click_at(&mut rig, x + w * 0.5, y + h * 0.2);
+    rig.frames(2);
+    assert_eq!(rig.stepper.runtime_mut().state.page, 8);
+    for (pressed, value) in [(Key::Up, 9), (Key::Down, 8), (Key::End, 10), (Key::Home, 0)] {
+        let name = format!("{pressed:?}");
+        key(&mut rig, pressed);
+        assert_eq!(rig.stepper.runtime_mut().state.page, value, "{name}");
+    }
+}

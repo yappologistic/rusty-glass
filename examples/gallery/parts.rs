@@ -352,12 +352,17 @@ pub(crate) fn sizes(state: &State, scheme: &Scheme) -> El {
     let tool =
         |key, icon, label| IconButton::new(scheme, key, icon, label).on_press(|_: &mut State| {});
     let mut standing = state.glass.group("standing");
+    let volume = Slider::new("volume", "Volume", state.volume)
+        .step(0.1)
+        .width(160.0)
+        .on_change(|state: &mut State, volume, _| state.volume = volume);
     let bar = Toolbar::new(scheme, "standing", "Song")
         .vertical()
         .item(tool("like", &icons::HEART, "Like").checked(true))
         .item(tool("rate", &icons::STAR_LINE, "Rate"))
         .item(tool("queue", &icons::LIST, "Queue"))
         .item(tool("album", &icons::DISC, "Album").disabled(true))
+        .child(|ground| volume.on(ground))
         .action(Fab::new(scheme, "add", &icons::PLUS, "Add"), true)
         .el(&mut standing);
     let lines = rune::col()

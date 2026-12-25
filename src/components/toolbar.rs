@@ -58,7 +58,8 @@ impl<'a> Toolbar<'a> {
         }
     }
 
-    /// Its tools stand under each other, and the action below them.
+    /// Its tools stand under each other, and the action below them. A [`Slider`](super::Slider) on
+    /// it stands up as well.
     #[must_use]
     pub fn vertical(mut self) -> Self {
         self.vertical = true;
@@ -110,7 +111,7 @@ impl<'a> Toolbar<'a> {
         let glass = self.scheme.glass();
         let stage = group.stage().clone();
         let piece = group.piece(&self.key, glass).pill().shown(self.shown);
-        let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
+        let ground = Ground::new(self.scheme, &stage, glass, &piece.ink()).standing(self.vertical);
         let mut tools = line()
             .items_center()
             .gap(BETWEEN)
