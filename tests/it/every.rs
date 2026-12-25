@@ -1,0 +1,285 @@
+//! What holds for every component, in every state an app can put it in and in both directions. A new
+//! one joins with its line in `KINDS`. That it can be read in every colour is in `audit_sight`, which
+//! goes through the same list.
+
+use std::collections::BTreeSet;
+
+use rune::{ElementInfo, Key};
+use rusty_glass::Env;
+use rusty_glass::components::TARGET;
+use rusty_glass::material3::Role;
+
+use crate::audit_life::{KINDS, Part, Window, view};
+use crate::history::{Bare, FRAME};
+
+/// Room for all of the largest, so that nothing has to be scrolled to.
+const ROOM: (f32, f32) = (1600.0, 1200.0);
+
+/// What a person can do something with.
+const CONTROLS: [&str; 7] = [
+    "button",
+    "radio",
+    "switch",
+    "slider",
+    "menuitem",
+    "menuitemradio",
+    "searchbox",
+];
+
+/// Every kind in its states: open or not, greyed out or not, all sizes, few and many, on and off.
+fn every(mut check: impl FnMut(&str, Part)) {
+    for kind in KINDS {
+        // 7 and 60 share no factor, so each state meets both others and every size.
+        for state in (0..15_usize).map(|round| round * 7) {
+            let part = Part {
+                id: 0,
+                kind,
+                out: state.is_multiple_of(2),
+                there: true,
+                disabled: state % 5 == 4,
+                checked: [None, Some(false), Some(true)][state % 3],
+                count: 1 + state % 5,
+                selected: state % 4,
+                size: state / 2 % 5,
+                role: Role::ALL[state % 10],
+                long: state % 4 < 2,
+                width: None,
+                value: 0.4,
+                range: None,
+                step: (state % 3 == 0).then_some(0.2),
+            };
+            check(&format!("{kind:?} {state} {part:?}"), part);
+        }
+    }
+}
+
+fn window(part: Part, mirrored: bool) -> Bare<Window> {
+    let state = Window {
+        parts: vec![part],
+        mirrored,
+        env: Env {
+            reduced_motion: true,
+            ..Env::default()
+        },
+        ..Window::default()
+    };
+    let mut rig = Bare::new(state, view, |state| &state.stage);
+    rig.runtime.set_viewport(ROOM, 1.0);
+    rig.rest();
+    rig
+}
+
+/// The same window as if nothing had happened to it.
+fn again(rig: &mut Bare<Window>, part: Part) {
+    rig.runtime.cancel_pointer();
+    rig.runtime.update(|state, _| {
+        state.parts = vec![part];
+        state.words = Default::default();
+    });
+    rig.rest();
+}
+
+fn control(el: &ElementInfo) -> bool {
+    CONTROLS.contains(&el.role) && !el.inert && el.visible[2] > 0.0
+}
+
+/// The controls that answer, by their places in the tree.
+fn answering(rig: &Bare<Window>) -> BTreeSet<String> {
+    let all = rig.runtime.elements().into_iter();
+    let all = all.filter(|el| control(el) && !el.disabled);
+    all.map(|el| el.path).collect()
+}
+
+fn focused(rig: &Bare<Window>) -> Option<ElementInfo> {
+    let mut all = rig.runtime.elements().into_iter();
+    all.find(|el| el.focused && control(el))
+}
+
+/// Whether the application heard anything since the last call.
+fn heard(rig: &mut Bare<Window>) -> bool {
+    let state = &mut rig.runtime.state;
+    !std::mem::take(&mut state.log).is_empty() | !std::mem::take(&mut state.said).is_empty()
+}
+
+#[test]
+fn it_has_a_name_and_nothing_that_confuses_a_screen_reader() {
+    let mut seen = BTreeSet::new();
+    every(|about, part| {
+        let rig = window(part, false);
+        for el in rig.runtime.elements() {
+            if control(&el) || el.role == "progressbar" {
+                let name = el.accessible_name.unwrap_or_default();
+                assert!(!name.is_empty(), "{} in {about}", el.path);
+                assert!(
+                    el.focusable || el.disabled || el.role == "progressbar",
+                    "{about}"
+                );
+                seen.insert(el.role);
+            }
+        }
+        let issues = rig.runtime.a11y_audit();
+        assert!(issues.is_empty(), "{issues:?} in {about}");
+    });
+    assert_eq!(seen.len(), CONTROLS.len() + 1, "{seen:?}");
+}
+
+/// Tab goes from one to the next and the arrow keys go through what is one stop.
+#[test]
+fn the_keyboard_reaches_every_control_and_works_it() {
+    every(|about, part| {
+        let mut count = 0;
+        for mirrored in [false, true] {
+            let mut rig = window(part, mirrored);
+            let wanted = answering(&rig);
+            let mut reached = BTreeSet::new();
+            let mut stops = BTreeSet::new();
+            for _ in 0..=wanted.len() {
+                rig.key(Key::Tab);
+                rig.frame(FRAME);
+                let Some(stop) = focused(&rig) else { continue };
+                if !stops.insert(stop.path) {
+                    break;
+                }
+                for key in [Key::Right, Key::Down] {
+                    for _ in 0..=wanted.len() {
+                        reached.extend(focused(&rig).map(|el| el.path));
+                        rig.key(key.clone());
+                        rig.frame(FRAME);
+                    }
+                }
+            }
+            let missed: Vec<_> = wanted.difference(&reached).collect();
+            assert!(missed.is_empty(), "{missed:?} in {about}, {mirrored}");
+            count = stops.len();
+        }
+        for index in 0..count {
+            // A press may close or change it, so each is pressed in a window of its own.
+            let mut rig = window(part, false);
+            for _ in 0..=index {
+                rig.key(Key::Tab);
+                rig.frame(FRAME);
+            }
+            let Some(el) = focused(&rig) else { continue };
+            heard(&mut rig);
+            rig.key(if el.role == "slider" {
+                Key::Left
+            } else {
+                Key::Enter
+            });
+            rig.frame(FRAME);
+            rig.frame(FRAME);
+            let answers = heard(&mut rig) || focused(&rig).is_none_or(|now| now.path != el.path);
+            assert!(answers, "{:?} in {about}", el.accessible_name);
+        }
+    });
+}
+
+/// A finger has 48 points, also where what is drawn is smaller.
+#[test]
+fn a_finger_hits_every_control() {
+    every(|about, part| {
+        let mut rig = window(part, false);
+        let mut controls = rig.runtime.elements();
+        controls.retain(|el| control(el) && !el.disabled && el.role != "searchbox");
+        for el in controls {
+            let [x, y, w, h] = el.rect;
+            let (x, y, reach) = (x + w * 0.5, y + h * 0.5, TARGET * 0.5 - 0.5);
+            for [dx, dy] in [[-reach, 0.0], [reach, 0.0], [0.0, -reach], [0.0, reach]] {
+                again(&mut rig, part);
+                heard(&mut rig);
+                rig.runtime.pointer_move(x + dx, y + dy);
+                rig.runtime.pointer_down(x + dx, y + dy);
+                rig.frame(FRAME);
+                rig.runtime.pointer_up(x + dx, y + dy);
+                rig.frame(FRAME);
+                let name = &el.accessible_name;
+                let gone = !rig.runtime.state.parts[0].there;
+                assert!(gone || heard(&mut rig), "{name:?} at {dx} {dy} in {about}");
+            }
+        }
+    });
+}
+
+#[test]
+fn from_right_to_left_it_is_the_mirror_of_itself() {
+    // Everything that says something, or can be used, and where it is.
+    let places = |rig: &Bare<Window>, mirrored: bool| {
+        let all = rig.runtime.elements().into_iter();
+        let mut all: Vec<_> = all
+            .filter(|el| el.visible[2] > 0.0)
+            .filter_map(|el| {
+                let name = el.text.or(el.accessible_name)?;
+                let [x, y, w, h] = el.rect;
+                let x = if mirrored { ROOM.0 - x - w } else { x };
+                Some((name, el.role, [y, x, w, h].map(|v| (v * 4.0).round())))
+            })
+            .collect();
+        all.sort_by(|(a, _, p), (b, _, q)| {
+            a.cmp(b)
+                .then(p[0].total_cmp(&q[0]).then(p[1].total_cmp(&q[1])))
+        });
+        all
+    };
+    every(|about, part| {
+        let one = places(&window(part, false), false);
+        let other = places(&window(part, true), true);
+        assert_eq!(one.len(), other.len(), "{about}");
+        for (a, b) in one.iter().zip(&other) {
+            let near = a.2.iter().zip(b.2).all(|(a, b)| (a - b).abs() < 4.1);
+            assert!(a.0 == b.0 && near, "{a:?} became {b:?} in {about}");
+        }
+    });
+}
+
+#[test]
+fn at_rest_it_asks_for_nothing() {
+    every(|about, part| {
+        let mut rig = window(part, false);
+        for _ in 0..5 {
+            rig.frame(FRAME);
+            assert!(!rig.pass.animating() && !rig.runtime.animating(), "{about}");
+        }
+        assert_eq!(rig.runtime.next_wake(), None, "{about}");
+    });
+}
+
+/// However long they are and however little room there is, words stay inside of what they name.
+#[test]
+fn words_stay_inside_of_what_they_stand_on() {
+    let mut count = 0;
+    every(|about, mut part| {
+        for width in [None, Some(60.0), Some(150.0)] {
+            (part.long, part.width) = (true, width);
+            let rig = window(part, false);
+            let all = rig.runtime.elements();
+            for el in all
+                .iter()
+                .filter(|el| el.text.is_some() && el.visible[2] > 0.0)
+            {
+                let holds = |around: &&ElementInfo| {
+                    !["none", "", "group", "text"].contains(&around.role)
+                        && el.path.starts_with(&*around.path)
+                        && around.path != el.path
+                };
+                let Some(around) = all
+                    .iter()
+                    .filter(holds)
+                    .max_by_key(|around| around.path.len())
+                else {
+                    continue;
+                };
+                count += 1;
+                let ([x, _, w, _], [left, _, wide, _]) = (el.rect, around.rect);
+                assert!(
+                    x >= left - 0.6 && x + w <= left + wide + 0.6,
+                    "{:?} at {:?} leaves its {} at {:?} in {about}",
+                    el.text,
+                    el.rect,
+                    around.role,
+                    around.rect
+                );
+            }
+        }
+    });
+    assert!(count > 1000, "only {count}");
+}

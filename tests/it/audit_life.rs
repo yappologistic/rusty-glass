@@ -3,9 +3,9 @@
 
 use rune::{Color, Cx, Direction, El, Icon, Key, ScrollSpec, TextEdit, TouchPhase};
 use rusty_glass::components::{
-    Button, ButtonGroup, Fab, FabMenu, FabSize, IconButton, Menu, MenuItem, NavigationBar,
-    NavigationRail, SearchBar, Segments, Size, Slider, Snackbar, SplitButton, Switch, Toolbar,
-    Width, tooltip,
+    Button, ButtonGroup, Fab, FabMenu, FabSize, Ground, IconButton, Menu, MenuItem, NavigationBar,
+    NavigationRail, Progress, SearchBar, Segments, Size, Slider, Snackbar, SplitButton, Switch,
+    Toolbar, Width, tooltip,
 };
 use rusty_glass::material3::{Role, Scheme, Seed, Style};
 use rusty_glass::{Env, Stage};
@@ -49,9 +49,10 @@ pub(crate) enum Kind {
     Group,
     Split,
     Search,
+    Progress,
 }
 
-pub(crate) const KINDS: [Kind; 12] = [
+pub(crate) const KINDS: [Kind; 13] = [
     Kind::Buttons,
     Kind::Fab,
     Kind::Actions,
@@ -64,6 +65,7 @@ pub(crate) const KINDS: [Kind; 12] = [
     Kind::Group,
     Kind::Split,
     Kind::Search,
+    Kind::Progress,
 ];
 
 /// Whatever an app can say of a component. Each kind reads what it knows.
@@ -426,6 +428,19 @@ fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
                 bar = bar.width(width);
             }
             bar.el(&mut group)
+        }
+        Kind::Progress => {
+            let piece = group.piece("card", scheme.glass()).radius(16.0);
+            let piece = piece.shown(part.there);
+            let ground = Ground::of(scheme, &piece);
+            let make = [Progress::linear, Progress::circular][part.count % 2];
+            // One without a value never rests.
+            let mut one = make(&format!("progress {id}"), words(1)).value(part.value);
+            if let Some(width) = part.width {
+                one = one.size(width);
+            }
+            let content = rune::row().padding(16.0).child(one.on(&ground));
+            piece.child(content).el()
         }
         Kind::Snackbar => {
             let mut bar = Snackbar::new(scheme, "bar", words(1), part.there);

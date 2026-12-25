@@ -3,12 +3,11 @@
 use rune::{Color, Direction, El, Icon, Key, KeyEvent, Mods};
 use rusty_glass::Env;
 use rusty_glass::components::{
-    Button, Fab, FabMenu, FabSize, Ground, IconButton, Menu, MenuItem, NavigationBar,
-    NavigationRail, Segments, Size, Slider, Snackbar, Switch, TARGET, Toolbar, Width,
+    Fab, FabMenu, Ground, IconButton, Menu, MenuItem, NavigationBar, Segments, Size, Slider,
+    Snackbar, Switch, TARGET, Toolbar,
 };
 use rusty_glass::material3::{Role, Scheme, Seed};
 
-use crate::controls::{grouped, search, split};
 use crate::rig::{Picture, Rig, State, contrast, grey};
 
 pub(crate) static SIGN: Icon = Icon {
@@ -174,68 +173,6 @@ fn controls(state: &State) -> El {
     group.el(rune::row().child(bar))
 }
 
-/// All of them on one page.
-fn everything(state: &State) -> El {
-    let scheme = scheme(state);
-    let mut group = state.glass.group("rest");
-    let mut sizes = rune::row().gap(16.0).items_center();
-    for (name, size) in [
-        ("XS", Size::ExtraSmall),
-        ("S", Size::Small),
-        ("M", Size::Medium),
-        ("L", Size::Large),
-    ] {
-        let icon = IconButton::new(
-            &scheme,
-            &format!("icon {name}"),
-            &SIGN,
-            format!("Icon {name}"),
-        )
-        .size(size)
-        .width(Width::Narrow)
-        .on_press(note("icon"));
-        let words = Button::new(&scheme, name, name)
-            .size(size)
-            .icon(&SIGN)
-            .color(Role::Tertiary)
-            .on_press(note("words"));
-        sizes = sizes.child(icon.el(&mut group)).child(words.el(&mut group));
-    }
-    let spans = Segments::new(&scheme, "span", "Span", state.page)
-        .item("Day")
-        .icon_item(&SIGN, "Week")
-        .on_choose(&mut group, |state: &mut State, page, _| state.page = page);
-    let rail = NavigationRail::new(&scheme, "rail", "Places", state.page)
-        .item(&SIGN, &SIGN, "One")
-        .item(&SIGN, &SIGN, "Two")
-        .item(&SIGN, &SIGN, "Three")
-        .on_choose(&mut group, |state: &mut State, page, _| state.page = page);
-    let compose = Fab::new(&scheme, "compose", &SIGN, "Compose")
-        .size(FabSize::Medium)
-        .extended()
-        .on_press(note("compose"))
-        .el(&mut group);
-    let at = |x: f32, y: f32, el: El| rune::row().absolute(x, y).child(el);
-    let rest = group.el(rune::el()
-        .absolute(0.0, 0.0)
-        .size(800.0, 900.0)
-        .child(at(20.0, 20.0, sizes))
-        .child(at(20.0, 140.0, spans))
-        .child(at(20.0, 220.0, rail))
-        .child(at(140.0, 240.0, compose)));
-    rune::el()
-        .w_full()
-        .h_full()
-        .fill(grey(0.6))
-        .child(rest)
-        .child(at(420.0, 140.0, navigation(state)))
-        .child(at(420.0, 240.0, tools(state)))
-        .child(at(420.0, 330.0, controls(state)))
-        .child(at(140.0, 420.0, message(state)))
-        .child(at(20.0, 520.0, more(state)))
-        .child(at(420.0, 520.0, create(state)))
-}
-
 pub(crate) fn rig(view: fn(&State) -> El, setup: impl FnOnce(&mut State)) -> Option<Rig> {
     let mut rig = Rig::new((800.0, 900.0), 1.0, |state| {
         state.view = view;
@@ -251,58 +188,6 @@ pub(crate) fn page(content: El) -> El {
         .h_full()
         .fill(grey(0.6))
         .child(rune::row().absolute(200.0, 200.0).child(content))
-}
-
-#[test]
-fn every_control_has_a_name_and_room_for_a_finger() {
-    let controls = [
-        "button",
-        "radio",
-        "switch",
-        "slider",
-        "menuitem",
-        "menuitemradio",
-    ];
-    for out in [false, true] {
-        let Some(mut rig) = rig(everything, |state| state.out = out) else {
-            return;
-        };
-        let (mut seen, mut small) = (0, vec![]);
-        for el in rig.stepper.runtime().elements() {
-            if !controls.contains(&el.role) || el.inert {
-                continue;
-            }
-            let name = el.accessible_name.clone().unwrap_or_default();
-            assert!(!name.is_empty(), "no name: {}", el.path);
-            assert!(el.focusable || el.disabled, "no focus: {name}");
-            let [x, y, width, height] = el.target;
-            if ["Icon XS", "Icon S", "XS", "S"].contains(&&*name) {
-                small.push((name, [x + width * 0.5, y + height * 0.5]));
-                continue;
-            }
-            assert!(
-                width >= TARGET - 0.1 && height >= TARGET - 0.1,
-                "{name}: {width} x {height}"
-            );
-            seen += 1;
-        }
-        let issues = rig.stepper.runtime().a11y_audit();
-        assert!(issues.is_empty(), "{issues:?}");
-        if out {
-            // The menu is open, and only its lines are left.
-            assert_eq!(seen, 3);
-            continue;
-        }
-        // Glass that is smaller answers beside itself as well.
-        assert_eq!(small.len(), 4);
-        assert_eq!(seen, 20);
-        for (name, [x, y]) in small {
-            for [dx, dy] in [[-23.0, 0.0], [23.0, 0.0], [0.0, -23.0], [0.0, 23.0]] {
-                click_at(&mut rig, x + dx, y + dy);
-                assert_eq!(log(&mut rig).len(), 1, "{name} at {dx} {dy}");
-            }
-        }
-    }
 }
 
 #[test]
@@ -701,52 +586,6 @@ fn what_lies_on_glass_can_be_seen_over_white_and_over_black() {
     }
 }
 
-/// Everything on the page, by its place in the tree, without what a selection lays out itself.
-fn places(rig: &Rig) -> Vec<(String, String, [f32; 4])> {
-    let all = rig.stepper.runtime().elements();
-    let islands: Vec<String> = all
-        .iter()
-        .filter(|el| el.role == "radiogroup")
-        .filter_map(|el| el.path.rsplit_once('/').map(|(above, _)| above.to_owned()))
-        .collect();
-    all.into_iter()
-        .filter(|el| !islands.iter().any(|island| el.path.starts_with(&**island)))
-        .map(|el| (el.path, el.text.unwrap_or(el.role.to_owned()), el.rect))
-        .collect()
-}
-
-#[test]
-fn every_component_turns_with_the_direction_of_the_view() {
-    type View = fn(&State) -> El;
-    let turned: [(View, View); 4] = [
-        (everything, |state| everything(state).dir(Direction::Rtl)),
-        (grouped, |state| grouped(state).dir(Direction::Rtl)),
-        (split, |state| split(state).dir(Direction::Rtl)),
-        (search, |state| search(state).dir(Direction::Rtl)),
-    ];
-    for ((view, turned), out) in turned
-        .into_iter()
-        .flat_map(|two| [(two, false), (two, true)])
-    {
-        let (Some(one), Some(other)) = (
-            rig(view, |state| state.out = out),
-            rig(turned, |state| state.out = out),
-        ) else {
-            return;
-        };
-        let (one, other) = (places(&one), places(&other));
-        assert_eq!(one.len(), other.len());
-        for ((path, name, a), (other_path, _, b)) in one.iter().zip(&other) {
-            assert_eq!(path, other_path);
-            let mirrored = 800.0 - a[0] - a[2];
-            assert!(
-                (mirrored - b[0]).abs() < 1.01 && (a[1] - b[1]).abs() < 0.01,
-                "{name} at {path}: {a:?} became {b:?}"
-            );
-        }
-    }
-}
-
 /// Steps from what is drawn now to rest. Where both pictures are the same, the ones in between have
 /// to be so too: what fades keeps to its place, and what travels is seen on its way.
 fn fades(rig: &mut Rig, change: impl FnOnce(&mut State) + 'static, name: &str) {
@@ -837,31 +676,6 @@ fn nothing_travels_where_motion_is_reduced() {
         }
         if ["segments", "navigation", "controls"].contains(&name) {
             fades(&mut rig, |state| state.page = 1, name);
-        }
-    }
-}
-
-#[test]
-fn at_rest_no_component_asks_for_a_frame() {
-    for reduced_motion in [false, true] {
-        for out in [false, true] {
-            let Some(mut rig) = rig(everything, |state| {
-                state.out = out;
-                state.env = Some(Env {
-                    reduced_motion,
-                    ..Env::default()
-                });
-            }) else {
-                return;
-            };
-            rig.frames(60);
-            let runtime = rig.stepper.runtime();
-            assert!(!runtime.animating(), "{reduced_motion} {out}");
-            assert_eq!(runtime.next_wake(), None, "{reduced_motion} {out}");
-            assert!(!rig.moving());
-            let views = rig.stepper.runtime_mut().state.views.get();
-            rig.frames(10);
-            assert_eq!(rig.stepper.runtime_mut().state.views.get(), views);
         }
     }
 }
