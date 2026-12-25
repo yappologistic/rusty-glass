@@ -35,6 +35,7 @@ enum Motion {
     Fab,
     Bar,
     Panel,
+    Turn,
 }
 
 #[derive(Clone, Copy)]
@@ -43,6 +44,8 @@ enum Event {
     Up(&'static str),
     /// How much glass, seen at rest.
     Strength(f32),
+    /// A page of one grey.
+    Page(f32),
 }
 
 struct Film {
@@ -56,7 +59,7 @@ struct Film {
     events: &'static [(u32, Event)],
 }
 
-use Event::{Down, Strength, Up};
+use Event::{Down, Page, Strength, Up};
 
 const TRANSPORT: (f32, f32) = (272.0 + MARGIN * 2.0, 96.0 + MARGIN * 2.0);
 const MENU: (f32, f32) = (196.0 + MARGIN * 2.0, 276.0 + MARGIN * 2.0);
@@ -66,6 +69,7 @@ const MATERIALS: (f32, f32) = (296.0 + MARGIN * 2.0, 164.0 + MARGIN * 2.0);
 
 const FAB: (f32, f32) = (152.0 + MARGIN * 2.0, 312.0 + MARGIN * 2.0);
 const BAR: (f32, f32) = (248.0 + MARGIN * 2.0, 120.0 + MARGIN * 2.0);
+const TURN: (f32, f32) = (296.0 + MARGIN * 2.0, 56.0 + MARGIN * 2.0);
 const PANEL: (f32, f32) = (224.0 + MARGIN * 2.0, 217.0 + MARGIN * 2.0);
 
 /// A press on what opens the thing, and nothing after it.
@@ -96,7 +100,17 @@ const fn part(
     }
 }
 
-const FILMS: [Film; 18] = [
+const FILMS: [Film; 19] = [
+    // Glass that turns with the page, on whatever ground the film was asked for at first.
+    Film {
+        name: "turn",
+        motion: Motion::Turn,
+        out: false,
+        size: TURN,
+        frames: 72,
+        columns: 6,
+        events: &[(1, Page(1.0)), (36, Page(0.0))],
+    },
     part("fab-open", Motion::Fab, false, FAB, TAP),
     part("fab-close", Motion::Fab, true, FAB, TAP),
     part("fab-reversed", Motion::Fab, false, FAB, TWICE),
@@ -372,6 +386,17 @@ fn materials(state: &State, tone: [Color; 4]) -> El {
     group.el(rune::col().gap(12.0).child(above).child(row))
 }
 
+/// Two pieces that turn light and dark by what is behind them.
+fn turn(state: &State, own: Glass, other: Glass) -> El {
+    let mut group = state.glass.group("turn");
+    let words = rune::text("Recently played").font(TextStyle::new(14.0, 550.0));
+    let bar = group.piece("bar", own).adapts(other).size(200.0, 56.0);
+    let bar = bar.pill().inked(words).el();
+    let more = group.piece("more", own).adapts(other).size(88.0, 56.0);
+    let more = more.pill().inked(icon(&icons::HEART, 24.0)).el();
+    group.el(rune::row().gap(8.0).child(bar).child(more))
+}
+
 fn view(state: &State, cx: &mut Cx<State>) -> El {
     let (tone, ink, strong, on_strong) = if state.dark {
         (0.15, 0.94, 0.93, 0.07)
@@ -402,6 +427,15 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         Motion::Fab => parts::fab(state),
         Motion::Bar => parts::bar(state),
         Motion::Panel => parts::panel(state),
+        Motion::Turn => {
+            let other = if state.dark {
+                [0.97, 0.09]
+            } else {
+                [0.15, 0.94]
+            };
+            let [tone, ink] = other.map(grey);
+            turn(state, quiet, Glass::regular(tone, ink))
+        }
         Motion::Materials => materials(state, [tone, ink, strong, on_strong]),
         Motion::Pages => pages(state, quiet, (strong, on_strong)),
         Motion::Menu => menu::menu(
@@ -471,6 +505,9 @@ fn shoot(
             if *at != frame {
                 continue;
             }
+            if let Page(v) = *event {
+                stepper.update(|state, _| state.ground = Ground::Plain(v));
+            }
             let (Down(key) | Up(key)) = event else {
                 if let Strength(strength) = *event {
                     stepper.update(|state, _| state.strength = strength);
@@ -489,7 +526,7 @@ fn shoot(
                     runtime.pointer_move(x, y);
                     runtime.pointer_down(x, y);
                 }
-                Up(_) | Strength(_) => runtime.pointer_up(x, y),
+                Up(_) | Strength(_) | Page(_) => runtime.pointer_up(x, y),
             }
         }
         stepper.step_frame()?;
