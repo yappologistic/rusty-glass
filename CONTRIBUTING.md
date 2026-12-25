@@ -45,6 +45,7 @@ Look at what you draw. Only the first of these opens a window:
 | `cargo run --example gallery` | try it by hand |
 | `cargo run --example strips -- <directory> [motion] [ground] [scale]` | every motion frame by frame, as sheets |
 | `cargo run --example gallery -- --snap <file.png> --scene <name> --scale 2` | one scene of the gallery; `--list-scenes` names them |
+| `cargo run --example notes -- --snap <file.png> --scene <name> --scale 2` | the same of a whole app |
 | `scripts/pictures.sh` | all pictures of the README, drawn anew into `assets/` |
 
 Pictures in `assets/` are made by that script and never by hand, so that one command brings them up

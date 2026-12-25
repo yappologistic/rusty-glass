@@ -2,7 +2,7 @@
 # Draws the pictures of the README anew and packs them into assets/.
 #
 #   scripts/pictures.sh             all of them
-#   scripts/pictures.sh hero        one: hero, window, strength, materials, motion or schemes
+#   scripts/pictures.sh hero        one: hero, notes, window, strength, materials, motion or schemes
 #
 # It needs a graphics adapter, for which a software Vulkan driver will do, and cwebp from libwebp.
 # Look at every picture before it is committed.
@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 only=${1:-}
 
 case $only in
-"" | hero | window | strength | materials | motion | schemes) ;;
+"" | hero | notes | window | strength | materials | motion | schemes) ;;
 *)
     echo "There is no picture called $only." >&2
     exit 1
@@ -26,10 +26,10 @@ fi
 raw=$(mktemp -d)
 trap 'rm -rf "$raw"' EXIT
 
-# A scene of the gallery: the name of the picture, the scene, and the size of the window.
+# A scene of an example: the example, the name of the picture, the scene, and the size of the window.
 scene() {
-    cargo run --quiet --example gallery -- \
-        --snap "$raw/$1.png" --scene "$2" --size "$3" --scale 2 2>"$raw/log" || {
+    cargo run --quiet --example "$1" -- \
+        --snap "$raw/$2.png" --scene "$3" --size "$4" --scale 2 2>"$raw/log" || {
         cat "$raw/log" >&2
         exit 1
     }
@@ -37,18 +37,24 @@ scene() {
 
 case $only in
 "" | hero)
-    scene hero-light banner 1200x500
-    scene hero-dark banner-dark 1200x500
+    scene gallery hero-light banner 1200x500
+    scene gallery hero-dark banner-dark 1200x500
+    ;;
+esac
+case $only in
+"" | notes)
+    scene notes notes-light light 1200x800
+    scene notes notes-dark archived 1200x800
     ;;
 esac
 case $only in
 "" | window)
-    scene window-light light 1200x800
-    scene window-dark dark-open 1200x800
+    scene gallery window-light light 1200x800
+    scene gallery window-dark dark-open 1200x800
     ;;
 esac
 case $only in
-hero | window) ;;
+hero | notes | window) ;;
 "") cargo run --quiet --example figures -- "$raw" ;;
 *) cargo run --quiet --example figures -- "$raw" "$only" ;;
 esac
