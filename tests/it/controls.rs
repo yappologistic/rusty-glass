@@ -1,6 +1,6 @@
 //! What each component looks like and does in the states that `components.rs` does not go through.
 
-use rune::{Color, El, Key, KeyEvent, Mods};
+use rune::{Color, Direction, El, Key, KeyEvent, Mods, TouchPhase};
 use rusty_glass::components::{
     Button, ButtonGroup, Fab, IconButton, Menu, MenuItem, SearchBar, Segments, Size, Slider,
     SplitButton, Switch, Toolbar, Width, tooltip,
@@ -638,5 +638,69 @@ fn a_slider_stands_up_in_a_standing_bar() {
         let name = format!("{pressed:?}");
         key(&mut rig, pressed);
         assert_eq!(rig.stepper.runtime_mut().state.page, value, "{name}");
+    }
+}
+
+/// A finger that goes across a slider moves the page under it, and one that goes along it moves the
+/// value and leaves the page alone.
+#[test]
+fn a_finger_scrolls_past_a_slider_and_moves_it_only_along() {
+    let view = |state: &State| {
+        let scheme = scheme(state);
+        let mut group = state.glass.group("page");
+        let mut bar = Toolbar::new(&scheme, "bar", "Bar");
+        if state.out {
+            bar = bar.vertical();
+        }
+        let slider = Slider::new("volume", "Volume", 0.5)
+            .on_change(|state: &mut State, value, _| state.log.push(format!("{value:.2}")));
+        let bar = bar.child(|ground| slider.on(ground)).el(&mut group);
+        let bar = rune::row().absolute(300.0, 400.0).child(group.el(bar));
+        let sheet = rune::el().size(2000.0, 2000.0).child(bar);
+        rune::el()
+            .w_full()
+            .h_full()
+            .key("sheet")
+            .scroll_xy()
+            .child(sheet)
+    };
+    for stands in [false, true] {
+        for along in [false, true] {
+            let Some(mut rig) = rig(view, |state| state.out = stands) else {
+                return;
+            };
+            rig.settle();
+            let [x, y, w, h] = rect(&rig, "slider", "Volume");
+            let from = [x + w * 0.5, y + h * 0.5];
+            log(&mut rig);
+            let mut clock = 1.0;
+            let far = [60.0, 0.0];
+            // To the left, or up.
+            let [dx, dy] = if stands == along {
+                [far[1], far[0]]
+            } else {
+                far
+            };
+            for step in 0..=6_u8 {
+                let phase = [TouchPhase::Started, TouchPhase::Moved][usize::from(step > 0)];
+                let part = f32::from(step) / 6.0;
+                let runtime = rig.stepper.runtime_mut();
+                runtime.touch(1, phase, from[0] - dx * part, from[1] - dy * part, clock);
+                clock += 0.03;
+                rig.frames(2);
+            }
+            let runtime = rig.stepper.runtime_mut();
+            runtime.touch(1, TouchPhase::Ended, from[0] - dx, from[1] - dy, clock);
+            rig.frames(2);
+            let now = rect(&rig, "slider", "Volume");
+            let panned = (now[0] - x).abs() + (now[1] - y).abs() > 20.0;
+            let heard = log(&mut rig);
+            let last = heard.last().map_or("0.50", |last| last.as_str());
+            assert_eq!(
+                (last != "0.50", panned),
+                (along, !along),
+                "standing {stands}, along {along}: {heard:?} {now:?}"
+            );
+        }
     }
 }

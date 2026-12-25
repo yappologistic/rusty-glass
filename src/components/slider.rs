@@ -354,6 +354,8 @@ fn wire<S: 'static, F: Fn(&mut S, f32, bool) + 'static>(
     let hand = || Rc::clone(change);
     let (dragged, stepped, ended, set) = (hand(), hand(), hand(), hand());
     slider
+        // A finger that goes across it moves the page.
+        .touch_drag_axis(!stands)
         .on_drag(move |state: &mut S, drag, tx| {
             drag_to(scale, value, stands, drag, tx, |to, done| {
                 dragged(state, to, done);
