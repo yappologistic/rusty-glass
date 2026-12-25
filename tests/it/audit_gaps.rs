@@ -1,12 +1,12 @@
 //! Lines that could be broken with no test noticing. They run without a graphics card.
 
-use rune::{Cx, El, Key, TextEdit};
+use rune::{Color, Cx, El, Key, TextEdit};
 use rusty_glass::components::{
     ButtonGroup, Fab, FabMenu, IconButton, SearchBar, Segments, Size, Slider, Snackbar,
     SplitButton, Switch, Toolbar,
 };
 use rusty_glass::material3::Scheme;
-use rusty_glass::{Glass, Group, Stage};
+use rusty_glass::{Edge, Glass, Group, Stage, scroll_edge};
 
 use crate::audit::{SIGN, at, focused, rect, scheme};
 use crate::history::{Bare, FRAME, SIZE};
@@ -176,25 +176,34 @@ fn a_handle_is_where_the_hand_is_in_the_next_frame() {
     });
     let [x, y, w, h] = rect(&rig, "slider", "Level");
     let y = y + h * 0.5;
-    rig.runtime.pointer_move(x + 60.0, y);
-    rig.runtime.pointer_down(x + 60.0, y);
-    rig.rest();
-    rig.runtime.pointer_move(x + w - 60.0, y);
-    rig.frame(FRAME);
-    let places = |rig: &Bare<State>| -> Vec<[f32; 4]> {
-        rig.runtime.elements().iter().map(|el| el.rect).collect()
+    // A handle that is held gets narrower, about its middle.
+    let place = |rig: &Bare<State>| {
+        let elements = rig.runtime.elements();
+        let handle = elements
+            .iter()
+            .find(|el| el.rect[3].to_bits() == 44.0_f32.to_bits());
+        let [x, _, w, _] = handle.unwrap().rect;
+        x + w * 0.5
     };
-    let next = places(&rig);
-    rig.rest();
-    assert_eq!(next, places(&rig), "it is still on its way");
+    // A press brings it there as a drag does.
+    for (across, down) in [(60.0, true), (w - 60.0, false)] {
+        rig.runtime.pointer_move(x + across, y);
+        if down {
+            rig.runtime.pointer_down(x + across, y);
+        }
+        rig.frame(FRAME);
+        let next = place(&rig);
+        rig.rest();
+        assert!((next - place(&rig)).abs() < 0.1, "it is still on its way");
+    }
     // The keys let it glide.
     rig.runtime.pointer_up(x + w - 60.0, y);
     rig.rest();
     rig.key(Key::Home);
     rig.frame(FRAME);
-    let next = places(&rig);
+    let next = place(&rig);
     rig.rest();
-    assert_ne!(next, places(&rig));
+    assert!((next - place(&rig)).abs() > 1.0);
 }
 
 #[test]
@@ -323,4 +332,53 @@ fn glass_ends_at_the_round_corner_of_what_holds_it() {
         [[300.0, 200.0], [26.0, 26.0], [80.0, 80.0]].map(|[x, y]| at(&picture, x, y));
     assert!(far([page, corner]) < 3, "{corner:?} on {page:?}");
     assert!(far([page, inside]) > 40);
+}
+
+/// The end of a list above is that below, upside down.
+#[test]
+fn a_soft_end_is_the_same_at_either_end() {
+    let view = |state: &State, _: &mut Cx<State>| {
+        let edge = if state.on { Edge::Top } else { Edge::Bottom };
+        let page = rune::el().w_full().h_full().fill(Color::BLACK);
+        page.child(scroll_edge(edge, Color::WHITE, 120.0, 20.0))
+    };
+    let ends = [true, false].map(|on| {
+        let state = State {
+            on,
+            ..State::default()
+        };
+        let mut rig = Bare::new(state, view, |state| &state.stage);
+        rig.rest();
+        rig.paint(0.0, true)
+    });
+    let [top, bottom] = ends.map(|picture| {
+        let rows = (0..240_u8).map(|y| at(&picture, 180.0, f32::from(y))[0]);
+        rows.collect::<Vec<_>>()
+    });
+    assert!(top[0] > 253 && top[130] < 2, "{} {}", top[0], top[130]);
+    for (y, (above, below)) in top.iter().zip(bottom.iter().rev()).enumerate() {
+        assert!(above.abs_diff(*below) <= 2, "{above} and {below} at {y}");
+    }
+}
+
+/// Before it is pressed, glass that answers is a little denser and has more light on its rim.
+#[test]
+fn glass_answers_the_pointer_in_its_middle_and_on_its_rim() {
+    let mut rig = window(false, |_, scheme, group| {
+        let piece = group.piece("one", scheme.glass()).size(100.0, 80.0).pill();
+        piece.label("one").on_press(|_: &mut State| {}).el()
+    });
+    let [x, y, w, h] = rect(&rig, "button", "one");
+    let points = [[x + w * 0.5, y + h * 0.5], [x + w * 0.5, y + 1.0]];
+    let look = |rig: &mut Bare<State>| {
+        let picture = rig.paint(0.0, true);
+        points.map(|[x, y]| at(&picture, x, y))
+    };
+    let rest = look(&mut rig);
+    rig.runtime.pointer_move(x + w * 0.5, y + h * 0.5);
+    rig.rest();
+    let over = look(&mut rig);
+    for (part, (rest, over)) in ["middle", "rim"].iter().zip(rest.iter().zip(over)) {
+        assert_ne!(*rest, over, "the {part}");
+    }
 }
