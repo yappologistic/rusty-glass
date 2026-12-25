@@ -16,7 +16,8 @@ mod parts;
 mod sheets;
 mod wall;
 
-use rune::{App, AppSpec, Color, Cx, Direction, El, Key, KeyEvent, Tx};
+use rune::{App, AppSpec, Color, Cx, Direction, El, Key, KeyEvent, TextEdit, Tx};
+use rusty_glass::components::tooltip;
 use rusty_glass::material3::{Scheme, Seed, WindowClass};
 use rusty_glass::{Edge, Env, GlassCompositor, Stage, scroll_edge};
 
@@ -70,6 +71,8 @@ struct State {
     more: bool,
     create: bool,
     told: bool,
+    /// What is searched for.
+    words: TextEdit,
 }
 
 impl Default for State {
@@ -121,6 +124,7 @@ impl State {
             more: false,
             create: false,
             told: false,
+            words: TextEdit::default(),
         }
     }
 }
@@ -139,6 +143,8 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     env.show_borders |= state.borders;
     env.strength = state.strength;
     state.glass.set_env(env);
+
+    cx.help_look(tooltip(&scheme));
 
     let direction = if state.backward {
         Direction::Rtl
@@ -307,6 +313,15 @@ fn main() {
             ("places", |s| s.page = Page::Sheet(Sheet::Places)),
             ("menus", |s| {
                 s.page = Page::Sheet(Sheet::Menus);
+                s.more = true;
+            }),
+            ("fields", |s| {
+                s.page = Page::Sheet(Sheet::Fields);
+                s.words.insert("Benachrichtigung");
+            }),
+            ("groups", |s| s.page = Page::Sheet(Sheet::Groups)),
+            ("groups-open", |s| {
+                s.page = Page::Sheet(Sheet::Groups);
                 s.more = true;
             }),
             ("messages", |s| {

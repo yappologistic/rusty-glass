@@ -1,10 +1,10 @@
 //! One sheet for each family of components, with every state that needs no pointer and the odd
 //! cases beside the usual ones: long words, one choice and many, little room.
 
-use rune::El;
+use rune::{El, TextEdit};
 use rusty_glass::components::{
-    Button, Fab, IconButton, Menu, MenuItem, NavigationBar, NavigationRail, Segments, Size, Slider,
-    Snackbar, Switch, Toolbar, Width,
+    Button, ButtonGroup, Fab, IconButton, Menu, MenuItem, NavigationBar, NavigationRail, SearchBar,
+    Segments, Size, Slider, Snackbar, SplitButton, Switch, Toolbar, Width,
 };
 use rusty_glass::material3::{Role, Scheme};
 
@@ -18,6 +18,8 @@ pub(crate) enum Sheet {
     Places,
     Menus,
     Messages,
+    Groups,
+    Fields,
 }
 
 const LONG: &str = "Benachrichtigungseinstellungen";
@@ -29,6 +31,8 @@ pub(crate) fn sheet(sheet: Sheet, state: &State, scheme: &Scheme) -> El {
         Sheet::Places => places(state, scheme),
         Sheet::Menus => menus(state, scheme),
         Sheet::Messages => messages(state, scheme),
+        Sheet::Groups => groups(state, scheme),
+        Sheet::Fields => fields(state, scheme),
     };
     rune::col()
         .absolute(40.0, 40.0)
@@ -339,5 +343,83 @@ fn messages(state: &State, scheme: &Scheme) -> Vec<El> {
         .el(&mut group);
     lines.push(group.el(rune::row().child(fab)));
     lines.push(parts::create(state, scheme));
+    lines
+}
+
+fn fields(state: &State, scheme: &Scheme) -> Vec<El> {
+    let mut lines = vec![];
+    let person = |key: &str| {
+        IconButton::new(scheme, key, &icons::PERSON, "Account")
+            .color(Role::Primary)
+            .on_press(nothing)
+    };
+    let back = IconButton::new(scheme, "back", &icons::BACK, "Back").on_press(nothing);
+    let bar = |key: &str, label: &str| {
+        SearchBar::new(scheme, key, label, &state.words)
+            .on_edit(|state: &mut State| &mut state.words)
+            .clear("Clear")
+    };
+    let empty = TextEdit::default();
+    let bars = [
+        bar("own", "Search in music"),
+        bar("account", "Search in music").trailing(person("person")),
+        bar("narrow", LONG).leading(back).width(240.0),
+        SearchBar::new(scheme, "empty", "Search in music", &empty),
+        SearchBar::new(scheme, "long", LONG, &empty)
+            .trailing(person("other person"))
+            .width(240.0),
+    ];
+    for (index, bar) in bars.into_iter().enumerate() {
+        let mut group = state.glass.group(&format!("search {index}"));
+        let bar = bar.el(&mut group);
+        lines.push(group.el(rune::row().child(bar)));
+    }
+    lines
+}
+
+fn groups(state: &State, scheme: &Scheme) -> Vec<El> {
+    let mut lines = vec![];
+    for size in [
+        Size::ExtraSmall,
+        Size::Small,
+        Size::Medium,
+        Size::Large,
+        Size::ExtraLarge,
+    ] {
+        let mut group = state.glass.group(&format!("{size:?}"));
+        let name = |what: &str| format!("{size:?} {what}");
+        let buttons = ButtonGroup::new("Actions")
+            .size(size)
+            .item(icon_button(scheme, &name("row"), "rest"))
+            .item(icon_button(scheme, &name("row"), "on"))
+            .item(icon_button(scheme, &name("row"), "square").width(Width::Narrow))
+            .el(&mut group);
+        let split = |key: &str| {
+            SplitButton::new(scheme, &name(key), "Send", "More ways")
+                .icon(&icons::EDIT)
+                .size(size)
+                .right_to_left(state.backward)
+                .on_press(nothing)
+                .on_more(|state: &mut State| state.more = !state.more)
+        };
+        let quiet = split("quiet").el(&mut group);
+        let greyed = split("greyed").disabled(true).el(&mut group);
+        let mut content = line().gap(32.0).child(buttons).child(quiet).child(greyed);
+        if size == Size::Small {
+            let menu = Menu::new(
+                scheme,
+                "ways",
+                split("open").color(Role::Primary),
+                state.more,
+            )
+            .item(MenuItem::new("Tomorrow"))
+            .item(MenuItem::new("On Monday"))
+            .on_dismiss(|state: &mut State| state.more = false)
+            .el(&mut group);
+            // The room below is that of the next line, which is not as wide.
+            content = content.items_start().child(menu);
+        }
+        lines.push(group.el(content));
+    }
     lines
 }
