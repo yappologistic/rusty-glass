@@ -554,6 +554,50 @@ fn liquid_glass_is_sharp_and_frosted_glass_hides_detail_under_text() {
     }
 }
 
+/// Behind the middle of a piece with a symbol the page has all its pixels, each where it is beside
+/// the glass. Under words it is softer than they are.
+#[test]
+fn a_symbol_stands_on_the_page_in_all_its_pixels() {
+    fn lines(state: &State) -> El {
+        let mut group = state.glass.group("one");
+        let piece = group
+            .piece("one", state.quiet)
+            .size(200.0, 64.0)
+            .radius(28.0)
+            .el();
+        let lines = (0..160_u8).map(|i| {
+            let fill = [Color::WHITE, Color::BLACK][usize::from(i % 2)];
+            rune::el().size(1.0, 160.0).fill(fill)
+        });
+        let page = page(Color::BLACK).child(rune::row().children(lines));
+        window(page, group.el(rune::row().child(piece)))
+    }
+    let steps = |glass: Glass| {
+        let mut rig = rig(1.0, |s| {
+            s.view = lines;
+            s.quiet = glass;
+            s.env = Some(Env::default());
+        })?;
+        rig.settle();
+        let picture = rig.picture();
+        // White beside black, as far as they are apart, in every pair.
+        (50..65_u8)
+            .map(|i| {
+                let x = f32::from(i) * 2.0 + 0.5;
+                picture.level(x, 80.0) - picture.level(x + 1.0, 80.0)
+            })
+            .reduce(f32::min)
+    };
+    let (Some(symbol), Some(words)) = (
+        steps(Glass::icon(grey(0.15), grey(0.94))),
+        steps(Glass::regular(grey(0.15), grey(0.94))),
+    ) else {
+        return;
+    };
+    assert!(symbol > 60.0, "{symbol}");
+    assert!(words < 0.2 * symbol, "{words} against {symbol}");
+}
+
 #[test]
 fn a_grey_page_is_that_grey_behind_glass() {
     let Some(mut rig) = rig(1.0, |s| {

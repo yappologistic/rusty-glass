@@ -15,6 +15,12 @@
 //! - Where one pixel covers a long stretch of the picture, it shows the mean of nine samples along
 //!   it. That keeps the rim sharp without shimmer and without frost.
 //! - Red bends least. The samples lie between 0.9 and 1.1 of the shift, which makes the fringe.
+//! - Under a symbol the flat middle reads the window itself, in all its pixels. The rim, and glass
+//!   that carries words, read the first step of the blur, which has half of them: the lens squeezes
+//!   the picture there, and small text behind small text is easier to tell apart when it is softer.
+//! - The edge of a small piece looks farther than the window is copied for its group, and past the
+//!   edge of the window. There it sees the copy in a mirror. A wider copy would cost every frame
+//!   for a stretch that is one point wide on the glass, and could not pass the window's edge.
 //!
 //! The edge light follows the angle between the normal and one light above to the left, as cosine
 //! squared, so it runs out along the sides and returns at the opposite corner. How strong it is
@@ -77,8 +83,8 @@ const ALIGN: u64 = 256;
 const ALIGN_BYTES: usize = 256;
 /// Eight floats.
 const STEP_BYTES: u64 = 32;
-const HEAD_FLOATS: usize = 28;
-const SHAPE_FLOATS: usize = 28;
+const HEAD_FLOATS: usize = 32;
+const SHAPE_FLOATS: usize = 32;
 const GROUP_BYTES: u64 = ((HEAD_FLOATS + SHAPE_FLOATS * MAX_PIECES) * 4) as u64;
 /// Where the steps of a group begin, after its shapes.
 const STEPS: u64 = GROUP_BYTES.next_multiple_of(ALIGN);
@@ -104,6 +110,7 @@ pub(crate) struct Shape {
     pub fx: [f32; 4],
     pub touch: [f32; 4],
     pub more: [f32; 4],
+    pub page: [f32; 4],
 }
 
 /// How a whole group is painted.
@@ -162,11 +169,11 @@ enum Level {
     Up(usize),
 }
 
-/// What a bind group reads, besides the uniforms.
+/// What a step reads, besides the uniforms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Reads {
-    Step { source: Level, base: Level },
-    Glass { frost: Level, ambient: Level },
+struct Reads {
+    source: Level,
+    base: Level,
 }
 
 /// Two chains of textures, and the bind groups made for them.
@@ -174,7 +181,7 @@ struct Textures {
     size: [u32; 2],
     down: Vec<wgpu::TextureView>,
     up: Vec<wgpu::TextureView>,
-    /// One for each way they have been read. There are 26.
+    /// One for each way they have been read. There are 14.
     groups: Vec<(Reads, wgpu::BindGroup)>,
     /// Frames since a group used them. 0 in the frame that does.
     idle: u32,
@@ -337,7 +344,7 @@ impl Painter {
             &mut self.block,
             site,
             draw,
-            region,
+            (region, valid),
             1.0 / float(1_u32 << far),
         );
 
@@ -353,7 +360,7 @@ impl Painter {
         };
         // The window's picture is another one every time the window is resized, so what reads it is
         // not kept.
-        let first = pipelines.reads(device, uniforms, [backdrop, backdrop], None);
+        let first = pipelines.reads(device, uniforms, [backdrop, backdrop]);
         let offset = [region[0] - site.origin[0], region[1] - site.origin[1]];
         let target = textures.down.first()?;
         steps.run(
@@ -366,7 +373,7 @@ impl Painter {
         steps.encoded = false;
         for level in 1..deepest {
             let source = Level::Down(level - 1);
-            let reads = Reads::Step {
+            let reads = Reads {
                 source,
                 base: source,
             };
@@ -378,7 +385,7 @@ impl Painter {
         let mut frost = Level::Down(levels - 1);
         for level in (0..levels - 1).rev() {
             let base = Level::Down(level);
-            let reads = Reads::Step {
+            let reads = Reads {
                 source: frost,
                 base,
             };
@@ -392,10 +399,15 @@ impl Painter {
         }
         queue.write_buffer(uniforms, start, &self.block);
         let ambient = Level::Down(far - 1);
-        let reads = Reads::Glass { frost, ambient };
+        let views = [
+            textures.down.first()?,
+            textures.view(frost)?,
+            textures.view(ambient)?,
+            backdrop,
+        ];
         Some(Bound {
             slot: site.index,
-            group: textures.group(device, pipelines, uniforms, reads)?,
+            group: pipelines.shows(device, uniforms, views),
             offset: u32::try_from(start).ok()?,
         })
     }
@@ -519,7 +531,13 @@ fn beyond(shape: &Shape, style: Style, scale: f32) -> f32 {
 }
 
 /// Writes the uniforms of a group, up to where its steps begin.
-fn pack(out: &mut Vec<u8>, site: &EffectSite<'_>, draw: &Draw, region: Area, ambient: f32) {
+fn pack(
+    out: &mut Vec<u8>,
+    site: &EffectSite<'_>,
+    draw: &Draw,
+    (region, copied): (Area, Area),
+    ambient: f32,
+) {
     let style = draw.style;
     let count = draw.shapes.len().min(MAX_PIECES);
     write(out, &site.origin);
@@ -541,6 +559,10 @@ fn pack(out: &mut Vec<u8>, site: &EffectSite<'_>, draw: &Draw, region: Area, amb
     write(out, &site.fade_stops);
     write(out, &site.instance.clip);
     write(out, &site.instance.fade.map(f32::from_bits));
+    let [x, y, w, h] = copied;
+    let corner = [x + site.origin[0], y + site.origin[1]];
+    write(out, &corner);
+    write(out, &[corner[0] + w, corner[1] + h]);
     for shape in draw.shapes.iter().take(MAX_PIECES) {
         for part in [
             shape.rect,
@@ -550,6 +572,7 @@ fn pack(out: &mut Vec<u8>, site: &EffectSite<'_>, draw: &Draw, region: Area, amb
             shape.fx,
             shape.touch,
             shape.more,
+            shape.page,
         ] {
             write(out, &part);
         }
@@ -722,16 +745,8 @@ impl Textures {
         if let Some((_, group)) = self.groups.iter().find(|(made, _)| *made == reads) {
             return Some(group.clone());
         }
-        let group = match reads {
-            Reads::Step { source, base } => {
-                let views = [self.view(source)?, self.view(base)?];
-                pipelines.reads(device, uniforms, views, None)
-            }
-            Reads::Glass { frost, ambient } => {
-                let views = [self.down.first()?, self.view(frost)?];
-                pipelines.reads(device, uniforms, views, self.view(ambient))
-            }
-        };
+        let views = [self.view(reads.source)?, self.view(reads.base)?];
+        let group = pipelines.reads(device, uniforms, views);
         self.groups.push((reads, group.clone()));
         Some(group)
     }
@@ -780,6 +795,7 @@ impl Pipelines {
                 texture(2),
                 texture(3),
                 sampling(4),
+                texture(5),
             ],
         );
         let step_layout = layout(
@@ -835,38 +851,45 @@ impl Pipelines {
         self.glass.push((format, made));
     }
 
-    /// A bind group over `uniforms`: of the last draw if there is a texture for the light around,
-    /// and else of a step.
+    /// A bind group of a step of the blur.
     fn reads(
         &self,
         device: &wgpu::Device,
         uniforms: &wgpu::Buffer,
-        [first, second]: [&wgpu::TextureView; 2],
-        ambient: Option<&wgpu::TextureView>,
+        [source, base]: [&wgpu::TextureView; 2],
     ) -> wgpu::BindGroup {
-        let make = |label, layout, entries: &[wgpu::BindGroupEntry<'_>]| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(label),
-                layout,
-                entries,
-            })
-        };
-        let (first, second) = (view(1, first), view(2, second));
-        if let Some(ambient) = ambient {
-            let block = uniform(uniforms, GROUP_BYTES);
-            let entries = [
-                block,
-                first,
-                second,
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("glass blur"),
+            layout: &self.step_layout,
+            entries: &[
+                uniform(uniforms, STEP_BYTES),
+                view(1, source),
+                view(2, base),
+                sampler(3, &self.sampler),
+            ],
+        })
+    }
+
+    /// The bind group of the last draw. The window's picture is another one every time the window is
+    /// resized, so this is not kept.
+    fn shows(
+        &self,
+        device: &wgpu::Device,
+        uniforms: &wgpu::Buffer,
+        [sharp, frost, ambient, page]: [&wgpu::TextureView; 4],
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("glass"),
+            layout: &self.glass_layout,
+            entries: &[
+                uniform(uniforms, GROUP_BYTES),
+                view(1, sharp),
+                view(2, frost),
                 view(3, ambient),
                 sampler(4, &self.sampler),
-            ];
-            make("glass", &self.glass_layout, &entries)
-        } else {
-            let block = uniform(uniforms, STEP_BYTES);
-            let entries = [block, first, second, sampler(3, &self.sampler)];
-            make("glass blur", &self.step_layout, &entries)
-        }
+                view(5, page),
+            ],
+        })
     }
 }
 
@@ -937,6 +960,9 @@ pub(crate) mod screens {
     let p = cells[id.x].xy;
     let f = field(p);
     cells[id.x] = vec4(matter(p).tone.r, toward_light(f.n), f.d, 0.0);
+}
+@compute @workgroup_size(64) fn mirror(@builtin(global_invocation_id) id: vec3<u32>) {
+    cells[id.x] = vec4(mirrored(cells[id.x].xy), 0.0, 0.0);
 }
 @compute @workgroup_size(64) fn lens(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = cells[id.x];
@@ -1441,6 +1467,36 @@ pub(crate) mod screens {
         let found = compute(&kernel(gpu, "lens"), &uniforms(scale, liquid, &[]), &cells);
         let found = found.iter().map(|&[far, depth, ..]| [far, depth]);
         cells.into_iter().zip(found).collect()
+    }
+
+    /// Where the lens looks past what was copied it sees the page the other way round, and never one
+    /// place of it for a whole stretch.
+    #[test]
+    fn past_its_end_the_page_is_seen_in_a_mirror() {
+        let Some(gpu) = Gpu::test_headless() else {
+            return;
+        };
+        let (lo, hi) = ([10.0, -20.0], [130.0, 60.0]);
+        let mut uniforms = uniforms(1.0, 1.0, &[]);
+        uniforms[28..30].copy_from_slice(&lo);
+        uniforms[30..32].copy_from_slice(&hi);
+        let cells: Vec<[f32; 4]> = (0..240_u8)
+            .map(|i| [f32::from(i) - 50.0, 80.0 - f32::from(i) * 0.5, 0.0, 0.0])
+            .collect();
+        let found = compute(&kernel(&gpu, "mirror"), &uniforms, &cells);
+        for (from, to) in cells.iter().zip(&found) {
+            for axis in 0..2 {
+                let (v, lo, hi) = (from[axis], lo[axis], hi[axis]);
+                let expected = if v < lo {
+                    2.0 * lo - v
+                } else if v > hi {
+                    2.0 * hi - v
+                } else {
+                    v
+                };
+                assert!((to[axis] - expected).abs() < 1e-3, "{from:?} to {to:?}");
+            }
+        }
     }
 
     #[test]

@@ -14,6 +14,7 @@ struct Shape {
     fx: vec4<f32>,     // reach, presence, glow, clear
     touch: vec4<f32>,  // pointer, most luminance under the ink, chroma
     more: vec4<f32>,   // side the lift goes to, rim, softness, pool
+    page: vec4<f32>,   // share of the page seen in all its pixels; the rest is not used
 }
 
 struct Group {
@@ -33,6 +34,7 @@ struct Group {
     stops: vec2<f32>,
     clip: vec4<f32>,
     fade: vec4<u32>,
+    copied: vec4<f32>,       // part of the window that was copied: two corners
     shapes: array<Shape, 16>,
 }
 
@@ -41,6 +43,7 @@ struct Group {
 @group(0) @binding(2) var frost: texture_2d<f32>;
 @group(0) @binding(3) var ambient: texture_2d<f32>;
 @group(0) @binding(4) var smp: sampler;
+@group(0) @binding(5) var page: texture_2d<f32>;  // what is behind, as it was copied
 
 struct Vertex {
     @builtin(position) pos: vec4<f32>,
@@ -279,6 +282,7 @@ struct Matter {
     swell: f32,              // 1 under a full press
     cast: f32,               // how strong a shadow falls here, of the pieces about as near
     high: f32,               // and how high the piece lies that casts it
+    fine: f32,               // share of the page seen in all its pixels
 }
 
 // Pieces are painted back to front. Where two of them join, one goes over into the other along a
@@ -307,7 +311,7 @@ fn matter(p: vec2<f32>) -> Matter {
             by_lead = max(by_lead, reach * (1.0 - smoothstep(0.0, BESIDE * g.scale, each[i].x - two)));
         }
     }
-    var m = Matter(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0);
+    var m = Matter(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     for (var i = 0u; i < count; i++) {
         let s = g.shapes[i];
         let reach = max(s.fx.x, select(by_rest, by_lead, i == lead));
@@ -331,6 +335,7 @@ fn matter(p: vec2<f32>) -> Matter {
         m.glow = max(m.glow, s.fx.z * exp(-dot(from, from)));
         m.pool = mix(m.pool, s.more.w, w);
         m.limit = mix(m.limit, s.touch.z, w);
+        m.fine = mix(m.fine, s.page.x, w);
         m.reach = max(m.reach, s.fx.x);
         m.swell = mix(m.swell, s.fx.z / 0.16, w);
         // Not of the nearest alone: a drop that is only coming would take away the shadow of the
@@ -342,9 +347,24 @@ fn matter(p: vec2<f32>) -> Matter {
     return m;
 }
 
+// The lens of a small piece looks farther than the page is copied, and past the edge of the window.
+// There it sees the page in a mirror. The last row drawn on and on would be a smear.
+fn mirrored(p: vec2<f32>) -> vec2<f32> {
+    let lo = g.copied.xy;
+    let hi = g.copied.zw;
+    return max(hi - abs(hi - lo - abs(p - lo)), lo);
+}
+
 fn look_up(tex: texture_2d<f32>, p: vec2<f32>, share: f32) -> vec4<f32> {
-    let texel = clamp((p - g.region.xy) * share, vec2(0.5), g.region.zw * share - 0.5);
+    let texel = clamp((mirrored(p) - g.region.xy) * share, vec2(0.5), g.region.zw * share - 0.5);
     return textureSampleLevel(tex, smp, texel / vec2<f32>(textureDimensions(tex)), 0.0);
+}
+
+// The page in all its pixels. The other textures have half of them at most.
+fn exactly(p: vec2<f32>) -> vec4<f32> {
+    let at = clamp(mirrored(p), g.copied.xy + 0.5, g.copied.zw - 0.5) - g.origin;
+    let s = textureSampleLevel(page, smp, at / vec2<f32>(textureDimensions(page)), 0.0);
+    return vec4(select(s.rgb, decode(s.rgb), g.encoded > 0.5), s.a);
 }
 
 // The colour of what is there, however little of it.
@@ -352,11 +372,14 @@ fn colour_of(s: vec4<f32>) -> vec3<f32> {
     return s.rgb / max(s.a, 1e-3);
 }
 
-fn behind(p: vec2<f32>, softness: f32) -> vec4<f32> {
-    if (softness <= 0.001) { return look_up(sharp, p, 0.5); }
-    let soft = look_up(frost, p, 0.5);
-    if (softness >= 0.999) { return soft; }
-    return mix(look_up(sharp, p, 0.5), soft, softness);
+// The page: `fine` of it in all its pixels and the rest in half of them, and `softness` of frost.
+fn behind(p: vec2<f32>, softness: f32, fine: f32) -> vec4<f32> {
+    if (softness >= 0.999) { return look_up(frost, p, 0.5); }
+    var s = vec4(0.0);
+    if (fine < 0.999) { s = look_up(sharp, p, 0.5); }
+    if (fine > 0.001) { s = mix(s, exactly(p), fine); }
+    if (softness <= 0.001) { return s; }
+    return mix(s, look_up(frost, p, 0.5), softness);
 }
 
 // How far toward the middle frosted glass takes the picture from, `inside` pixels from the edge.
@@ -510,9 +533,11 @@ fn noise(p: vec2<f32>) -> f32 {
     // Frosted glass is mostly frost at the rim: the lens stretches the picture there, and fine lines
     // would streak. Liquid glass squeezes it, and takes the mean over what a pixel covers instead.
     let softness = mix(m.more.z, 0.75 * (1.0 - liquid), turn * g.lens);
+    // Where the lens squeezes the page, half of its pixels are enough.
+    let fine = m.fine * (1.0 - turn);
     var c = vec3(0.0);
     if (u <= 0.02 || g.lens <= 0.0) {
-        c = colour_of(behind(p, softness));
+        c = colour_of(behind(p, softness, fine));
     } else {
         let shift = shift_at(inside, m) * g.lens;
         // What this pixel covers of the picture, along the bend.
@@ -524,7 +549,7 @@ fn noise(p: vec2<f32>) -> f32 {
         for (var i = 0; i < 9; i++) {
             let t = (f32(i) - 4.0) / 4.0;
             let w = vec3(max(0.0, 0.62 - t), 1.0 - 0.75 * abs(t), max(0.0, 0.62 + t));
-            let s = behind(p - f.n * (shift + t * (fan + wide * 0.6)), softness);
+            let s = behind(p - f.n * (shift + t * (fan + wide * 0.6)), softness, fine);
             sum += s.rgb * w;
             all += s.a * w;
         }

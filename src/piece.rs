@@ -859,6 +859,9 @@ impl Piece {
                 look.soft.max(look.words() * scatter(2.0 * place.short())),
                 look.pool,
             ],
+            // Under words the page is a little softer than they are, or a line of its own would
+            // lie in one plane with them. Under a symbol it is as clear as it can be.
+            page: [1.0 - look.words(), 0.0, 0.0, 0.0],
         }
     }
 }
