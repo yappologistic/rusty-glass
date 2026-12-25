@@ -241,7 +241,7 @@ impl<'a> Common<'a> {
         // A fill of its own changes, and on bare glass a film lies over it.
         let [hover, pressed] = match own {
             Some((fill, ink)) => [state::HOVER, state::PRESSED].map(|v| state::layer(fill, ink, v)),
-            None => [ground.film(state::HOVER), ground.pressed()],
+            None => [ground.hovered(), ground.pressed()],
         };
         // `DisabledContainerOpacity`: what had a fill keeps a grey one.
         let filled = self.color != Role::Surface || self.checked == Some(true);

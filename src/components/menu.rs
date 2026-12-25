@@ -445,9 +445,9 @@ fn line(
         (None, true) => el.color(ground.quiet()),
         (None, false) => el.live_text_color(ground.ink()),
     };
-    let shade = |share: f32| match chosen {
-        Some((fill, ink)) => state::layer(fill, ink, share),
-        None => ground.film(share),
+    let [hover, pressed] = match chosen {
+        Some((fill, ink)) => [state::HOVER, state::PRESSED].map(|v| state::layer(fill, ink, v)),
+        None => [ground.hovered(), ground.pressed()],
     };
     let ring = chosen.map_or_else(|| ground.quiet(), |(_, ink)| ink);
     // A line that is in force says so with a sign as well as with its colour (`Menu.kt`,
@@ -511,9 +511,7 @@ fn line(
     if item.disabled {
         return line;
     }
-    line = line
-        .hover_fill(shade(state::HOVER))
-        .press_fill(shade(state::PRESSED));
+    line = line.hover_fill(hover).press_fill(pressed);
     match press {
         Some(press) => line.on_press(press),
         None => line,

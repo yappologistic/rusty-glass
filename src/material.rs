@@ -389,22 +389,34 @@ impl Look {
     ) -> Film {
         let share = share.clamp(0.0, 1.0);
         let below = self.beneath(under);
-        (0..=100_u8)
-            .map(|percent| {
-                let alpha = share + (1.0 - share) * f32::from(percent) / 100.0;
-                Film {
-                    colour: colour::mix(self.tone, self.ink, share / alpha.max(1e-3)),
-                    alpha,
-                }
-            })
-            .find(|film| {
-                let mut found = below.iter().flat_map(|under| film.over(*under));
-                found.all(|under| colour::contrast(under, read) >= floor)
-            })
-            .unwrap_or_else(|| Film {
-                colour: self.fill(share),
-                alpha: 1.0,
-            })
+        let film = |alpha: f32| Film {
+            colour: colour::mix(self.tone, self.ink, share / alpha.max(1e-3)),
+            alpha,
+        };
+        let holds = |film: &Film| {
+            let mut found = below.iter().flat_map(|under| film.over(*under));
+            found.all(|under| colour::contrast(under, read) >= floor)
+        };
+        let thin = film(share);
+        if holds(&thin) {
+            return thin;
+        }
+        let mut best = Film {
+            colour: self.fill(share),
+            alpha: 1.0,
+        };
+        // Seven halves are one percent. More of the tone never makes it worse.
+        let (mut low, mut high) = (share, 1.0);
+        for _ in 0..7 {
+            let middle = film(f32::midpoint(low, high));
+            if holds(&middle) {
+                high = middle.alpha;
+                best = middle;
+            } else {
+                low = middle.alpha;
+            }
+        }
+        best
     }
 
     /// All that can lie under a thing on the glass with `film` over it: the darkest and the

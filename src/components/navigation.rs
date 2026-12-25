@@ -5,7 +5,7 @@ use std::fmt;
 use rune::{Direction, El, Icon, Live, Tx};
 
 use super::Ground;
-use crate::material3::{Role, Scheme, state, type_scale};
+use crate::material3::{Role, Scheme, type_scale};
 use crate::piece::length;
 use crate::{Group, Selection};
 
@@ -81,7 +81,7 @@ impl<'a> Places<'a> {
             .label(&*self.label)
             .thickness(thickness)
             .marker(fill, ink)
-            .hover(ground.film(state::HOVER))
+            .hover(ground.hovered())
             .ring(ground.line());
         marks = if vertical {
             marks.vertical()

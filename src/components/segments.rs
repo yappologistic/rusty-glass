@@ -6,7 +6,7 @@ use rune::{Direction, El, Icon, Tx};
 
 use super::navigation::{directed, direction};
 use super::{Ground, TARGET};
-use crate::material3::{Role, Scheme, state, type_scale};
+use crate::material3::{Role, Scheme, type_scale};
 use crate::piece::length;
 use crate::{Group, Selection};
 
@@ -143,7 +143,7 @@ impl<'a> Segments<'a> {
             .thickness(HEIGHT)
             .target(TARGET)
             .marker(fill, ink)
-            .hover(ground.film(state::HOVER))
+            .hover(ground.hovered())
             .ring(ground.line());
         for item in self.items {
             let name = item.label.clone();

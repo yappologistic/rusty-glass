@@ -1,5 +1,7 @@
 //! What a control on glass has to know of the glass.
 
+use std::cell::OnceCell;
+
 use rune::{Color, El, Live};
 
 use crate::colour::{self, Encoded};
@@ -47,6 +49,9 @@ pub struct Ground<'a> {
     ink: Live<Color>,
     /// The look of an opaque page. Glass has one that depends on the conditions.
     page: Option<Look>,
+    /// Its quiet ink and its films of the pointer and of a press, once something asks for them. All
+    /// that lies on one bar has the same.
+    layers: OnceCell<(Encoded, [Film; 2])>,
     /// Whether it is a bar that stands, which has no room for anything long that lies.
     standing: bool,
 }
@@ -104,6 +109,7 @@ impl<'a> Ground<'a> {
             glass,
             ink: ink.clone(),
             page: None,
+            layers: OnceCell::new(),
             standing: false,
         }
     }
@@ -131,15 +137,16 @@ impl<'a> Ground<'a> {
     /// A quieter ink for second lines. It can be read on a [`fill`](Self::fill) and on a
     /// [`film`](Self::film) as well.
     pub fn quiet(&self) -> Color {
-        colour::decode(quiet(&self.look()))
+        let (quiet, _) = self.layers();
+        colour::decode(quiet)
     }
 
     /// Material's state layer on glass, such as [`state::HOVER`]: `share` of the ink as a film that
     /// lets the glass through. It has as much of the tone in it as ink needs to be read there, a
     /// [`quiet`](Self::quiet) one too.
     pub fn film(&self, share: f32) -> Color {
-        let look = self.look();
-        look.film(share, (quiet(&look), look.floor), None).color()
+        let (look, (quiet, _)) = (self.look(), self.layers());
+        look.film(share, (quiet, look.floor), None).color()
     }
 
     /// An opaque surface with `share` of the ink in it, for what must not show what is under it.
@@ -179,6 +186,10 @@ impl<'a> Ground<'a> {
         self.seen(color, SYMBOL_CONTRAST * LIGHT, 0.0)
     }
 
+    fn layers(&self) -> (Encoded, [Film; 2]) {
+        *self.layers.get_or_init(|| layers(&self.look()))
+    }
+
     fn look(&self) -> Look {
         self.page
             .unwrap_or_else(|| Air::from(&self.env).look(&self.glass))
@@ -191,7 +202,7 @@ impl<'a> Ground<'a> {
         if self.env.increased_contrast {
             return colour::decode(look.ink);
         }
-        let [hover, press] = layers(&look);
+        let (_, [hover, press]) = self.layers();
         let hovered = look.beneath(Some(hover));
         let held = hovered.map(|under| press.over(under));
         let under = hovered.iter().chain(held.as_flattened());
@@ -222,9 +233,15 @@ impl Ground<'_> {
         look.film(TRACK, (look.ink, SYMBOL_CONTRAST), None).color()
     }
 
+    /// The layer of the pointer.
+    pub(super) fn hovered(&self) -> Color {
+        let (_, [hover, _]) = self.layers();
+        hover.color()
+    }
+
     /// The layer of a press. It lies over that of the pointer, as in `Ripple.kt`, which draws both.
     pub(super) fn pressed(&self) -> Color {
-        let [_, press] = layers(&self.look());
+        let (_, [_, press]) = self.layers();
         press.color()
     }
 
@@ -274,15 +291,12 @@ impl Ground<'_> {
     }
 }
 
-fn quiet(look: &Look) -> Encoded {
-    colour::encode(look.ink_at(QUIET, &[look.fill(state::PRESSED)]))
-}
-
-/// The film under the pointer, and that of a press over it.
-fn layers(look: &Look) -> [Film; 2] {
-    let read = (quiet(look), look.floor);
-    let hover = look.film(state::HOVER, read, None);
-    [hover, look.film(state::PRESSED, read, Some(hover))]
+/// The quiet ink, the film under the pointer, and that of a press over it.
+fn layers(look: &Look) -> (Encoded, [Film; 2]) {
+    let quiet = colour::encode(look.ink_at(QUIET, &[look.fill(state::PRESSED)]));
+    let hover = look.film(state::HOVER, (quiet, look.floor), None);
+    let press = look.film(state::PRESSED, (quiet, look.floor), Some(hover));
+    (quiet, [hover, press])
 }
 
 /// What an accent has to spare for the light that lies on the glass as it is drawn.

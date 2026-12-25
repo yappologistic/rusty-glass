@@ -92,7 +92,7 @@ impl Switch {
             let track = ground.accent(scheme.primary);
             (track, track, large)
         } else {
-            (ground.film(state::HOVER), quiet, small)
+            (ground.hovered(), quiet, small)
         };
         // At rest, and under the pointer or with the keyboard: `SelectedHoverHandleColor` and
         // `UnselectedHoverHandleColor`, which are those of focus and press as well.
