@@ -150,7 +150,7 @@ impl Group<'_> {
         } else {
             1.0
         };
-        let under = self.backdrop.get_bgra(x, y).filter(|_| clip > 0.0)?;
+        let under = self.backdrop.get_bgra(x, y)?;
         // Glass shows what is behind it, and where nothing is it is not to be seen.
         let [.., there] = under;
         if there == 0 {

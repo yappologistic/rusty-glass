@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use rune::{El, IntoPressHandler, LiveRegion, TxHandler};
+use rune::{El, IntoPressHandler, TxHandler};
 
 use super::fab::CLOSE;
 use super::{Button, Ground, IconButton, TARGET};
@@ -177,7 +177,7 @@ impl<'a> Snackbar<'a> {
             .child(content)
             .el()
             .w(self.width)
+            // Read out when it comes, and after what is being said.
             .role("status")
-            .live_region(LiveRegion::Polite)
     }
 }

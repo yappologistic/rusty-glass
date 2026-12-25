@@ -1,12 +1,12 @@
 //! Lines that could be broken with no test noticing. They run without a graphics card.
 
-use rune::{Cx, El, Key, TextEdit};
+use rune::{Color, Cx, El, Icon, Key, TextEdit};
 use rusty_glass::components::{
-    ButtonGroup, Fab, FabMenu, IconButton, SearchBar, Segments, Size, Slider, Snackbar,
-    SplitButton, Switch, Toolbar,
+    ButtonGroup, Fab, FabMenu, IconButton, Menu, MenuItem, NavigationBar, SearchBar, Segments,
+    Size, Slider, Snackbar, SplitButton, Switch, Toolbar,
 };
 use rusty_glass::material3::Scheme;
-use rusty_glass::{Glass, Group, Stage};
+use rusty_glass::{Edge, Glass, Group, Stage, scroll_edge};
 
 use crate::audit::{SIGN, at, focused, rect, scheme};
 use crate::history::{Bare, FRAME, SIZE};
@@ -21,6 +21,7 @@ struct State {
     show: Option<Show>,
     on: bool,
     value: f32,
+    chosen: u8,
     words: TextEdit,
 }
 
@@ -176,25 +177,34 @@ fn a_handle_is_where_the_hand_is_in_the_next_frame() {
     });
     let [x, y, w, h] = rect(&rig, "slider", "Level");
     let y = y + h * 0.5;
-    rig.runtime.pointer_move(x + 60.0, y);
-    rig.runtime.pointer_down(x + 60.0, y);
-    rig.rest();
-    rig.runtime.pointer_move(x + w - 60.0, y);
-    rig.frame(FRAME);
-    let places = |rig: &Bare<State>| -> Vec<[f32; 4]> {
-        rig.runtime.elements().iter().map(|el| el.rect).collect()
+    // A handle that is held gets narrower, about its middle.
+    let place = |rig: &Bare<State>| {
+        let elements = rig.runtime.elements();
+        let handle = elements
+            .iter()
+            .find(|el| el.rect[3].to_bits() == 44.0_f32.to_bits());
+        let [x, _, w, _] = handle.unwrap().rect;
+        x + w * 0.5
     };
-    let next = places(&rig);
-    rig.rest();
-    assert_eq!(next, places(&rig), "it is still on its way");
+    // A press brings it there as a drag does.
+    for (across, down) in [(60.0, true), (w - 60.0, false)] {
+        rig.runtime.pointer_move(x + across, y);
+        if down {
+            rig.runtime.pointer_down(x + across, y);
+        }
+        rig.frame(FRAME);
+        let next = place(&rig);
+        rig.rest();
+        assert!((next - place(&rig)).abs() < 0.1, "it is still on its way");
+    }
     // The keys let it glide.
     rig.runtime.pointer_up(x + w - 60.0, y);
     rig.rest();
     rig.key(Key::Home);
     rig.frame(FRAME);
-    let next = places(&rig);
+    let next = place(&rig);
     rig.rest();
-    assert_ne!(next, places(&rig));
+    assert!((next - place(&rig)).abs() > 1.0);
 }
 
 #[test]
@@ -323,4 +333,149 @@ fn glass_ends_at_the_round_corner_of_what_holds_it() {
         [[300.0, 200.0], [26.0, 26.0], [80.0, 80.0]].map(|[x, y]| at(&picture, x, y));
     assert!(far([page, corner]) < 3, "{corner:?} on {page:?}");
     assert!(far([page, inside]) > 40);
+}
+
+/// The end of a list above is that below, upside down.
+#[test]
+fn a_soft_end_is_the_same_at_either_end() {
+    let view = |state: &State, _: &mut Cx<State>| {
+        let edge = if state.on { Edge::Top } else { Edge::Bottom };
+        let page = rune::el().w_full().h_full().fill(Color::BLACK);
+        page.child(scroll_edge(edge, Color::WHITE, 120.0, 20.0))
+    };
+    let ends = [true, false].map(|on| {
+        let state = State {
+            on,
+            ..State::default()
+        };
+        let mut rig = Bare::new(state, view, |state| &state.stage);
+        rig.rest();
+        rig.paint(0.0, true)
+    });
+    let [top, bottom] = ends.map(|picture| {
+        let rows = (0..240_u8).map(|y| at(&picture, 180.0, f32::from(y))[0]);
+        rows.collect::<Vec<_>>()
+    });
+    assert!(top[0] > 253 && top[130] < 2, "{} {}", top[0], top[130]);
+    for (y, (above, below)) in top.iter().zip(bottom.iter().rev()).enumerate() {
+        assert!(above.abs_diff(*below) <= 2, "{above} and {below} at {y}");
+    }
+}
+
+/// Before it is pressed, glass that answers is a little denser and has more light on its rim.
+#[test]
+fn glass_answers_the_pointer_in_its_middle_and_on_its_rim() {
+    let mut rig = window(false, |_, scheme, group| {
+        let piece = group.piece("one", scheme.glass()).size(100.0, 80.0).pill();
+        piece.label("one").on_press(|_: &mut State| {}).el()
+    });
+    let [x, y, w, h] = rect(&rig, "button", "one");
+    let points = [[x + w * 0.5, y + h * 0.5], [x + w * 0.5, y + 1.0]];
+    let look = |rig: &mut Bare<State>| {
+        let picture = rig.paint(0.0, true);
+        points.map(|[x, y]| at(&picture, x, y))
+    };
+    let rest = look(&mut rig);
+    rig.runtime.pointer_move(x + w * 0.5, y + h * 0.5);
+    rig.rest();
+    let over = look(&mut rig);
+    for (part, (rest, over)) in ["middle", "rim"].iter().zip(rest.iter().zip(over)) {
+        assert_ne!(*rest, over, "the {part}");
+    }
+}
+
+/// Where the marker of three choices is from and to, on a line through it above the words.
+fn marked(rig: &mut Bare<State>) -> Option<[f32; 2]> {
+    let [_, y, _, h] = rect(rig, "radio", "one");
+    let picture = rig.paint(0.0, true);
+    let dark = |x: &u16| at(&picture, f32::from(*x), y + h * 0.25)[0] < 110;
+    let found: Vec<u16> = (0..360).filter(dark).collect();
+    Some([f32::from(*found.first()?), f32::from(*found.last()?)])
+}
+
+/// The edge in front runs ahead, so on its way the marker is longer, whichever way it goes. It
+/// stays on its glass, and one that was away appears where it is wanted.
+#[test]
+fn a_marker_stretches_toward_its_place_and_appears_in_it() {
+    let mut rig = window(false, |state, scheme, group| {
+        let mut choices = Segments::new(scheme, "span", "Span", usize::from(state.chosen));
+        for name in ["one", "two", "three"] {
+            choices = choices.item(name);
+        }
+        choices.on_choose(group, |_: &mut State, _, _| {})
+    });
+    let long = |[from, to]: [f32; 2]| to - from;
+    let first = marked(&mut rig).unwrap();
+    for (chosen, place) in [(2, "three"), (0, "one")] {
+        rig.runtime.update(|state, _| state.chosen = chosen);
+        let mut most = 0.0_f32;
+        for _ in 0..60 {
+            rig.frame(FRAME);
+            let now = marked(&mut rig).unwrap();
+            most = most.max(long(now));
+            assert!(
+                now[0] > first[0] - 5.0 && now[1] < first[1] + 197.0,
+                "{now:?}"
+            );
+        }
+        assert!(most > long(first) + 12.0, "to {place}: {most}");
+    }
+    rig.runtime.update(|state, _| state.chosen = 9);
+    rig.rest();
+    rig.runtime.update(|state, _| state.chosen = 2);
+    // It fades in, so the first frames are without one.
+    let mut from = Vec::new();
+    for _ in 0..40 {
+        rig.frame(FRAME);
+        from.extend(marked(&mut rig).map(|[from, _]| from));
+    }
+    let at_rest = first[0] + 192.0;
+    assert!(
+        from.len() > 20 && from.iter().all(|x| (x - at_rest).abs() < 8.0),
+        "{from:?}"
+    );
+}
+
+/// A place that is chosen has the icon for it.
+#[test]
+fn the_place_one_is_at_has_the_icon_for_it() {
+    static HOLLOW: Icon = Icon {
+        name: "hollow",
+        view: 24.0,
+        body: r#"<path d="M4 4h16v2H4z"/>"#,
+    };
+    let mut rig = window(false, |state, scheme, group| {
+        let mut bar = NavigationBar::new(scheme, "bar", "Bar", usize::from(state.on));
+        for name in ["one", "two"] {
+            bar = bar.item(&HOLLOW, &SIGN, name);
+        }
+        bar.on_choose(group, |_: &mut State, _, _| {})
+    });
+    let mut signs = |on: bool| {
+        rig.runtime.update(|state, _| state.on = on);
+        rig.rest();
+        let places = ["one", "two"].map(|name| rect(&rig, "radio", name));
+        let picture = rig.paint(0.0, true);
+        // The middle of the icon against what is beside it.
+        places.map(|[x, y, w, _]| {
+            let sign = |beside: f32| at(&picture, x + w * 0.5 + beside, y + 18.0);
+            far([sign(0.0), sign(18.0)]) > 60
+        })
+    };
+    assert_eq!(signs(false), [true, false]);
+    assert_eq!(signs(true), [false, true]);
+}
+
+/// The keys that do the same are written beside a line, and a screen reader says them after it.
+#[test]
+fn the_hint_of_a_line_is_said() {
+    let rig = window(true, |state, scheme, group| {
+        Menu::new(scheme, "menu", sign(scheme, "more"), state.on)
+            .item(MenuItem::new("Undo").hint("Ctrl+Z"))
+            .on_choose(|_: &mut State, _, _| {})
+            .el(group)
+    });
+    let nodes = rig.runtime.accessibility_tree().nodes;
+    let line = nodes.iter().find(|(_, node)| node.label() == Some("Undo"));
+    assert_eq!(line.unwrap().1.description(), Some("Ctrl+Z"));
 }

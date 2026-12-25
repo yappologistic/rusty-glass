@@ -90,6 +90,7 @@ const DIM: f32 = 0.36;
 const SOLID: f32 = 0.95;
 /// Density of prominent glass at full strength, regular and icon.
 const FULL_PROMINENT: [f32; 2] = [0.55, 0.40];
+
 /// What sets a stage of the material apart from the frosted one. The rest is the same.
 #[derive(Clone, Copy)]
 struct Clearer {
@@ -450,19 +451,13 @@ impl Glass {
         }
     }
 
-    /// The look of a page that has `color` all over and no light in it.
+    /// The look of a page that has `color` all over and no light in it. The glass is made of that
+    /// colour, so its ink can be read there: a tone too light for glass only helps a dark ink.
     pub(crate) fn opaque(&self, color: Color) -> Look {
-        let tone = colour::encode(color);
-        let look = self.look.solid();
         Look {
-            tone,
-            ink: if colour::contrast(tone, look.ink) < BODY_CONTRAST {
-                colour::pole(tone)
-            } else {
-                look.ink
-            },
+            tone: colour::encode(color),
             density: 1.0,
-            ..look
+            ..self.look.solid()
         }
     }
 

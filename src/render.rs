@@ -1184,6 +1184,41 @@ pub(crate) mod screens {
         assert!(ready().is_none());
     }
 
+    /// Solid glass with neither rim nor lens is all that nothing can be seen through.
+    #[test]
+    fn the_blur_is_made_wherever_a_pixel_shows_it() {
+        let solid = Shape {
+            tone: [0.0, 0.0, 0.0, 1.0],
+            fx: [0.0, 1.0, 0.0, 0.0],
+            ..Shape::default()
+        };
+        let plain = Style {
+            lens: 0.0,
+            liquid: 0.0,
+            rim: 0.0,
+            shadow: 1.0,
+            border: 1.0,
+            frost: 8.0,
+            around: 8.0,
+        };
+        let shows = |shape: Shape, style: Style| {
+            shows_frost(&Draw {
+                slot: 0,
+                shapes: vec![solid, shape],
+                style,
+                asks: Vec::new(),
+            })
+        };
+        assert!(!shows(solid, plain));
+        let mut thin = solid;
+        thin.tone[3] = 0.95;
+        let mut coming = solid;
+        coming.fx[1] = 0.5;
+        assert!(shows(thin, plain) && shows(coming, plain));
+        assert!(shows(solid, Style { lens: 0.1, ..plain }));
+        assert!(shows(solid, Style { rim: 0.1, ..plain }));
+    }
+
     #[test]
     fn groups_get_textures_of_about_their_own_size() {
         let Some(gpu) = Gpu::test_headless() else {

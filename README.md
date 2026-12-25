@@ -12,9 +12,9 @@ interface framework that draws on the GPU.
 </picture>
 
 [Why both](#why-both) · [Install](#install) · [Quick start](#quick-start) ·
-[When glass](#when-glass-when-material) · [Components](#components) · [Materials](#materials) · [How much glass](#how-much-glass) · [Material
-3](#material-3) · [Motion](#motion) · [Accessibility](#accessibility) · [Performance](#performance)
-· [Limits](#known-limits)
+[When glass](#when-glass-when-material) · [Components](#components) · [Materials](#materials) ·
+[How much glass](#how-much-glass) · [Material 3](#material-3) · [Motion](#motion) ·
+[Accessibility](#accessibility) · [Performance](#performance) · [Limits](#known-limits)
 
 ## Why both
 
@@ -59,6 +59,11 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958
 
 It needs Rust 1.100 or later. On Linux, Rune opens windows with [two small
 libraries](https://github.com/anomalyco/rune/blob/fe9b5cfd5409a32d66958d3ecad4645197ae2c75/crates/rune/README.md#linux-system-packages).
+
+Both are young. Rune calls itself pre-release, and Rusty Glass has no release yet: names and looks
+can still change, and the [changelog](CHANGELOG.md) says when they do. Cargo stays at the commit in
+your `Cargo.lock` until you run `cargo update`. Rusty Glass is developed and tested on Linux. Rune
+runs on macOS, Windows and other systems too, but the glass has not been tested there.
 
 ## Quick start
 
@@ -127,8 +132,8 @@ from:
 
 An app draws a picture of itself, without a window, when it is started with `-- --snap app.png`.
 
-Glass takes some arithmetic in every frame. If your debug builds stutter, let Cargo optimise what
-they depend on. It is compiled once:
+Glass takes some arithmetic in every frame. If your debug builds stutter, let Cargo optimise your
+dependencies. They are compiled only once:
 
 ```toml
 [profile.dev.package."*"]
@@ -181,6 +186,7 @@ its press, its light and its shadow. What lies on glass is opaque, so there is n
 | `Menu` | a list of actions or choices that opens out of its button |
 | `Snackbar` | a message that comes out of a bar, with one answer |
 | `Slider`, `Switch` | a value, and on or off, on a bar of glass or a solid page |
+| `Progress` | how far work is, or that it goes on, as a bar or a ring, on glass or a solid page |
 | `tooltip` | the name of a button that has only a symbol |
 
 A toolbar whose button parts from it while nothing is selected:
@@ -268,14 +274,14 @@ let button = scheme.glass_icon_prominent(); // the accent, for one symbol
 let delete = scheme.fill(Role::Error).glass().prominent();
 ```
 
-The colours match those of Google's
-[material-color-utilities](https://github.com/material-foundation/material-color-utilities) bit for
-bit, which a test checks in 120 schemes. The rest of the module holds Material's published tokens:
+The colours are exactly those of Google's
+[material-color-utilities](https://github.com/material-foundation/material-color-utilities), which a
+test checks in 120 schemes. The rest of the module holds Material's published tokens:
 
 | Item | What it holds |
 |---|---|
 | `type_scale` | fifteen styles, and the emphasized set |
-| `shape` | corner radii, and the radius for a corner inside of another |
+| `shape` | corner radii, and the radius for a corner inside another |
 | `MotionScheme` | the expressive and the standard springs |
 | `Elevation`, `state` | shadows, and layers for hover, focus and press on opaque surfaces |
 | `WindowClass` | what a layout does with its width: panes, how wide, and margins |
@@ -288,8 +294,8 @@ bit, which a test checks in 120 schemes. The rest of the module holds Material's
 </picture>
 
 The app keeps one `bool` for each piece and passes it to `Piece::shown`. The `Stage` does the rest.
-It steps every spring once a frame without running the view again, and any motion can be turned
-round half way and goes on with the speed it has.
+It steps every spring once a frame without running the view again. Any motion can turn round half
+way, and carries its speed over.
 
 - `behind` lets a piece come out of another one, joined to it on the way.
 - `behind` with `opens` makes a menu: a drop leaves the button and spreads to a panel.
@@ -301,8 +307,9 @@ on into them.
 
 ## Accessibility
 
-- **Contrast** is part of the material: 4.5 to 1 under text and 3 to 1 under symbols, the numbers of
-  [WCAG 2.2](https://www.w3.org/TR/WCAG22/#contrast-minimum), for every scheme and strength.
+- **Contrast** is part of the material: 4.5 to 1 under text and 3 to 1 under symbols, the least that
+  [WCAG 2.2](https://www.w3.org/TR/WCAG22/#contrast-minimum) asks for, in every scheme and at every
+  strength.
 - **Reduced transparency** makes glass nearly solid. **Increased contrast** makes it solid, with an
   outline. **Reduced motion** lets pieces fade where they stand. `Env::of` reads all three from the
   system, and they win over `Env::strength`.
@@ -312,15 +319,15 @@ on into them.
   so one of them shows over any picture.
 - **Screen readers** get a role and a name from every component, and from `Piece::label` for glass
   of your own.
-- **Targets** are at least 48 points in every component, also where less is seen.
+- **Targets** are at least 48 points in every component, even where less can be seen.
 
 ## Performance
 
 - At rest, glass asks for no frames: a still window draws nothing.
 - While something moves, the view does not run again. Springs step once a frame, and what stands on
   the glass follows them through Rune's live values.
-- A group costs one blur, over its own part of the window, and one draw. Frames are cheaper the less
-  of the window is glass.
+- A group costs one blur, over its own part of the window, and one draw. The less of the window is
+  glass, the cheaper the frame.
 - What is kept is bounded. Textures follow the size of the glass, and go when the window is hidden.
 - `rusty_glass::warm()` starts the graphics device while the app still reads its files. A window
   that opens before the device is there shows its glass all the same, painted by the processor.
@@ -339,11 +346,12 @@ its numbers only with others from the same computer.
 
 - Glass and what stands on it move together, one frame after the input that moves them.
 - A group shows at most 16 pieces as glass. Any more are painted opaque.
-- `NavigationBar` and `Segments` cannot see that a window is read from right to left. Tell them with
-  `right_to_left`. All other components turn by themselves.
-- Light glass stays light and dark glass dark, unless a piece is told to turn with the page, with
-  `Piece::adapts`. It learns how bright the page is a frame or two late, so it first stands there in
-  its own glass. Where the app knows the colour behind, `Glass::suited` chooses at once.
+- The heights of components are Material's and do not grow with the text in them. Hand the text size
+  of the system to Rune's `Cx::zoom`, which enlarges everything together.
+- Light glass stays light and dark glass dark, unless a piece or a button is told to turn with the
+  page, with `adapts`. It learns how bright the page is a frame or two late, so a new one first
+  stands there in its own glass. Where the app knows the colour behind, `Glass::suited` chooses at
+  once.
 - Without a GPU the glass has its colours, light and shadow, but does not bend or blur.
 
 ## Checks

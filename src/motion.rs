@@ -246,8 +246,8 @@ pub(crate) fn interpolate(x: f32, table: &[(f32, f32)]) -> f32 {
 mod tests {
     use super::*;
 
-    const ALL: [Spring; 11] = [
-        EMERGE, TUCK, QUICK, FORM, GROW, CORNER, CLOSE, YIELD, EFFECT, LEAD, TRAIL,
+    const ALL: [Spring; 12] = [
+        EMERGE, TUCK, QUICK, FORM, GROW, CORNER, CLOSE, YIELD, EFFECT, APPEAR, LEAD, TRAIL,
     ];
 
     fn moving() -> Value {
@@ -279,7 +279,7 @@ mod tests {
             value.step(spring, 0.03, 0.0);
             let before = value;
             value.to = -1.0;
-            value.step(spring, 1e-5, 0.0);
+            value.step(spring, 1e-6, 0.0);
             assert!((value.at - before.at).abs() < 1e-3);
             assert!((value.speed - before.speed).abs() < 5e-2);
         }

@@ -651,9 +651,9 @@ fn noise(p: vec2<f32>) -> f32 {
     e = e + (vec3(1.0) - e) * gather;
     // On a page as bright as the glass no light can be seen. What draws a real drop there is the
     // thin dark line in which it bends the page away.
-    let fine = exp(-pow((inside - 0.4 * k) / (0.7 * k), 2.0)) * bright * pale * mix(0.6, 1.0, liquid) * g.rim * presence;
-    e = e + (tint - e) * clamp(light * 1.25, 0.0, 1.0) * (1.0 - fine);
-    e -= 0.10 * fine * (1.25 - 0.5 * facing);
+    let hairline = exp(-pow((inside - 0.4 * k) / (0.7 * k), 2.0)) * bright * pale * mix(0.6, 1.0, liquid) * g.rim * presence;
+    e = e + (tint - e) * clamp(light * 1.25, 0.0, 1.0) * (1.0 - hairline);
+    e -= 0.10 * hairline * (1.25 - 0.5 * facing);
 
     // Light glass has little room above it, and takes less.
     if (m.glow > 0.0005) {

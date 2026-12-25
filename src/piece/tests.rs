@@ -90,6 +90,9 @@ fn numbers(body: Option<Body>, tucked: [f32; 2]) -> [f32; 5] {
 fn ink_can_be_read_at_every_moment_of_a_colour_change() {
     let mut dice = Dice(7);
     let neutral = (glass(), Glass::regular(Color::BLACK, Color::WHITE));
+    // Two tones that carry black, and half way between them one that does not.
+    let [red, green] = [0x00ff_0000, 0x0000_9a00]
+        .map(|tone| Glass::regular(Color::srgb(tone), Color::BLACK).prominent());
     let mut icon = false;
     let random = std::iter::repeat_with(|| {
         let mut one = || {
@@ -99,7 +102,7 @@ fn ink_can_be_read_at_every_moment_of_a_colour_change() {
         };
         (one(), one())
     });
-    for (from, to) in std::iter::once(neutral).chain(random.take(200)) {
+    for (from, to) in [neutral, (red, green)].into_iter().chain(random.take(200)) {
         for step in 0..=160_u16 {
             let look = blend(&from.look, &to.look, f32::from(step) / 160.0);
             let contrast = look.worst(look.ink);
@@ -210,6 +213,64 @@ fn a_piece_leaves_no_colour_of_its_own_at_home() {
         let (first, last) = (seen.first().unwrap(), seen.last().unwrap());
         assert!(apart(first) > 0.5, "{travel:?} has its own colour");
         assert!(apart(last) < 0.05, "{travel:?} ends as {last:?}");
+    }
+}
+
+/// The last of a row waits for its turn, and not when it is called back half way.
+#[test]
+fn a_piece_in_flight_turns_round_at_once() {
+    let env = Air::from(&Env::default());
+    let parent = piece(0.0, [64.0, 48.0], spec(None, true));
+    let parent = parent.as_parent(Pull::default());
+    let at = |shown| Spec {
+        turn: (0, 6),
+        ..spec(Some("parent"), shown)
+    };
+    let mut child = piece(170.0, [32.0, 48.0], at(false));
+    let far = |child: &Piece| {
+        let body = child.body(parent.as_ref(), Pull::default(), &env);
+        body.unwrap().place.centre[0]
+    };
+    child.update(at(true), &env);
+    for _ in 0..8 {
+        child.step(&env, FRAME, false, [0.0; 4]);
+    }
+    let turned = far(&child);
+    assert!((40.0..165.0).contains(&turned), "not on its way: {turned}");
+    child.update(at(false), &env);
+    // It carries its speed over, so it neither stands nor leaps.
+    child.step(&env, FRAME, false, [0.0; 4]);
+    let next = far(&child);
+    assert!((0.5..20.0).contains(&(next - turned)), "{turned} to {next}");
+    for _ in 0..120 {
+        child.step(&env, FRAME, false, [0.0; 4]);
+    }
+    let home = child.body(parent.as_ref(), Pull::default(), &env);
+    assert!(home.is_none(), "it is still at {home:?}");
+}
+
+/// With tight corners the bar and what leaves its side would have the outline of an octagon.
+#[test]
+fn a_bar_is_round_where_a_smaller_piece_leaves_it() {
+    let env = Air::from(&Env::default());
+    for (half, rounder) in [([24.0, 24.0], true), ([32.0, 48.0], false)] {
+        let parent = piece(0.0, [64.0, 48.0], spec(None, true));
+        let mut child = piece(130.0, half, spec(Some("parent"), false));
+        child.update(spec(Some("parent"), true), &env);
+        let mut most = 0.0_f32;
+        let mut last = 0.0;
+        for _ in 0..90 {
+            child.step(&env, FRAME, false, [0.0; 4]);
+            // What a closed row does to its bar is another matter.
+            let pull = Pull {
+                kept: 0.0,
+                ..pull(&parent, &child)
+            };
+            last = parent.body(None, pull, &env).unwrap().place.radii[0];
+            most = most.max(last);
+        }
+        assert_eq!(most > 40.0, rounder, "{half:?}: {most}");
+        assert!((last - 32.0).abs() < 0.01, "{half:?} ends at {last}");
     }
 }
 

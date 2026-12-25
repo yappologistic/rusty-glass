@@ -79,8 +79,107 @@ fn bars(page: usize) -> Option<Rig> {
     })
 }
 
+/// Upright stripes of five colours under one group that lies over the whole window.
+fn striped(all: Vec<El>, group: rusty_glass::Group) -> El {
+    let colours = [
+        0x00ef_476f,
+        0x00ff_d166,
+        0x0006_d6a0,
+        0x0011_8ab2,
+        0x0007_3b4c,
+    ];
+    let stripe = |colour| rune::el().size(7.0, SIZE.1).fill(Color::srgb(colour));
+    let row = rune::row().children(colours.into_iter().cycle().take(60).map(stripe));
+    let glass = group.el(rune::el().w_full().h_full().children(all));
+    rune::el()
+        .w_full()
+        .h_full()
+        .child(row.absolute(0.0, 0.0))
+        .child(glass.absolute(0.0, 0.0).w_full().h_full())
+}
+
+/// A small button in a wide group, and on page 1 with another one far away in it.
+fn company(state: &State) -> El {
+    let mut group = state.glass.group("company");
+    let mut place = |key: &str, x: f32| {
+        let piece = group.piece(key, state.quiet).size(48.0, 48.0).pill();
+        let piece = piece.label(key).on_press(|_: &mut State| {});
+        piece.el().absolute(x, 100.0)
+    };
+    let mut all = vec![place("near", 90.0)];
+    if state.page == 1 {
+        all.push(place("far", 340.0));
+    }
+    striped(all, group)
+}
+
+/// A panel over the stripes, `round` pixels farther to the right.
+fn shifted(state: &State) -> El {
+    let mut group = state.glass.group("shifted");
+    let piece = group.piece("panel", state.quiet).size(200.0, 160.0);
+    let right = 80.0 + f32::from(u8::try_from(state.round).unwrap());
+    let piece = piece.radius(24.0).el().absolute(right, 60.0);
+    striped(vec![piece], group)
+}
+
+const SIZE: (f32, f32) = (420.0, 300.0);
+
 mod screens {
     use super::*;
+
+    /// Under a press the lens looks farther than at rest. There has to be the picture that is
+    /// there, and not the last row of what happened to be copied, which other pieces decide.
+    #[test]
+    fn what_a_held_lens_shows_does_not_depend_on_other_pieces() {
+        let shot = |page| {
+            let mut rig = Rig::new(SIZE, 2.0, |s| (s.view, s.page) = (company, page))?;
+            let still = rig.picture();
+            rig.press("near");
+            rig.settle();
+            let held = rig.picture();
+            assert!(still != held, "it is not held");
+            Some(held)
+        };
+        let (Some(alone), Some(with)) = (shot(0), shot(1)) else {
+            return;
+        };
+        for y in 0..400 {
+            for x in 0..480 {
+                let (a, b) = (alone.pixel(x, y), with.pixel(x, y));
+                let same = a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 1);
+                assert!(same, "{a:?} and {b:?} at {x}, {y}");
+            }
+        }
+    }
+
+    /// The blur is made of coarse texels. If they moved with the glass, what is seen through it
+    /// would crawl.
+    #[test]
+    fn frost_stands_still_while_the_glass_over_it_moves() {
+        let Some(mut rig) = Rig::new(SIZE, 1.0, |s| {
+            s.view = shifted;
+            s.env = Some(Env {
+                strength: 0.25,
+                ..Env::default()
+            });
+        }) else {
+            return;
+        };
+        let mut shot = |round: usize| {
+            rig.stepper.update(|state, _| state.round = round);
+            rig.settle();
+            rig.picture()
+        };
+        let first = shot(0);
+        for round in 1..12 {
+            let next = shot(round);
+            for x in 160..230 {
+                // Not one step: over these stripes the crawl is one step, and an eye finds it.
+                let (a, b) = (first.pixel(x, 140), next.pixel(x, 140));
+                assert_eq!(a, b, "at {x} after {round}");
+            }
+        }
+    }
 
     #[test]
     fn a_page_that_changes_as_the_card_goes_is_read() {
@@ -175,8 +274,6 @@ mod screens {
             rig.collect();
         });
     }
-
-    const SIZE: (f32, f32) = (420.0, 300.0);
 
     #[test]
     fn the_past_of_the_painter_does_not_show() {
