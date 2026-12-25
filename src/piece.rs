@@ -40,6 +40,10 @@ const HOVER_RIM: f32 = 0.35;
 /// Strength of the glow under a press.
 const GLOW: f32 = 0.16;
 
+/// A piece that comes out of another one has its own colours from here on its way, and the other
+/// one's when it leaves.
+const SETTLED: f32 = 0.12;
+
 /// Glass that turns with the page does so when the luminance behind it is this many times past the
 /// one at which black and white are read equally well. Between the two a picture that moves would
 /// have it flicker.
@@ -255,6 +259,7 @@ pub(crate) struct Parent {
     pub now: Place,
     /// How much of its glass is there. One that is not glass, or away, still says where from.
     pub presence: f32,
+    pub look: Look,
 }
 
 /// A piece at one moment, in points.
@@ -267,6 +272,8 @@ pub(crate) struct Body {
     pub reach: f32,
     pub presence: f32,
     pub content: f32,
+    /// The look of the parent, and how much of its own look the piece has instead.
+    pub beside: Option<(Look, f32)>,
 }
 
 fn sub(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
@@ -738,6 +745,7 @@ impl Piece {
             rest,
             now: self.pulled_place(&rest, rest, pull),
             presence: self.presence.at.clamp(0.0, 1.0),
+            look: self.look(),
         })
     }
 
@@ -764,6 +772,12 @@ impl Piece {
             Some(parent) => self.travelling(&rest, parent, progress),
             None => forming(rest, progress, air.reduced_motion || self.appears()),
         };
+        // What is left of it at home shows at the seams between the parent and others that lie on
+        // it. In colours of its own it would be a line there, and go in one frame.
+        let theirs = 1.0 - motion::range(progress, 0.0, SETTLED);
+        body.beside = parent
+            .map(|parent| (parent.look, 1.0 - theirs * parent.presence))
+            .filter(|(_, own)| *own < 1.0);
         let place = &mut body.place;
         let [left, right, top, bottom] = self.give.map(|side| side.at);
         for (axis, from, to) in [(Axis::X, left, right), (Axis::Y, top, bottom)] {
@@ -876,6 +890,7 @@ impl Piece {
             reach: motion::soft_min(plan.reach, short * share),
             presence: 1.0,
             content: plan.content,
+            beside: None,
         }
     }
 
@@ -885,7 +900,10 @@ impl Piece {
 
     /// The piece as the shader takes it, in device pixels.
     pub(crate) fn shape(&self, body: &Body, scale: f32) -> Shape {
-        let look = self.look();
+        let look = match &body.beside {
+            Some((parent, own)) => blend(parent, &self.look(), *own),
+            None => self.look(),
+        };
         let place = &body.place;
         let origin = self.place.map_or([0.0; 2], |rest| {
             [rest.centre[0] - rest.half[0], rest.centre[1] - rest.half[1]]
@@ -1005,6 +1023,7 @@ fn opening(rest: &Place, parent: &Parent, progress: f32) -> Body {
         reach,
         presence: glass,
         content,
+        beside: None,
     }
 }
 
@@ -1027,6 +1046,7 @@ fn forming(rest: Place, progress: f32, still: bool) -> Body {
         reach: 0.0,
         presence: progress,
         content: progress,
+        beside: None,
     }
 }
 

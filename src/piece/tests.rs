@@ -181,6 +181,37 @@ fn interrupting_and_reversing_never_jumps() {
     }
 }
 
+/// It vanishes at the end, and where others lie on the parent it shows at the seams until then.
+#[test]
+fn a_piece_leaves_no_colour_of_its_own_at_home() {
+    let env = Air::from(&Env::default());
+    let parent = piece(0.0, [64.0, 48.0], spec(None, true));
+    for travel in [Travel::Slides, Travel::Unrolls, Travel::Opens] {
+        let at = |shown| Spec {
+            travel,
+            glass: Glass::regular(Color::BLACK, Color::WHITE),
+            ..spec(Some("parent"), shown)
+        };
+        let mut child = piece(150.0, [100.0, 24.0], at(true));
+        child.update(at(false), &env);
+        let mut seen = Vec::new();
+        for _ in 0..120 {
+            let body = child.body(
+                parent.as_parent(Pull::default()).as_ref(),
+                Pull::default(),
+                &env,
+            );
+            seen.extend(body.map(|body| child.shape(&body, 1.0).tone));
+            child.step(&env, FRAME, false, [0.0; 4]);
+        }
+        let home = parent.shape(&parent.body(None, Pull::default(), &env).unwrap(), 1.0);
+        let apart = |tone: &[f32; 4]| (tone[0] - home.tone[0]).abs();
+        let (first, last) = (seen.first().unwrap(), seen.last().unwrap());
+        assert!(apart(first) > 0.5, "{travel:?} has its own colour");
+        assert!(apart(last) < 0.05, "{travel:?} ends as {last:?}");
+    }
+}
+
 #[test]
 fn any_order_of_events_ends_at_rest_in_place() {
     let env = Air::from(&Env::default());
