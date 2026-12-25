@@ -2,6 +2,7 @@
 
 mod adapts;
 mod audit;
+mod audit_gaps;
 mod audit_gpu;
 mod audit_life;
 mod audit_sight;

@@ -11,22 +11,22 @@ use rusty_glass::material3::{Scheme, Seed};
 use crate::history::{Bare, FRAME, SIZE};
 use crate::rig::grey;
 
-static SIGN: Icon = Icon {
+pub(crate) static SIGN: Icon = Icon {
     name: "sign",
     view: 24.0,
     body: r#"<path d="M5 5h14v14H5z"/>"#,
 };
 
-fn scheme(dark: bool) -> Scheme {
+pub(crate) fn scheme(dark: bool) -> Scheme {
     Seed::new(Color::srgb(0x0067_50a4)).scheme(dark)
 }
 
-fn focused<S>(rig: &Bare<S>) -> Option<String> {
+pub(crate) fn focused<S>(rig: &Bare<S>) -> Option<String> {
     let mut all = rig.runtime.elements().into_iter();
     all.find(|el| el.focused).and_then(|el| el.accessible_name)
 }
 
-fn rect<S>(rig: &Bare<S>, role: &str, name: &str) -> [f32; 4] {
+pub(crate) fn rect<S>(rig: &Bare<S>, role: &str, name: &str) -> [f32; 4] {
     rig.runtime
         .find_by_role(role, name)
         .unwrap_or_else(|_| panic!("no {role} {name}"))
@@ -39,7 +39,7 @@ fn rect<S>(rig: &Bare<S>, role: &str, name: &str) -> [f32; 4] {
     clippy::cast_sign_loss,
     reason = "a point in a small window"
 )]
-fn at(pixels: &[u8], x: f32, y: f32) -> [u8; 3] {
+pub(crate) fn at(pixels: &[u8], x: f32, y: f32) -> [u8; 3] {
     let at = (y as usize * SIZE.0 as usize + x as usize) * 4;
     [pixels[at + 2], pixels[at + 1], pixels[at]]
 }

@@ -764,7 +764,7 @@ fn a_hand_at_a_boundary_stays_on_its_piece() {
     let (group, middle) = {
         let group = &stage.0.borrow().groups[0];
         let [a, b] = [0, 1].map(|at| group.pieces[at].place.unwrap().centre[0]);
-        (group.id, (a + b) * 0.5 - group.corner[0])
+        (group.id, f32::midpoint(a, b) - group.corner[0])
     };
     let on = |x: f32| stage.sweep(group, [x, 0.0]).unwrap().to_string();
     assert_eq!(on(middle - 10.0), "p0");
