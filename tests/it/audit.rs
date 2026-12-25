@@ -3,7 +3,7 @@
 use rune::{Color, Cx, El, ElementInfo, Icon, Key};
 use rusty_glass::Stage;
 use rusty_glass::components::{
-    IconButton, Menu, MenuItem, NavigationBar, Segments, Slider, Snackbar, Toolbar,
+    Button, IconButton, Menu, MenuItem, NavigationBar, Segments, Size, Slider, Snackbar, Toolbar,
 };
 use rusty_glass::material3::{Scheme, Seed};
 
@@ -390,4 +390,120 @@ fn a_long_name_stays_in_its_place() {
             word.rect
         );
     }
+}
+
+/// One small button of glass with its room.
+fn small(state: &Twins, _: &mut Cx<Twins>) -> El {
+    let scheme = scheme(false);
+    let mut group = state.stage.group("small");
+    let button = IconButton::new(&scheme, "tiny", &SIGN, "tiny")
+        .size(Size::ExtraSmall)
+        .on_press(|state: &mut Twins| state.open += 1)
+        .el(&mut group);
+    rune::el()
+        .w_full()
+        .h_full()
+        .fill(grey(0.6))
+        .child(rune::row().absolute(40.0, 40.0).child(group.el(button)))
+}
+
+/// The pointer comes over the room around a small button first. From there on to the glass nothing
+/// may go dark, and a press that begins in the room is one of the button.
+#[test]
+fn the_room_around_a_button_is_a_part_of_it() {
+    let mut rig = Bare::new(Twins::default(), small, |state| &state.stage);
+    rig.rest();
+    let gone = rig.paint(0.0, true);
+    let [x, y, w, h] = rect(&rig, "button", "tiny");
+    let (left, middle, line) = (x - 5.0, x + w * 0.5, y + h * 0.5);
+    let mut seen = vec![];
+    for path in [
+        vec![middle],
+        vec![left],
+        vec![left, middle],
+        vec![middle, left],
+    ] {
+        rig.runtime.pointer_leave();
+        rig.rest();
+        for x in path {
+            rig.runtime.pointer_move(x, line);
+            rig.frame(FRAME);
+        }
+        rig.rest();
+        seen.push(rig.paint(0.0, true));
+    }
+    assert!(seen[0] != gone, "nothing shows the pointer");
+    for (index, one) in seen.iter().enumerate() {
+        assert!(*one == seen[0], "way {index} looks different");
+    }
+    let mut held = vec![];
+    for x in [middle, left] {
+        rig.runtime.pointer_move(x, line);
+        rig.runtime.pointer_down(x, line);
+        rig.rest();
+        held.push(rig.paint(0.0, true));
+        rig.runtime.pointer_up(x, line);
+        rig.rest();
+    }
+    assert!(
+        held[0] != seen[0] && held[1] != seen[0],
+        "nothing shows the press"
+    );
+    assert_eq!(rig.runtime.state.open, 2);
+}
+
+const HOLE: [f32; 4] = [30.0, 50.0, 220.0, 120.0];
+
+/// A tall list of glass, 40 points up. It is seen through a hole, or as it is where `open` is 1.
+fn cut(state: &Twins, _: &mut Cx<Twins>) -> El {
+    let scheme = scheme(false);
+    let mut group = state.stage.group("cut");
+    let mut list = rune::col().gap(12.0);
+    for index in 0..5 {
+        let name = format!("tool {index}");
+        let button = Button::new(&scheme, &name, &*name).on_press(|_: &mut Twins| {});
+        list = list.child(button.el(&mut group));
+    }
+    let list = group.el(list);
+    let [x, y, w, h] = HOLE;
+    let mut hole = rune::el().absolute(x, y).size(w, h);
+    if state.open == 0 {
+        hole = hole.clip_rounded(0.0);
+    }
+    let hole = hole.child(rune::row().absolute(20.0, -40.0).child(list));
+    rune::el().w_full().h_full().fill(grey(0.6)).child(hole)
+}
+
+#[test]
+fn glass_in_a_hole_is_cut_and_not_changed() {
+    let picture = |open| {
+        let state = Twins {
+            open,
+            ..Twins::default()
+        };
+        let mut rig = Bare::new(state, cut, |state| &state.stage);
+        rig.rest();
+        rig.paint(0.0, true)
+    };
+    let (cut, whole) = (picture(0), picture(1));
+    let [left, top, w, h] = HOLE;
+    let mut most = 0;
+    let (mut inside, mut outside) = (0, 0);
+    for row in 0..240_u8 {
+        for column in 0..360_u16 {
+            let (x, y) = (f32::from(column), f32::from(row));
+            let (a, b) = (at(&cut, x, y), at(&whole, x, y));
+            let off = (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap();
+            if x >= left && y >= top && x < left + w && y < top + h {
+                most = most.max(off);
+                inside += usize::from(a != [165; 3]);
+            } else {
+                outside += usize::from(a != at(&cut, 0.0, 0.0));
+            }
+        }
+    }
+    assert!(
+        most < 2 && outside == 0 && inside > 5000,
+        "{most} {outside} {inside}"
+    );
 }
