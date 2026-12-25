@@ -30,7 +30,8 @@ pub enum WindowClass {
 }
 
 impl WindowClass {
-    /// Points between two panes (`PaneScaffoldDirective.kt` in `androidx.compose.material3.adaptive`,
+    /// Points between two panes (`PaneScaffoldDirective.kt` in
+    /// `androidx.compose.material3.adaptive`,
     /// <https://github.com/androidx/androidx/blob/androidx-main/compose/material3/adaptive/adaptive-layout/src/commonMain/kotlin/androidx/compose/material3/adaptive/layout/PaneScaffoldDirective.kt>).
     pub const SPACER: f32 = 24.0;
 

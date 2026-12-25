@@ -32,9 +32,9 @@ pub const fn full(height: f32) -> f32 {
     height * 0.5
 }
 
-/// The radius for something `gap` points inside a box with corners of `outer`, down to a square one:
-/// [`concentric`](crate::shape::concentric) with nothing to keep it round. Both corners then turn
-/// around the same centre.
+/// The radius for something `gap` points inside a box with corners of `outer`, down to a square
+/// one: [`concentric`] with nothing to keep it round. Both corners then turn around the same
+/// centre.
 ///
 /// ```
 /// use rusty_glass::material3::shape;

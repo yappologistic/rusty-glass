@@ -123,8 +123,8 @@ impl Selection {
         self
     }
 
-    /// How far across a choice answers a press, if that is more than the thickness. The piece has to
-    /// be as large.
+    /// How far across a choice answers a press, if that is more than the thickness. The piece has
+    /// to be as large.
     #[must_use]
     pub fn target(mut self, points: f32) -> Self {
         self.target = piece::length(points);
@@ -149,9 +149,10 @@ impl Selection {
     }
 
     /// Colour under a choice that the pointer is over, in the shape of the marker: an answer before
-    /// the press, as [`material3::state`](crate::material3::state) describes it. It has to be opaque.
-    /// [`Env::fill`](crate::Env::fill) with the share [`HOVER`](crate::material3::state::HOVER) gives
-    /// it. The marked choice has the marker and shows nothing more, and a finger does not hover.
+    /// the press, as [`material3::state`](crate::material3::state) describes it. It has to be
+    /// opaque. [`Env::fill`](crate::Env::fill) with the share
+    /// [`HOVER`](crate::material3::state::HOVER) gives it. The marked choice has the marker and
+    /// shows nothing more, and a finger does not hover.
     #[must_use]
     pub fn hover(mut self, fill: Color) -> Self {
         self.hover = Some(fill);

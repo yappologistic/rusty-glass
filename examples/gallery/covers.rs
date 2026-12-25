@@ -220,8 +220,8 @@ pub(crate) fn paint(picture: usize, [width, height]: [u16; 2]) -> Pixels {
 }
 
 /// Every pixel gets one sample, at the corners, and those with an edge between their corners get
-/// more. Few do, and that takes a fraction of the time. Plain loops: this has to be quick in a build
-/// for debugging as well.
+/// more. Few do, and that takes a fraction of the time. Plain loops: this has to be quick in a
+/// build for debugging as well.
 #[expect(
     clippy::many_single_char_names,
     reason = "corners, coordinates and channels"

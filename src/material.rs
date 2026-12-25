@@ -45,8 +45,8 @@ use crate::env::{FROSTED, TUNED};
 /// body text (<https://www.w3.org/TR/WCAG22/#contrast-minimum>).
 pub const BODY_CONTRAST: f32 = 4.5;
 
-/// Least contrast of a symbol on icon glass and on clear glass over any backdrop: WCAG 2.2 success criterion
-/// 1.4.11 for graphics (<https://www.w3.org/TR/WCAG22/#non-text-contrast>).
+/// Least contrast of a symbol on icon glass and on clear glass over any backdrop: WCAG 2.2 success
+/// criterion 1.4.11 for graphics (<https://www.w3.org/TR/WCAG22/#non-text-contrast>).
 pub const SYMBOL_CONTRAST: f32 = 3.0;
 
 /// The contrast to aim at, as a share of the promise, so that the promise is kept in the pixels.

@@ -4,9 +4,9 @@ use rune::Spring;
 
 /// Six springs, ready for everything in Rune that takes one.
 ///
-/// *Spatial* springs move, resize and reshape, and may go past their target. *Effects* springs carry
-/// colour and opacity and never do. *Fast* is for small things such as a switch, *default* for what
-/// takes part of the screen, *slow* for what takes all of it
+/// *Spatial* springs move, resize and reshape, and may go past their target. *Effects* springs
+/// carry colour and opacity and never do. *Fast* is for small things such as a switch, *default*
+/// for what takes part of the screen, *slow* for what takes all of it
 /// (<https://m3.material.io/styles/motion/overview/specs>).
 ///
 /// Glass has springs of its own, which the [`Stage`](crate::Stage) steps. These are for what is not

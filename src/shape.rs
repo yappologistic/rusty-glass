@@ -196,7 +196,7 @@ fn hull(p: [f32; 2], a: &Body, b: &Body, normals: [[f32; 2]; 3]) -> Field {
 ///     radii: [20.0; 4],
 ///     reach: 12.0,
 /// };
-/// // Between two drops with 4 points of room between them there is glass: the neck that joins them.
+/// // Between two drops with 4 points of room between them there is glass: the neck of a join.
 /// let between = [22.0, 0.0];
 /// assert!(drop(0.0).field(between).distance > 0.0);
 /// let joined = union(between, &[drop(0.0), drop(44.0)]);

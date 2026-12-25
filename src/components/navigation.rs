@@ -13,8 +13,8 @@ use crate::{Group, Selection};
 const BAR: f32 = 64.0;
 const ICON: f32 = 24.0;
 const GAP: f32 = 2.0;
-/// `NavigationRailCollapsedTokens.kt`, `NarrowContainerWidth`, and `NavigationRailBaselineItemTokens.kt`,
-/// `ContainerHeight`.
+/// `NavigationRailCollapsedTokens.kt`, `NarrowContainerWidth`, and
+/// `NavigationRailBaselineItemTokens.kt`, `ContainerHeight`.
 const RAIL: f32 = 80.0;
 const RAIL_ITEM: f32 = 64.0;
 /// Room between the glass and the marker, so that their corners turn around one centre.

@@ -117,8 +117,8 @@ impl<'a> Ground<'a> {
         self.env.ink_on(&self.glass, state::PRESSED, QUIET)
     }
 
-    /// An opaque surface with `share` of the ink in it, such as [`state::HOVER`]. It takes the place
-    /// of a state layer.
+    /// An opaque surface with `share` of the ink in it, such as [`state::HOVER`]. It takes the
+    /// place of a state layer.
     pub fn fill(&self, share: f32) -> Color {
         self.env.fill(&self.glass, share)
     }
@@ -128,8 +128,8 @@ impl<'a> Ground<'a> {
         self.env.ink_at(&self.glass, 1.0)
     }
 
-    /// The surface under what is chosen, and the ink on it. With increased contrast it is the ink of
-    /// the glass, and what stands on it has the tone.
+    /// The surface under what is chosen, and the ink on it. With increased contrast it is the ink
+    /// of the glass, and what stands on it has the tone.
     pub fn chosen(&self, role: Role) -> (Color, Color) {
         if self.env.increased_contrast {
             return self.env.chosen(&self.glass, 1.0);
@@ -161,8 +161,8 @@ impl<'a> Ground<'a> {
 
 /// For the parts of a control that lie on one another.
 impl Ground<'_> {
-    /// `el` with changes that are there at once where nothing may travel. The app can ask for that on
-    /// its own, and Rune only knows what the system asks for.
+    /// `el` with changes that are there at once where nothing may travel. The app can ask for that
+    /// on its own, and Rune only knows what the system asks for.
     pub(super) fn paced(&self, el: El) -> El {
         if self.env.reduced_motion {
             el.instant_changes()
@@ -180,8 +180,8 @@ impl Ground<'_> {
         }
     }
 
-    /// `color` for a few words on the bare glass, moved like an [`accent`](Self::accent) until it is
-    /// read well over any backdrop.
+    /// `color` for a few words on the bare glass, moved like an [`accent`](Self::accent) until it
+    /// is read well over any backdrop.
     pub(super) fn words(&self, color: Color) -> Color {
         self.seen(color, BODY_CONTRAST * READ_WELL)
     }
@@ -211,8 +211,8 @@ mod tests {
     use super::*;
     use crate::material3::{Seed, Style};
 
-    /// Material keeps its accent apart from every surface, so nothing has to be moved there, however
-    /// clear the glass of the window is.
+    /// Material keeps its accent apart from every surface, so nothing has to be moved there,
+    /// however clear the glass of the window is.
     #[test]
     fn a_page_leaves_the_accent_as_it_is() {
         let stage = Stage::new();

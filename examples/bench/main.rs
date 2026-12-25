@@ -9,9 +9,9 @@
 //! - *stage*: reading the layout, moving everything on, publishing it to the elements.
 //! - *encode*: recording the blur and the draws on the processor.
 //! - *card*: what the graphics device needs, by its own clock. Where that is a software renderer
-//!   it is the processor time of its threads, which other programs disturb less. That shows how much
-//!   work one scene is against another, and no more: on a real card the memory that is read and
-//!   written counts for more than the arithmetic.
+//!   it is the processor time of its threads, which other programs disturb less. That shows how
+//!   much work one scene is against another, and no more: on a real card the memory that is read
+//!   and written counts for more than the arithmetic.
 //! - *no card*: the same frame painted on the processor, as the first ones of a window are.
 //! - *textures*: held at the end. The buffer for uniforms is a few kilobytes and is left out.
 

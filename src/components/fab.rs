@@ -38,8 +38,9 @@ struct Numbers {
 }
 
 impl FabSize {
-    /// `FabBaselineTokens.kt`, `FabMediumTokens.kt`, `FabLargeTokens.kt`, and for the one with words
-    /// `ExtendedFabSmallTokens.kt`, `ExtendedFabMediumTokens.kt` and `ExtendedFabLargeTokens.kt`.
+    /// `FabBaselineTokens.kt`, `FabMediumTokens.kt`, `FabLargeTokens.kt`, and for the one with
+    /// words `ExtendedFabSmallTokens.kt`, `ExtendedFabMediumTokens.kt` and
+    /// `ExtendedFabLargeTokens.kt`.
     const fn numbers(self) -> Numbers {
         match self {
             Self::Baseline => Numbers {
@@ -243,9 +244,9 @@ impl<'a> Fab<'a> {
 /// Material puts 4 points between the actions. Pieces of glass that near would run into one, so it
 /// is 8 here, as between a toolbar and its button.
 ///
-/// They come on Material's default spatial spring, 40 ms apart. Material uncovers its actions on the
-/// slow effects spring and widens each on the fast spatial one (`FloatingActionButtonMenu.kt`), and
-/// both are there after a quarter of a second or so.
+/// They come on Material's default spatial spring, 40 ms apart. Material uncovers its actions on
+/// the slow effects spring and widens each on the fast spatial one (`FloatingActionButtonMenu.kt`),
+/// and both are there after a quarter of a second or so.
 ///
 /// ```
 /// use rune::{Color, El, Icon, row};

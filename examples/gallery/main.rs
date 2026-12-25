@@ -134,7 +134,8 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     }
 }
 
-/// A row over the whole width with its content in the middle, at the head or the foot of the window.
+/// A row over the whole width with its content in the middle, at the head or the foot of the
+/// window.
 fn across(top: Option<f32>, bottom: Option<f32>, content: El) -> El {
     rune::row()
         .pin(Some(0.0), top, Some(0.0), bottom)

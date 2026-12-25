@@ -2,9 +2,10 @@
 //!
 //! Rune can open a window before it has a device, and paints the first frames itself. With glass
 //! that it could not paint it would wait: for the driver, the device and every pipeline, which with
-//! a cold driver cache takes seconds. So glass is painted here as well, as it looks over a page that
-//! has little to bend: everything but the lens and the blur, over the picture as it lies there. A test holds that over a plain page nobody can
-//! tell this picture from the one the card draws a moment later.
+//! a cold driver cache takes seconds. So glass is painted here as well, as it looks over a page
+//! that has little to bend: everything but the lens and the blur, over the picture as it lies
+//! there. A test holds that over a plain page nobody can tell this picture from the one the card
+//! draws a moment later.
 //!
 //! The formulas are those of `glass.wgsl`, where they are explained. Everything is in encoded
 //! values, which is what such a window is made of.
@@ -99,8 +100,8 @@ struct Bounds {
     far: f32,
 }
 
-/// The last colour of the glass and what it was made from. Along a straight edge over an even page a
-/// whole row is of one.
+/// The last colour of the glass and what it was made from. Along a straight edge over an even page
+/// a whole row is of one.
 #[derive(Default)]
 struct Last {
     from: Option<[u32; 7]>,

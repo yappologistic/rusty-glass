@@ -1,7 +1,7 @@
-// Follows material-color-utilities (https://github.com/material-foundation/material-color-utilities),
-// Copyright 2021-2023 Google LLC, under the Apache License, Version 2.0: LICENSES/Apache-2.0.txt.
-// Changed: written anew in Rust, and cut down to what a scheme here needs. THIRD_PARTY_NOTICES.md
-// has the details.
+// Follows material-color-utilities
+// (https://github.com/material-foundation/material-color-utilities), Copyright 2021-2023 Google
+// LLC, under the Apache License, Version 2.0: LICENSES/Apache-2.0.txt. Changed: written anew in
+// Rust, and cut down to what a scheme here needs. THIRD_PARTY_NOTICES.md has the details.
 // SPDX-License-Identifier: MIT AND Apache-2.0
 
 //! Material's colour space: CAM16 hue and chroma over CIE L* tone.

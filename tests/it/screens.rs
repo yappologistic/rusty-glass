@@ -588,8 +588,8 @@ fn busy(state: &State) -> El {
 
 #[test]
 fn the_strength_of_all_glass_goes_from_solid_to_clear_without_a_jump() {
-    // Difference in brightness over the middle button: the largest inside its rim, where the picture
-    // stands still, and the mean of all.
+    // Difference in brightness over the middle button: the largest inside its rim, where the
+    // picture stands still, and the mean of all.
     fn differs(a: &Picture, b: &Picture) -> (f32, f32) {
         let (mut most, mut sum) = (0.0_f32, 0.0_f32);
         for y in 0..96_u8 {
@@ -923,8 +923,8 @@ pub(crate) fn fading(state: &State) -> El {
         )
 }
 
-/// A page that fades is painted on a surface of its own. When the picture under the glass has left it,
-/// there is nothing on it for the glass to show, and a black nothing is not what it stands on.
+/// A page that fades is painted on a surface of its own. When the picture under the glass has left
+/// it, there is nothing on it for the glass to show, and a black nothing is not what it stands on.
 #[test]
 fn glass_over_nothing_is_not_there() {
     let Some(mut rig) = rig(1.0, |s| s.view = fading) else {
