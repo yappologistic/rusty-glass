@@ -1,6 +1,6 @@
 //! The first frames of a window, before it has a graphics card.
 
-use rune::compose::CpuFrame;
+use rune::compose::{Compositor as _, CpuFrame};
 use rune::render::cpu_boot::CpuPainter;
 use rune::{App, AppSpec, Color, Cx, El};
 use rusty_glass::{Edge, Env, Glass, GlassCompositor, GlassPass, scroll_edge, warm};
@@ -192,6 +192,78 @@ fn glass_that_moves_looks_the_same_without_a_card() {
             assert!(off < 20, "frame {frame}, out {out}: {off} pixels");
         }
     }
+}
+
+/// A list that opens over a page that changes.
+fn changing(state: &State, _: &mut Cx<State>) -> El {
+    let page = rune::el().w_full().h_full().fill(grey(0.1));
+    let under = rune::el().absolute(20.0, 20.0).size(60.0, 60.0);
+    let under = under.fill(grey([0.3, 0.6][state.page % 2]));
+    let mut group = state.glass.group("menu");
+    let button = group.piece("button", state.quiet).size(48.0, 48.0).pill();
+    let button = button.el();
+    let list = group.piece("list", state.quiet).size(120.0, 100.0);
+    let list = list.radius(16.0).behind("button").opens().shown(state.out);
+    let menu = rune::col().gap(8.0).child(button).child(list.el());
+    page.child(under)
+        .child(rune::row().absolute(30.0, 24.0).child(group.el(menu)))
+}
+
+/// Without a card every pixel costs the processor. What did not change is not painted again, and
+/// that is never seen: the picture is that of a window painted anew in every frame.
+#[test]
+fn without_a_card_only_what_changed_is_painted_again() {
+    let (width, height) = (360, 200);
+    let run = |anew: bool| {
+        let app = App::new(AppSpec::new("kept", SIZE, State::default, changing));
+        let mut runtime = app.headless_runtime(SIZE, rune::Env::new(false, 1.0));
+        let mut compositor = GlassCompositor::new(|state: &State| &state.glass);
+        let mut painter = CpuPainter::new(1);
+        let mut pixels = vec![0_u8; width * height * 4];
+        let mut frames = Vec::new();
+        for frame in 0..130 {
+            match frame {
+                40 => runtime.update(|state, _| state.page += 1),
+                50 | 90 => runtime.update(|state, _| state.out = !state.out),
+                55 => runtime.update(|state, _| state.page += 1),
+                _ => {}
+            }
+            runtime.frame(1.0 / 60.0);
+            if anew {
+                painter = CpuPainter::new(1);
+                pixels.fill(0);
+            }
+            let size = (360, 200);
+            let mut now = CpuFrame::new(
+                &mut painter,
+                &mut pixels,
+                size,
+                width * 4,
+                false,
+                false,
+                1.0 / 60.0,
+                0.0,
+                &mut runtime,
+            );
+            compositor.render_cpu(&mut now);
+            let painted = now.finish().unwrap();
+            eprintln!(
+                "F{frame} {} of {} {:?}",
+                painted.dirty_tiles, painted.tiles, painted.rects
+            );
+            frames.push((pixels.clone(), painted.dirty_tiles, painted.tiles));
+        }
+        frames
+    };
+    let (kept, anew) = (run(false), run(true));
+    for (frame, (kept, anew)) in kept.iter().zip(&anew).enumerate() {
+        assert!(kept.0 == anew.0, "frame {frame} is another picture");
+        assert_eq!(anew.1, anew.2);
+    }
+    let painted = |frame: usize| kept[frame].1;
+    assert_eq!([painted(35), painted(48), painted(129)], [0; 3]);
+    // What changes behind the glass, or in it, is painted.
+    assert!(painted(40) > 1 && painted(52) > 1);
 }
 
 /// A program that ends while the driver builds a pipeline can crash in the driver.

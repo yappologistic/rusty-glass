@@ -138,7 +138,7 @@ pub(crate) fn frost(height: f32) -> f32 {
 }
 
 /// A group ready to draw. `slot` is its place in the frame's instances.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Draw {
     pub slot: u32,
     pub shapes: Vec<Shape>,

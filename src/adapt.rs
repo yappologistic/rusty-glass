@@ -23,7 +23,7 @@ const PATIENCE: u32 = 120;
 const TEXEL: u32 = 8;
 
 /// A piece that wants to know, and where it is, in device pixels of the window: centre, half size.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Ask {
     pub piece: u32,
     pub rect: [f32; 4],

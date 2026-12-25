@@ -69,11 +69,16 @@ impl<S: 'static> Compositor<S> for GlassCompositor<S> {
     fn render_cpu(&mut self, frame: &mut CpuFrame<'_, S>) {
         let stage = (self.stage)(&frame.rt.state).clone();
         self.pass.begin_cpu(&stage, frame);
+        // Every slot that is not glass stays empty here, so glass alone decides.
+        if self.pass.same_as_painted() {
+            frame.effects_unchanged();
+        }
         let pass = &self.pass;
-        // Rune keeps the answer. If something else in the frame needs the card, it waits for it.
-        let _ = frame.draw_ui_with(&mut |site| {
+        // If something else in the frame needs the card, Rune keeps that answer and waits for it.
+        let painted = frame.draw_ui_with(&mut |site| {
             pass.hook_cpu(site);
         });
+        self.pass.painted = painted.is_ok();
     }
 
     fn animating(&self) -> bool {
@@ -143,6 +148,9 @@ pub struct GlassPass {
     /// another thread, and a second window over the same state asks that of its compositor. Only a
     /// frame sets anything off, so the copy is never behind.
     moving: bool,
+    /// Whether the last frame was painted here without a card, and whether this one is the same.
+    painted: bool,
+    same: bool,
 }
 
 impl fmt::Debug for GlassPass {
@@ -157,6 +165,7 @@ impl GlassPass {
     /// Reads where the glass was laid out, and moves it on.
     pub fn begin<S: 'static>(&mut self, stage: &Stage, frame: &Frame<'_, S>) {
         self.painter.meet(frame.device_key());
+        self.painted = false;
         let (written, asks) = stage.asks();
         let found = self.painter.meter.begin(frame.device, written, asks);
         stage.found(&found);
@@ -197,7 +206,9 @@ impl GlassPass {
             reason = "seconds between two frames"
         )]
         let dt = dt as f32;
-        self.draws = stage.frame(&surfaces, &laid, scale, dt);
+        let draws = stage.frame(&surfaces, &laid, scale, dt);
+        self.same = self.draws == draws;
+        self.draws = draws;
         self.moving = stage.moving();
     }
 
@@ -218,6 +229,12 @@ impl GlassPass {
             self.painter.paint(device, queue, phase, site, draw);
         }
         site.mark == GROUP || site.mark == PIECE
+    }
+
+    /// Whether the glass of this frame is what the last one painted without a card. Then only what
+    /// lies behind it can have changed, and Rune paints again no more than that.
+    fn same_as_painted(&self) -> bool {
+        self.painted && self.same
     }
 
     /// Paints the slot without a graphics card if it is glass, and returns whether it was.
