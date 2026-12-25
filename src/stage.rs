@@ -70,8 +70,8 @@ struct Inner {
     groups: Vec<GroupState>,
     markers: Vec<Marker>,
     progress: Vec<Progress>,
-    /// With as many groups, markers or indicators it looks which of them are still there: twice what it found
-    /// last time, so that it costs nothing in a window that has many.
+    /// With as many groups, markers or indicators it looks which of them are still there: twice
+    /// what it found last time, so that it costs nothing in a window that has many.
     room: usize,
     moving: bool,
     /// Whether the view was written since the last frame.
