@@ -354,3 +354,40 @@ fn sized(state: &Dial, _: &mut Cx<Dial>) -> El {
     let column = rune::col().child(spans).child(tabs).child(menu).child(bar);
     group.el(column.child(glass))
 }
+
+/// Names that are too long for their place, three to a bar.
+fn wordy(state: &Dial, _: &mut Cx<Dial>) -> El {
+    let scheme = scheme(false);
+    let mut group = state.stage.group("wordy");
+    let name = |index: usize| format!("{index} Bezirksschornsteinfegermeister");
+    let mut spans = Segments::new(&scheme, "span", "Span", 0).icon_item(&SIGN, name(0));
+    let mut tabs = NavigationBar::new(&scheme, "tabs", "Tabs", 0);
+    for index in 1..4 {
+        spans = spans.item(name(index));
+        tabs = tabs.item(&SIGN, &SIGN, name(index));
+    }
+    let spans = spans.on_choose(&mut group, |_: &mut Dial, _, _| {});
+    let tabs = tabs.on_choose(&mut group, |_: &mut Dial, _, _| {});
+    group.el(rune::col().child(spans).child(tabs))
+}
+
+#[test]
+fn a_long_name_stays_in_its_place() {
+    let mut rig = Bare::new(Dial::default(), wordy, |state| &state.stage);
+    rig.rest();
+    let elements = rig.runtime.elements();
+    let places: Vec<_> = elements.iter().filter(|el| el.role == "radio").collect();
+    let words: Vec<_> = elements.iter().filter(|el| el.text.is_some()).collect();
+    assert_eq!((places.len(), words.len()), (7, 14));
+    for word in words {
+        let [x, _, w, _] = word.rect;
+        let within =
+            |place: &&&ElementInfo| x >= place.rect[0] && x + w <= place.rect[0] + place.rect[2];
+        assert!(
+            w > 10.0 && places.iter().any(|place| within(&place)),
+            "{:?} {:?}",
+            word.text,
+            word.rect
+        );
+    }
+}
