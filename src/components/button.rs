@@ -130,6 +130,7 @@ struct Common<'a> {
     sides: Option<[f32; 2]>,
     color: Role,
     glass: Option<Glass>,
+    adapts: Option<Glass>,
     checked: Option<bool>,
     expanded: Option<bool>,
     disabled: bool,
@@ -150,6 +151,7 @@ impl<'a> Common<'a> {
             sides: None,
             color: Role::Surface,
             glass: None,
+            adapts: None,
             checked: None,
             expanded: None,
             disabled: false,
@@ -207,6 +209,9 @@ impl<'a> Common<'a> {
             .label(&*self.label)
             .shown(self.shown)
             .disabled(self.disabled);
+        if let Some(other) = self.adapts {
+            piece = piece.adapts(other);
+        }
         if let Some(parent) = &self.behind {
             piece = piece.behind(parent);
         }
@@ -365,6 +370,41 @@ macro_rules! common {
             #[must_use]
             pub fn glass(mut self, glass: Glass) -> Self {
                 self.common.glass = Some(glass);
+                self
+            }
+
+            /// It turns light and dark with what is behind it, and wears `other` where that
+            /// suits the page better than its own glass: see [`Piece::adapts`]. For a button of
+            /// glass by itself over a page that scrolls. Its icon and words turn along with it,
+            /// at every moment of the change.
+            ///
+            /// One that lies on a bar has the colours of the bar, which does not turn: the solid
+            /// colours of what is on it, under the pointer too, are made with the view and could
+            /// not be seen for some frames.
+            ///
+            /// ```
+            /// # use rune::{Color, El, Icon, row};
+            /// # use rusty_glass::Stage;
+            /// use rusty_glass::components::IconButton;
+            /// use rusty_glass::material3::{Role, Seed};
+            ///
+            /// # static UP: Icon = Icon { name: "up", view: 24.0, body: "<path d='M4 16l8-8 8 8z'/>" };
+            /// # struct App { glass: Stage }
+            /// fn to_the_top(app: &App, dark: bool) -> El {
+            ///     let seed = Seed::new(Color::srgb(0x0067_50a4));
+            ///     let (scheme, other) = (seed.scheme(dark), seed.scheme(!dark));
+            ///     let mut group = app.glass.group("top");
+            ///     let button = IconButton::new(&scheme, "top", &UP, "To the top")
+            ///         .adapts(other.fill(Role::Surface).glass_icon())
+            ///         .on_press(|_: &mut App| {})
+            ///         .el(&mut group);
+            ///     group.el(row().child(button))
+            /// }
+            /// # let _ = to_the_top(&App { glass: Stage::new() }, false);
+            /// ```
+            #[must_use]
+            pub fn adapts(mut self, other: Glass) -> Self {
+                self.common.adapts = Some(other);
                 self
             }
 

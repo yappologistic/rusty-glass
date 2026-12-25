@@ -51,6 +51,10 @@ const MARGIN: f32 = 1.5;
 /// Seconds between two turns. There and back is one flash, and WCAG 2.2 allows three in a second
 /// (<https://www.w3.org/TR/WCAG22/#three-flashes-or-below-threshold>).
 const HOLD: f32 = 0.5;
+/// How much is there of one that comes back and waits to be told what it comes back to, and how long
+/// it waits for that at most, in seconds. An answer takes two or three frames.
+const PEEK: f32 = 0.004;
+const WAIT: f32 = 0.1;
 
 /// Rune draws text on whole pixels in height, and quarters of one in width, unless its scale
 /// changes: then it draws the outlines where they are. So the scale changes while the content
@@ -223,6 +227,9 @@ pub(crate) struct Piece {
     hold: f32,
     presence: Value,
     delay: f32,
+    /// Seconds for which one that adapts still waits for the page before it comes. The page may be
+    /// another one than when it went.
+    blind: f32,
     /// 1 on its way home and while it is there: the parent opens to it.
     homing: Value,
     /// The corners the view asks for. A view that changes them changes the shape, on a spring.
@@ -329,6 +336,7 @@ impl Piece {
             hold: 0.0,
             presence: Value::resting(presence),
             delay: 0.0,
+            blind: WAIT,
             homing: Value::resting(1.0 - presence),
             round: [Value::resting(0.0); 4],
             asked: spec.radii,
@@ -420,6 +428,19 @@ impl Piece {
             Some(true) => light > colour::EVEN / MARGIN,
             Some(false) => light > colour::EVEN * MARGIN,
         })
+    }
+
+    /// Takes over how bright it is behind it.
+    pub(crate) fn told(&mut self, light: f32) {
+        self.behind = Some(light);
+        // What nobody has seen need not turn before their eyes.
+        if std::mem::take(&mut self.blind) > 0.0 && self.presence.at <= PEEK {
+            self.bright = None;
+            self.bright = self.asked_for();
+            self.hold = 0.0;
+            self.recast();
+            self.change.snap();
+        }
     }
 
     /// Follows the page.
@@ -581,6 +602,18 @@ impl Piece {
         let wait = self.delay.min(dt);
         self.delay -= wait;
         self.presence.step(self.pace(air), dt - wait, 0.0003);
+        if !self.spec.shown {
+            if self.presence.at <= 0.0 && self.presence.rests() {
+                self.blind = WAIT;
+            }
+        } else if self.blind > 0.0 && self.spec.other.is_some() && self.presence.at > PEEK {
+            if self.presence.rests() {
+                self.blind = 0.0;
+            } else {
+                self.blind -= dt;
+                (self.presence.at, self.presence.speed) = (PEEK, 0.0);
+            }
+        }
         let homing = !self.spec.shown && self.delay <= 0.0;
         self.homing.to = if homing { 1.0 } else { 0.0 };
         self.homing.step(motion::CLOSE, dt, 0.0005);

@@ -338,7 +338,8 @@ impl Piece<'_> {
     ///
     /// How bright the page is comes back from the graphics card a frame or two late. So the piece
     /// first stands there in its own glass, and after a change of the window a few more frames are
-    /// drawn. At rest none are. It turns at most twice in a second, and near the middle it stays as
+    /// drawn. One that was hidden waits those frames before it comes back, and is in the right glass
+    /// when it can be seen. At rest none are drawn. It turns at most twice in a second, and near the middle it stays as
     /// it is. Without a graphics card it keeps its own glass.
     #[must_use]
     pub fn adapts(mut self, other: Glass) -> Self {
