@@ -25,6 +25,7 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - Light under a press goes on into the pieces beside it.
 - `scripts/check.sh`, which runs every check in one command, and `scripts/pictures.sh` with the
   example `figures`, which draws the pictures of the README.
+- The example `bench`, which measures what glass adds to a frame.
 - An overview of the inside in `ARCHITECTURE.md`, a guide in `CONTRIBUTING.md`, and
   `THIRD_PARTY_NOTICES.md`.
 
@@ -33,6 +34,12 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - Glass on a page that is its opposite, dark on white or light on black, takes more of its own tone.
   It was a grey of neither.
 - Frosted glass has an edge line on a light page.
+- Drawing is lighter. Pixels that belong to another piece are left before the joins are worked out,
+  each group has textures of about its own size, and the blur is left out where no pixel shows it.
+  Sixteen moving pieces take a little over half the time on a software renderer.
+- Glass painted without a graphics card takes about a quarter of the time it did.
+- The work of a frame no longer grows with the square of the pieces and groups in a window.
+- `GlassPass::trim_caches` keeps what the last frame used, unless it is asked for everything.
 - The licence field is `MIT AND Apache-2.0`, because the colour rules follow a library under the
   Apache License 2.0. Everything else stays MIT.
 - The first page of the documentation is written for it. It was the README.
@@ -44,6 +51,10 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - The marker of a `Selection` stays on its choice in an interface that runs from right to left.
 - Lengths, places and strengths that are no numbers, lost drags and presses, and very long staggered
   rows no longer leave glass pressed or keep the window drawing.
+- The rim of small pieces shows what is there, also farther away than the blur used to reach.
+- A window whose layers have another format than itself no longer builds its pipelines in every
+  frame.
+- Groups of a view that runs without being drawn no longer add up.
 - Which pieces of a crowded group are opaque follows the order they are written in.
 
 ## [0.1.0] - 2026-12-24
