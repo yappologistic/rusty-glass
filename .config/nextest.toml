@@ -2,7 +2,8 @@ experimental = ["setup-scripts"]
 
 [profile.default]
 test-threads = 4
-slow-timeout = { period = "30s", terminate-after = 4 }
+# This ends a test that hangs. Four at a time on a busy machine take up to two minutes each.
+slow-timeout = { period = "30s", terminate-after = 8 }
 retries = 0
 fail-fast = false
 

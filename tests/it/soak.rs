@@ -12,7 +12,8 @@ struct Usage {
     threads: usize,
     files: usize,
     children: usize,
-    /// Kilobytes of memory that no file backs.
+    /// Kilobytes of memory that no file on the disk backs. A software renderer keeps its textures
+    /// in the shared part.
     memory: usize,
 }
 
@@ -29,9 +30,13 @@ impl Usage {
         let memory = fs::read_to_string("/proc/self/status")
             .unwrap()
             .lines()
-            .find_map(|line| line.strip_prefix("RssAnon:")?.split_whitespace().next())
-            .and_then(|number| number.parse().ok())
-            .unwrap();
+            .filter_map(|line| {
+                let number = line
+                    .strip_prefix("RssAnon:")
+                    .or_else(|| line.strip_prefix("RssShmem:"))?;
+                number.split_whitespace().next()?.parse::<usize>().ok()
+            })
+            .sum();
         Self {
             threads: count("/proc/self/task"),
             files: count("/proc/self/fd"),
@@ -85,17 +90,17 @@ fn fresh(state: &State) -> El {
     ground.child(rune::row().absolute(24.0, 24.0).child(group.el(column)))
 }
 
-/// The groups are named `screens` so that the runner gives them the graphics adapter alone.
+/// Tests that draw on a graphics adapter.
 mod screens {
     use super::{Rig, fresh, soak};
 
-    /// 500 motions in all, each with a group and pieces that were never seen before.
+    /// 1,000 motions in all, each with a group and pieces that were never seen before.
     #[test]
     fn soak_motions_of_new_glass_leave_nothing() {
         let Some(mut rig) = Rig::new((240.0, 260.0), 1.0, |s| s.view = fresh) else {
             return;
         };
-        soak(200, |round| {
+        soak(400, |round| {
             rig.stepper.update(|state, _| {
                 state.round = round;
                 state.out = false;
@@ -116,7 +121,7 @@ mod screens {
         let Some(mut rig) = Rig::new((240.0, 260.0), 1.0, |s| s.view = fresh) else {
             return;
         };
-        soak(24, |_| {
+        soak(60, |_| {
             rig.pass.borrow_mut().release_gpu();
             assert_eq!(rig.pass.borrow().texture_bytes(), 0);
             rig.frames(2);
