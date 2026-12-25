@@ -63,13 +63,17 @@ fn window(dice: &mut Dice, kind: Kind) -> Window {
 fn ring<S: Default + 'static>(rig: &mut Bare<S>) -> f32 {
     rig.rest();
     let rest = rig.paint(0.0, true);
+    // A field shows its caret instead.
     let mut least = f32::MAX;
     for _ in 0..4 {
         rig.key(Key::Tab);
         rig.frame(FRAME);
         rig.rest();
         let elements = rig.runtime.elements();
-        let Some(el) = elements.iter().find(|el| el.focused) else {
+        let Some(el) = elements
+            .iter()
+            .find(|el| el.focused && el.role != "searchbox")
+        else {
             continue;
         };
         let [x, y, w, h] = el.rect;

@@ -1,10 +1,11 @@
 //! Random lives of a window full of components: an app that says anything, a person who does
 //! anything, a system that changes its mind. It runs without a graphics card.
 
-use rune::{Color, Cx, Direction, El, Icon, Key, ScrollSpec, TouchPhase};
+use rune::{Color, Cx, Direction, El, Icon, Key, ScrollSpec, TextEdit, TouchPhase};
 use rusty_glass::components::{
-    Button, Fab, FabMenu, FabSize, IconButton, Menu, MenuItem, NavigationBar, NavigationRail,
-    Segments, Size, Slider, Snackbar, Switch, Toolbar, Width,
+    Button, ButtonGroup, Fab, FabMenu, FabSize, IconButton, Menu, MenuItem, NavigationBar,
+    NavigationRail, SearchBar, Segments, Size, Slider, Snackbar, SplitButton, Switch, Toolbar,
+    Width, tooltip,
 };
 use rusty_glass::material3::{Role, Scheme, Seed, Style};
 use rusty_glass::{Env, Stage};
@@ -45,9 +46,12 @@ pub(crate) enum Kind {
     Segments,
     Menu,
     Snackbar,
+    Group,
+    Split,
+    Search,
 }
 
-pub(crate) const KINDS: [Kind; 9] = [
+pub(crate) const KINDS: [Kind; 12] = [
     Kind::Buttons,
     Kind::Fab,
     Kind::Actions,
@@ -57,6 +61,9 @@ pub(crate) const KINDS: [Kind; 9] = [
     Kind::Segments,
     Kind::Menu,
     Kind::Snackbar,
+    Kind::Group,
+    Kind::Split,
+    Kind::Search,
 ];
 
 /// Whatever an app can say of a component. Each kind reads what it knows.
@@ -109,6 +116,8 @@ pub(crate) fn part(dice: &mut Dice, id: usize) -> Part {
 pub(crate) struct Window {
     pub(crate) stage: Stage,
     pub(crate) env: Env,
+    /// What was typed, for the parts by their ids.
+    pub(crate) words: [TextEdit; 4],
     pub(crate) parts: Vec<Part>,
     pub(crate) seed: Option<Seed>,
     pub(crate) dark: bool,
@@ -124,7 +133,16 @@ pub(crate) struct Window {
 
 impl Window {
     fn change(&mut self, dice: &mut Dice) {
-        match below(dice, 14) {
+        match below(dice, 15) {
+            14 => {
+                let words = [
+                    "",
+                    "a",
+                    "two words",
+                    "more words than there is room for in any field",
+                ];
+                self.words[below(dice, 4)] = TextEdit::new(words[below(dice, 4)]);
+            }
             0 => {
                 self.env = Env {
                     reduced_motion: dice.next() < 0.3,
@@ -333,6 +351,12 @@ fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
         Kind::Menu => {
             let button = icon("one").shown(part.there).on_press(flip(id, "one"));
             let mut menu = Menu::new(scheme, "menu", button, part.out);
+            if part.size > 2 {
+                menu = menu.above();
+            }
+            if let Some([_, most]) = part.range {
+                menu = menu.max_height(most * 30.0);
+            }
             for index in 0..part.count {
                 let mut item = MenuItem::new(words(index)).disabled(part.disabled && index == 2);
                 item = match index {
@@ -355,6 +379,54 @@ fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
             .on_dismiss(move |state: &mut Window| state.change_part(id, |part| part.out = false))
             .el(&mut group)
         }
+        Kind::Group => {
+            let mut all = ButtonGroup::new("Together").size(SIZES[part.size]);
+            for index in 0..part.count {
+                let key = format!("tool {index}");
+                all = if index % 2 == 0 {
+                    all.item(icon(&key).on_press(note(id, "one")))
+                } else {
+                    let words = Button::new(scheme, &key, words(index)).color(part.role);
+                    all.button(words.disabled(part.disabled).on_press(note(id, "one")))
+                };
+            }
+            all.el(&mut group)
+        }
+        Kind::Split => {
+            let split = SplitButton::new(scheme, "one", words(1), "More")
+                .size(SIZES[part.size])
+                .color(part.role)
+                .disabled(part.disabled)
+                .right_to_left(state.mirrored)
+                .on_press(note(id, "one"))
+                .on_more(flip(id, "one"));
+            let mut menu = Menu::new(scheme, "menu", split, part.out);
+            for index in 0..part.count {
+                menu = menu.item(MenuItem::new(words(index)));
+            }
+            menu.on_choose(move |state: &mut Window, index, _| {
+                state.log.push((id, "item", index));
+                state.change_part(id, |part| part.out = false);
+            })
+            .on_dismiss(move |state: &mut Window| state.change_part(id, |part| part.out = false))
+            .el(&mut group)
+        }
+        Kind::Search => {
+            let which = id % 4;
+            let mut bar = SearchBar::new(scheme, "bar", words(1), &state.words[which])
+                .on_edit(move |state: &mut Window| &mut state.words[which])
+                .on_submit(note(id, "any"));
+            if part.out {
+                bar = bar.clear("Clear");
+            }
+            if part.count > 3 {
+                bar = bar.leading(icon("back").on_press(note(id, "one")));
+            }
+            if let Some(width) = part.width {
+                bar = bar.width(width);
+            }
+            bar.el(&mut group)
+        }
         Kind::Snackbar => {
             let mut bar = Snackbar::new(scheme, "bar", words(1), part.there);
             if let Some(width) = part.width {
@@ -374,10 +446,11 @@ fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
     group.el(rune::row().child(el))
 }
 
-pub(crate) fn view(state: &Window, _: &mut Cx<Window>) -> El {
+pub(crate) fn view(state: &Window, cx: &mut Cx<Window>) -> El {
     state.stage.set_env(state.env);
     let seed = state.seed.unwrap_or(Seed::new(Color::srgb(0x0067_50a4)));
     let scheme = seed.scheme(state.dark);
+    cx.help_look(tooltip(&scheme));
     let parts = state.parts.iter().map(|part| {
         let key = format!("part {}", part.id);
         rune::row()
@@ -458,6 +531,8 @@ fn act(rig: &mut Bare<Window>, dice: &mut Dice, clock: f64) {
                 Key::Home,
                 Key::End,
                 Key::Escape,
+                Key::Backspace,
+                Key::Text("word".to_owned()),
             ];
             rig.key(keys[below(dice, keys.len())].clone());
         }
@@ -474,7 +549,7 @@ fn allowed(state: &Window, (id, what, index): (usize, &str, usize)) -> bool {
             index < part.count && !(part.kind == Kind::Menu && part.disabled && index == 2)
         }
         (Kind::Buttons, "one") | (Kind::Menu, _) => part.there && !part.disabled,
-        (Kind::Buttons, _) => !part.disabled,
+        (Kind::Buttons | Kind::Group | Kind::Split, _) | (Kind::Search, "one") => !part.disabled,
         (Kind::Toolbar, "add") | (Kind::Fab, _) => part.there,
         (Kind::Toolbar, _) => part.there && !part.disabled,
         _ => true,
@@ -559,6 +634,7 @@ fn live(seed: u32) {
             seed: state.seed,
             dark: state.dark,
             mirrored: state.mirrored,
+            words: state.words.clone(),
             ..Window::default()
         };
         let mut fresh = Bare::new(again, view, |state| &state.stage);
