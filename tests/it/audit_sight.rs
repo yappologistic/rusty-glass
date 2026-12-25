@@ -135,3 +135,73 @@ fn choices_without_a_colour_for_their_ring_have_one_that_shows() {
         }
     }
 }
+
+/// The words of a window that are there to be read, and the contrast of each to what is under it.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "points in a small window"
+)]
+fn read(rig: &mut Bare<Window>) -> Vec<(f32, String)> {
+    let picture = rig.paint(0.0, true);
+    let picture: Vec<_> = pixels(&picture).collect();
+    let mut all = vec![];
+    for el in rig.runtime.elements() {
+        let [x, y, w, h] = el.rect;
+        let outside = x < 2.0 || y < 2.0 || x + w > SIZE.0 - 2.0 || y + h > SIZE.1 - 2.0;
+        let Some(words) = el.text.filter(|_| !outside && w > 4.0) else {
+            continue;
+        };
+        let mut inside = vec![];
+        for row in y as usize..(y + h) as usize {
+            let row = row * SIZE.0 as usize;
+            inside.extend(&picture[row + x as usize..row + (x + w) as usize]);
+        }
+        inside.sort_by(|a, b| light(*a).total_cmp(&light(*b)));
+        // Letters cover less than half of their box, and their stems have the full ink.
+        let under = inside[inside.len() / 2];
+        let most = inside.iter().map(|c| contrast(*c, under));
+        let most = most.fold(1.0, f32::max);
+        // The words of a piece that is gone are still laid out, and drawn nowhere.
+        if most > 1.0 {
+            all.push((most, words));
+        }
+    }
+    all
+}
+
+/// 4.5 to 1 at rest, under the pointer and under a press.
+#[test]
+fn every_word_can_be_read() {
+    let mut count = 0;
+    for seed in 40..80 {
+        let mut dice = Dice::new(seed);
+        let kind = KINDS[below(&mut dice, KINDS.len())];
+        let mut state = window(&mut dice, kind);
+        state.parts[0].long = false;
+        let about = format!("{:?} {:?} {}", state.env, state.page, state.dark);
+        let mut rig = Bare::new(state, view, |state| &state.stage);
+        rig.rest();
+        let mut check = |rig: &mut Bare<Window>, when: &str| {
+            rig.rest();
+            for (contrast, words) in read(rig) {
+                count += 1;
+                let what = format!("{seed}: {contrast} {when} for {words} of {kind:?}");
+                assert!(contrast >= 4.5, "{what} in {about}");
+            }
+        };
+        check(&mut rig, "at rest");
+        let mut controls = rig.runtime.elements();
+        controls.retain(|el| el.focusable);
+        for el in controls {
+            let [x, y, w, h] = el.rect;
+            let (x, y) = (x + w * 0.5, y + h * 0.5);
+            rig.runtime.pointer_move(x, y);
+            check(&mut rig, "under the pointer");
+            rig.runtime.pointer_down(x, y);
+            check(&mut rig, "under a press");
+            rig.runtime.cancel_pointer();
+        }
+    }
+    assert!(count > 500, "only {count}");
+}

@@ -129,13 +129,22 @@ impl<'a> Ground<'a> {
     }
 
     /// The surface under what is chosen, and the ink on it. With increased contrast it is the ink
-    /// of the glass, and what stands on it has the tone.
+    /// of the glass, and what stands on it has the tone. The ink has 4.5 to 1, for words.
     pub fn chosen(&self, role: Role) -> (Color, Color) {
         if self.env.increased_contrast {
             return self.env.chosen(&self.glass, 1.0);
         }
         let fill = self.scheme.fill(role);
-        (fill.color, fill.ink)
+        // Below the usual contrast the scheme's own pair has as little as 3 to 1.
+        let (under, ink) = (colour::encode(fill.color), colour::encode(fill.ink));
+        if colour::contrast(under, ink) >= BODY_CONTRAST {
+            return (fill.color, fill.ink);
+        }
+        let pole = colour::pole(under);
+        let ink = (1..=100_u8)
+            .map(|percent| colour::mix(ink, pole, f32::from(percent) / 100.0))
+            .find(|ink| colour::contrast(under, *ink) >= BODY_CONTRAST);
+        (fill.color, colour::decode(ink.unwrap_or(pole)))
     }
 
     /// `color` for a thing that lies on the bare glass and has to be seen there, such as the track
