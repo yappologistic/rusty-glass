@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.webp binary
+
+# Written by programs. GitHub folds them in a review and leaves them out of its statistics.
+Cargo.lock linguist-generated
+tests/it/material3.txt linguist-generated
+LICENSES/** linguist-vendored
