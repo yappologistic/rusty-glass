@@ -251,16 +251,18 @@ impl<'a> Common<'a> {
             .center()
             .radius(radius)
             .motion(MotionScheme::EXPRESSIVE.fast_spatial)
-            .fill(rest)
-            .focus_ring(RING[0], RING[1], line);
+            .fill(rest);
         face = if width > 0.0 {
             face.w(width)
         } else {
             face.shrink()
         };
-        if ground.env().show_borders {
-            face = face.border(1.0, ground.quiet());
+        // The ring lies over the border, where it changes little. It is as much wider.
+        let border = if ground.env().show_borders { 1.0 } else { 0.0 };
+        if border > 0.0 {
+            face = face.border(border, ground.quiet());
         }
+        face = face.focus_ring(RING[0] + border, RING[1] - border, line);
         if !self.disabled {
             face = face
                 .group_fill(shade(state::HOVER))

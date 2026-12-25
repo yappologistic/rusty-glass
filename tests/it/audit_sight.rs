@@ -95,7 +95,8 @@ const ROUND: f32 = 0.75;
 
 #[test]
 fn the_focus_ring_shows() {
-    for seed in 0..60 {
+    // The last two are bars of small buttons that show their borders, which lie under the ring.
+    for seed in (0..60).chain([1018, 2005]) {
         let mut dice = Dice::new(seed);
         let kind = KINDS[below(&mut dice, KINDS.len())];
         let state = window(&mut dice, kind);
