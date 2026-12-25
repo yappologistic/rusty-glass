@@ -1,12 +1,10 @@
-# Never add a per-crate clippy.toml: it replaces this file instead of merging with it.
-# Use #[expect(..., reason = "...")] at sanctioned sites.
+# Where a rule has to be broken, say why with #[expect(..., reason = "...")].
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-indexing-slicing-in-tests = true
 allow-dbg-in-tests = true
 allow-print-in-tests = true
-too-many-arguments-threshold = 8
 avoid-breaking-exported-api = false
 disallowed-methods = [
   { path = "std::thread::sleep", reason = "blocks a thread; use the framework's timer or a channel with a timeout" },
@@ -14,6 +12,6 @@ disallowed-methods = [
   { path = "std::env::var_os", reason = "configuration is injected; read the environment only in main" },
 ]
 disallowed-types = [
-  { path = "std::sync::Mutex", reason = "use parking_lot::Mutex (no poisoning, one choice)" },
-  { path = "std::sync::RwLock", reason = "use parking_lot::RwLock" },
+  { path = "std::sync::Mutex", reason = "glass lives on the UI thread, where a lock can only make a frame wait" },
+  { path = "std::sync::RwLock", reason = "glass lives on the UI thread, where a lock can only make a frame wait" },
 ]
