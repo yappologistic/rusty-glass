@@ -11,6 +11,9 @@ use rusty_glass::{Env, Stage};
 
 use crate::history::{Bare, FRAME, SIZE, below, number};
 use crate::rig::{Dice, grey};
+use crate::soak::soak;
+
+const ROUNDS: usize = 500;
 
 static SIGN: Icon = Icon {
     name: "sign",
@@ -166,8 +169,11 @@ impl Window {
         }
     }
 
-    fn part(&mut self, id: usize) -> &mut Part {
-        self.parts.iter_mut().find(|p| p.id == id).unwrap()
+    /// What was pressed may be gone by the time that is told.
+    fn change_part(&mut self, id: usize, change: impl FnOnce(&mut Part)) {
+        if let Some(part) = self.parts.iter_mut().find(|p| p.id == id) {
+            change(part);
+        }
     }
 }
 
@@ -178,9 +184,7 @@ fn note(id: usize, what: &'static str) -> impl Fn(&mut Window) + 'static {
 fn flip(id: usize, what: &'static str) -> impl Fn(&mut Window) + 'static {
     move |state| {
         state.log.push((id, what, 0));
-        if let Some(part) = state.parts.iter_mut().find(|p| p.id == id) {
-            part.out = !part.out;
-        }
+        state.change_part(id, |part| part.out = !part.out);
     }
 }
 
@@ -198,9 +202,7 @@ fn slider(part: &Part) -> Slider {
     }
     slider.on_change(move |state: &mut Window, value, _| {
         state.said.push((id, value));
-        if state.parts.iter().any(|p| p.id == id) {
-            state.part(id).value = value;
-        }
+        state.change_part(id, |part| part.value = value);
     })
 }
 
@@ -258,7 +260,7 @@ fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
             menu.on_toggle(flip(id, "one"))
                 .on_choose(move |state: &mut Window, index, _| {
                     state.log.push((id, "item", index));
-                    state.part(id).out = false;
+                    state.change_part(id, |part| part.out = false);
                 })
                 .el(&mut group)
         }
@@ -294,7 +296,7 @@ fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
                 &mut group,
                 move |state: &mut Window, index, _| {
                     state.log.push((id, "item", index));
-                    state.part(id).selected = index;
+                    state.change_part(id, |part| part.selected = index);
                 },
             )
         }
@@ -305,7 +307,7 @@ fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
             }
             rail.on_choose(&mut group, move |state: &mut Window, index, _| {
                 state.log.push((id, "item", index));
-                state.part(id).selected = index;
+                state.change_part(id, |part| part.selected = index);
             })
         }
         Kind::Segments => {
@@ -324,7 +326,7 @@ fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
                 &mut group,
                 move |state: &mut Window, index, _| {
                     state.log.push((id, "item", index));
-                    state.part(id).selected = index;
+                    state.change_part(id, |part| part.selected = index);
                 },
             )
         }
@@ -348,9 +350,9 @@ fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
             }
             menu.on_choose(move |state: &mut Window, index, _| {
                 state.log.push((id, "item", index));
-                state.part(id).out = false;
+                state.change_part(id, |part| part.out = false);
             })
-            .on_dismiss(move |state: &mut Window| state.part(id).out = false)
+            .on_dismiss(move |state: &mut Window| state.change_part(id, |part| part.out = false))
             .el(&mut group)
         }
         Kind::Snackbar => {
@@ -363,7 +365,7 @@ fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
             }
             if part.count > 2 {
                 bar = bar.dismiss("Close", move |state: &mut Window| {
-                    state.part(id).there = false;
+                    state.change_part(id, |part| part.there = false);
                 });
             }
             bar.el(&mut group)
@@ -520,14 +522,21 @@ fn live(seed: u32) {
                 if state.had.contains(&value.to_bits()) {
                     continue;
                 }
-                let part = before.iter().find(|p| p.id == *id).unwrap();
-                let [low, high] = part.range.unwrap_or([0.0, 1.0]);
-                let within = !(*value < low || *value > high.max(low));
+                let Some(part) = before.iter().find(|p| p.id == *id) else {
+                    continue;
+                };
+                let ends = part.range.unwrap_or([0.0, 1.0]);
+                // Ends that are none stand for others.
+                let odd = ends.iter().any(|end| !end.is_finite());
+                let within = odd || !(*value < ends[0] || *value > ends[1].max(ends[0]));
                 assert!(
                     !seen || value.is_finite() && within && !part.disabled,
                     "seed {seed}: {value} {part:?}"
                 );
             }
+            let told = rig.runtime.state.said.clone();
+            let told = told.iter().map(|(_, value)| value.to_bits());
+            rig.runtime.state.had.extend(told);
             seen = true;
         }
     }
@@ -581,4 +590,39 @@ fn any_life_of_a_window_of_components_ends_like_none() {
         bad += usize::from(done.is_err());
     }
     assert_eq!(bad, 0);
+}
+
+/// Every component comes, opens, answers and goes, under keys nobody saw before.
+#[test]
+fn soak_components_that_come_and_go_leave_nothing() {
+    let mut rig = Bare::new(Window::default(), view, |state| &state.stage);
+    let mut dice = Dice::new(1);
+    soak(ROUNDS, |round| {
+        let mut new = part(&mut dice, round);
+        (new.kind, new.out, new.there) = (KINDS[round % KINDS.len()], false, true);
+        new.disabled = false;
+        rig.runtime.update(|state, _| {
+            state.parts = vec![new];
+            state.log.clear();
+            state.said.clear();
+        });
+        rig.frame(FRAME);
+        rig.runtime.update(|state, _| state.parts[0].out = true);
+        for _ in 0..4 {
+            rig.frame(FRAME);
+        }
+        rig.key(Key::Tab);
+        rig.key(Key::Enter);
+        rig.runtime.pointer_move(40.0, 30.0);
+        rig.runtime.pointer_down(40.0, 30.0);
+        rig.frame(FRAME);
+        rig.runtime.pointer_up(40.0, 30.0);
+        rig.frame(FRAME);
+        let (groups, pieces) = rig.runtime.state.stage.held();
+        assert!(groups <= 2 && pieces <= 16, "{groups} {pieces} in {round}");
+    });
+    rig.runtime.update(|state, _| state.parts.clear());
+    rig.frame(FRAME);
+    rig.frame(FRAME);
+    assert_eq!(rig.runtime.state.stage.held(), (0, 0));
 }

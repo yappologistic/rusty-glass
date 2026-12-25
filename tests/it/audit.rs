@@ -486,19 +486,20 @@ fn glass_in_a_hole_is_cut_and_not_changed() {
         rig.paint(0.0, true)
     };
     let (cut, whole) = (picture(0), picture(1));
-    let [left, top, w, h] = HOLE;
-    let mut most = 0;
-    let (mut inside, mut outside) = (0, 0);
+    let [left, top, wide, high] = HOLE;
+    let page = at(&cut, 0.0, 0.0);
+    let (mut most, mut inside, mut outside) = (0, 0, 0);
     for row in 0..240_u8 {
         for column in 0..360_u16 {
             let (x, y) = (f32::from(column), f32::from(row));
-            let (a, b) = (at(&cut, x, y), at(&whole, x, y));
-            let off = (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap();
-            if x >= left && y >= top && x < left + w && y < top + h {
-                most = most.max(off);
-                inside += usize::from(a != [165; 3]);
+            let seen = at(&cut, x, y);
+            let shows = usize::from(seen != page);
+            if x >= left && y >= top && x < left + wide && y < top + high {
+                let all = seen.iter().zip(at(&whole, x, y));
+                most = all.map(|(a, b)| a.abs_diff(b)).fold(most, u8::max);
+                inside += shows;
             } else {
-                outside += usize::from(a != at(&cut, 0.0, 0.0));
+                outside += shows;
             }
         }
     }

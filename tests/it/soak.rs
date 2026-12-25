@@ -46,7 +46,7 @@ impl Usage {
 const SLACK: usize = 3072;
 
 /// Runs `round` until everything is warm, then `rounds` times twice.
-fn soak(rounds: usize, mut round: impl FnMut(usize)) {
+pub(crate) fn soak(rounds: usize, mut round: impl FnMut(usize)) {
     (0..rounds / 2).for_each(&mut round);
     let warm = Usage::now();
     (0..rounds).for_each(&mut round);
