@@ -156,8 +156,12 @@ impl<'a> Common<'a> {
         }
     }
 
-    /// The role it has now. A switch that is off is quiet, and one that is on has a colour.
+    /// The role it has now. A switch that is off is quiet, and one that is on has a colour. One that
+    /// cannot be used has none, or it would still look like the thing to press.
     fn role(&self, on: Role) -> Role {
+        if self.disabled {
+            return Role::Surface;
+        }
         match (self.checked, self.color) {
             (Some(false), _) => Role::Surface,
             (Some(true), Role::Surface) => on,
@@ -229,7 +233,13 @@ impl<'a> Common<'a> {
             Some((fill, ink)) => state::layer(fill, ink, share),
             None => ground.fill(share),
         };
-        let rest = own.map_or(Color::TRANSPARENT, |(fill, _)| fill);
+        // `DisabledContainerOpacity`: what had a fill keeps a grey one.
+        let filled = self.color != Role::Surface || self.checked == Some(true);
+        let rest = match own {
+            Some((fill, _)) => fill,
+            None if self.disabled && filled => ground.fill(state::DISABLED_CONTAINER),
+            None => Color::TRANSPARENT,
+        };
         let radius = self.corners();
         let mut face = rune::row()
             .h(height)
@@ -238,9 +248,11 @@ impl<'a> Common<'a> {
             .motion(MotionScheme::EXPRESSIVE.fast_spatial)
             .fill(rest)
             .focus_ring_for(&*self.key, RING[0], RING[1], line);
-        if width > 0.0 {
-            face = face.w(width);
-        }
+        face = if width > 0.0 {
+            face.w(width)
+        } else {
+            face.shrink()
+        };
         if ground.env().show_borders {
             face = face.border(1.0, ground.quiet());
         }
@@ -285,6 +297,9 @@ impl<'a> Common<'a> {
             .hover_group()
             .press_group()
             .child(ground.paced(face.child(content)));
+        if width <= 0.0 {
+            button = button.shrink();
+        }
         button = self.describe(button);
         match self.press {
             Some(press) => button.on_press(press),
@@ -581,7 +596,7 @@ impl<'a> Button<'a> {
             el.live_text_color(&ink)
         });
         reach(piece.child(content), [0.0, height], |button| {
-            let button = button.h(height).min_w(super::TARGET);
+            let button = button.h(height).min_w(super::TARGET).shrink();
             self.common.describe(button)
         })
     }
@@ -602,11 +617,14 @@ fn content(icon: Option<&'static Icon>, words: &str, size: Size, ink: impl Fn(El
     let numbers = size.numbers();
     let [_, side] = numbers.icon;
     rune::row()
+        .shrink()
         .items_center()
         .gap(numbers.gap)
         .px(numbers.ends)
         .children(icon.map(|icon| ink(rune::icon(icon, side))))
+        // Where a button gets less room than it asks for, its words end with dots.
         .child(ink(rune::text(words.to_owned())
             .font(numbers.words)
-            .nowrap()))
+            .truncate()
+            .shrink()))
 }

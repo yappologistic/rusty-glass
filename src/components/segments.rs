@@ -13,6 +13,8 @@ const HEIGHT: f32 = 40.0;
 /// `ButtonSmallTokens.kt`: `IconSize` and `IconLabelSpace`.
 const ICON: f32 = 20.0;
 const GAP: f32 = 8.0;
+/// The least room beside the words of a choice.
+const ENDS: f32 = 8.0;
 
 struct Segment {
     icon: Option<&'static Icon>,
@@ -151,8 +153,11 @@ impl<'a> Segments<'a> {
         }
         for item in items {
             let name = item.label.clone();
+            // The round ends of the marker take their share.
+            let room = self.item_width - 2.0 * ENDS;
             marks = marks.cell(self.item_width, item.label, move |ink| {
                 rune::row()
+                    .max_w(room)
                     .items_center()
                     .gap(GAP)
                     .children(
@@ -162,7 +167,8 @@ impl<'a> Segments<'a> {
                     .child(
                         rune::text(name.clone())
                             .font(type_scale::LABEL_LARGE)
-                            .nowrap()
+                            .truncate()
+                            .shrink()
                             .live_text_color(ink),
                     )
             });

@@ -10,25 +10,25 @@ use rusty_glass::material3::{Role, Scheme, Seed};
 
 use crate::rig::{Picture, Rig, State, contrast, grey};
 
-static SIGN: Icon = Icon {
+pub(crate) static SIGN: Icon = Icon {
     name: "sign",
     view: 24.0,
     body: r#"<path d="M5 5h14v14H5z"/>"#,
 };
 
 /// Theme and page of these windows are read from the state: an odd `round` is dark.
-fn scheme(state: &State) -> Scheme {
+pub(crate) fn scheme(state: &State) -> Scheme {
     Seed::new(Color::srgb(0x0067_50a4)).scheme(state.round % 2 == 1)
 }
 
-type View = fn(&State) -> El;
+pub(crate) type View = fn(&State) -> El;
 
 /// A handler that writes down `word`.
-fn note(word: &'static str) -> impl Fn(&mut State) + 'static {
+pub(crate) fn note(word: &'static str) -> impl Fn(&mut State) + 'static {
     move |state| state.log.push(word.to_owned())
 }
 
-fn key(rig: &mut Rig, key: Key) {
+pub(crate) fn key(rig: &mut Rig, key: Key) {
     rig.stepper.runtime_mut().key(KeyEvent {
         key,
         mods: Mods::default(),
@@ -36,17 +36,17 @@ fn key(rig: &mut Rig, key: Key) {
     rig.frames(2);
 }
 
-fn log(rig: &mut Rig) -> Vec<String> {
+pub(crate) fn log(rig: &mut Rig) -> Vec<String> {
     rig.frames(2);
     std::mem::take(&mut rig.stepper.runtime_mut().state.log)
 }
 
-fn focused(rig: &Rig) -> Option<String> {
+pub(crate) fn focused(rig: &Rig) -> Option<String> {
     let mut all = rig.stepper.runtime().elements().into_iter();
     all.find(|el| el.focused).and_then(|el| el.accessible_name)
 }
 
-fn rect(rig: &Rig, role: &str, name: &str) -> [f32; 4] {
+pub(crate) fn rect(rig: &Rig, role: &str, name: &str) -> [f32; 4] {
     rig.stepper
         .runtime()
         .find_by_role(role, name)
@@ -54,7 +54,7 @@ fn rect(rig: &Rig, role: &str, name: &str) -> [f32; 4] {
         .rect
 }
 
-fn click_at(rig: &mut Rig, x: f32, y: f32) {
+pub(crate) fn click_at(rig: &mut Rig, x: f32, y: f32) {
     let runtime = rig.stepper.runtime_mut();
     runtime.pointer_move(x, y);
     runtime.pointer_down(x, y);
@@ -62,7 +62,7 @@ fn click_at(rig: &mut Rig, x: f32, y: f32) {
     rig.stepper.runtime_mut().pointer_up(x, y);
 }
 
-fn click(rig: &mut Rig, role: &str, name: &str) {
+pub(crate) fn click(rig: &mut Rig, role: &str, name: &str) {
     let [x, y, w, h] = rect(rig, role, name);
     click_at(rig, x + w * 0.5, y + h * 0.5);
 }
@@ -235,7 +235,7 @@ fn everything(state: &State) -> El {
         .child(at(420.0, 520.0, create(state)))
 }
 
-fn rig(view: fn(&State) -> El, setup: impl FnOnce(&mut State)) -> Option<Rig> {
+pub(crate) fn rig(view: fn(&State) -> El, setup: impl FnOnce(&mut State)) -> Option<Rig> {
     let mut rig = Rig::new((800.0, 900.0), 1.0, |state| {
         state.view = view;
         setup(state);
@@ -244,7 +244,7 @@ fn rig(view: fn(&State) -> El, setup: impl FnOnce(&mut State)) -> Option<Rig> {
     Some(rig)
 }
 
-fn page(content: El) -> El {
+pub(crate) fn page(content: El) -> El {
     rune::el()
         .w_full()
         .h_full()
@@ -457,7 +457,8 @@ fn a_slider_begins_at_the_right_where_reading_does() {
     let [x, y, w, h] = rect(&rig, "slider", "Volume");
     // Drawn: the strong part of the track is at the right.
     let picture = rig.picture();
-    let level = |share: f32| picture.level(x + w * share, y + h * 0.5);
+    // Beside the line on which the ticks are.
+    let level = |share: f32| picture.level(x + w * share, y + h * 0.5 - 5.0);
     assert!(
         level(0.9) + 40.0 < level(0.5),
         "{} {}",
@@ -593,7 +594,7 @@ fn a_message_is_heard_answered_and_gone() {
 }
 
 /// The least contrast between what is drawn at a point and around it.
-fn stands_out(picture: &Picture, at: [f32; 2], around: &[[f32; 2]]) -> f32 {
+pub(crate) fn stands_out(picture: &Picture, at: [f32; 2], around: &[[f32; 2]]) -> f32 {
     let own = picture.colour(at[0], at[1]);
     around
         .iter()

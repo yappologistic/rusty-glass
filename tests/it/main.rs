@@ -2,6 +2,7 @@
 
 mod components;
 mod conditions;
+mod controls;
 mod history;
 mod large;
 mod material;

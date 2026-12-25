@@ -221,6 +221,7 @@ impl<'a> Fab<'a> {
         }
         let ink = piece.ink();
         let content = rune::row()
+            .shrink()
             .items_center()
             .gap(numbers.gap)
             .px(numbers.ends)
@@ -228,10 +229,11 @@ impl<'a> Fab<'a> {
             .child(
                 rune::text(self.label)
                     .font(numbers.words)
-                    .nowrap()
+                    .truncate()
+                    .shrink()
                     .live_text_color(&ink),
             );
-        piece.child(content).el().h(numbers.side)
+        piece.child(content).el().h(numbers.side).shrink()
     }
 }
 

@@ -125,7 +125,9 @@ fn reach(piece: Piece<'_>, [width, height]: [f32; 2], finish: impl FnOnce(El) ->
         return finish(piece.el());
     }
     let room = piece.beside([wide, high]);
-    rune::row()
+    let whole = rune::row();
+    let whole = if width > 0.0 { whole } else { whole.shrink() };
+    whole
         .px(wide * 0.5)
         .py(high * 0.5)
         .child(room)
