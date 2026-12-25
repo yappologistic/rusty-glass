@@ -1251,10 +1251,15 @@ pub(crate) mod screens {
         };
         let outline = kernel(&gpu, "outline");
         let mut next = numbers();
-        for count in [1, 2, 3, 5, MAX_PIECES] {
+        // The last are a crowd, in which more pairs fill one point than the shader keeps in mind.
+        for (count, wide) in [1, 2, 3, 5, MAX_PIECES]
+            .map(|count| (count, 500.0))
+            .into_iter()
+            .chain([(MAX_PIECES, 160.0)])
+        {
             let bodies: Vec<Body> = (0..count)
                 .map(|_| Body {
-                    centre: [next() * 500.0, next() * 300.0],
+                    centre: [next() * wide, next() * 0.6 * wide],
                     half: [20.0 + next() * 80.0, 20.0 + next() * 40.0],
                     radii: [(); 4].map(|()| next() * 50.0),
                     reach: next() * 90.0,

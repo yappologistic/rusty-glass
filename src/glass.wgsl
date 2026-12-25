@@ -155,8 +155,17 @@ fn joined(p: vec2<f32>, first: Field) -> Field {
     var longest = 0.0;
     for (var i = 0u; i < count; i++) { longest = max(longest, g.shapes[i].fx.x); }
     if (longest < 0.5) { return first; }
+    // This far from the nearest piece one neither joins it nor comes below it with another. Those
+    // that are left are few, and only of them every pair is looked at.
+    var close: array<u32, 16>;
+    var some = 0u;
+    for (var i = 0u; i < count; i++) {
+        if (each[i].x < first.d + longest) { close[some] = i; some++; }
+    }
+    if (some < 2u) { return first; }
     var from = first.d;
     var slope = first.n;
+    var kept: array<f32, KEPT>;
     // First over half the reach, then, if there are several, over all of it.
     for (var round = 0u; round < 2u; round++) {
         var sum = 0.0;
@@ -164,10 +173,10 @@ fn joined(p: vec2<f32>, first: Field) -> Field {
         var turn = vec2(0.0);
         var found = 0u;
         var only = 0.0;
-        for (var i = 0u; i < count; i++) {
-            // This far from the nearest piece it neither joins it nor comes below it with another.
-            if (each[i].x >= first.d + longest) { continue; }
-            for (var j = i + 1u; j < count; j++) {
+        for (var m = 0u; m < some; m++) {
+            let i = close[m];
+            for (var n = m + 1u; n < some; n++) {
+                let j = close[n];
                 let reach = max(g.shapes[i].fx.x, g.shapes[j].fx.x);
                 let gap = abs(each[i].x - each[j].x);
                 let near_d = min(each[i].x, each[j].x);
@@ -175,9 +184,10 @@ fn joined(p: vec2<f32>, first: Field) -> Field {
                 if (reach < 0.5 || gap >= reach || near_d - reach / 3.0 >= first.d) { continue; }
                 let swap = each[j].x < each[i].x;
                 let pair = join(p, select(i, j, swap), select(j, i, swap),
-                    select(each[i], each[j], swap), select(each[j], each[i], swap), reach);
+                    select(each[i], each[j], swap), select(each[j], each[i], swap), reach, first.d);
                 let whole = first.d - pair.whole;
                 if (whole <= 0.0) { continue; }
+                if (found < KEPT) { kept[found] = pair.whole; }
                 found += 1u;
                 only = pair.whole;
                 let fill = max(from - select(pair.eased, pair.whole, round == 1u), 0.0);
@@ -194,9 +204,22 @@ fn joined(p: vec2<f32>, first: Field) -> Field {
         slope = first.n + turn / max(weight, 1e-12);
         if (found == 1u) { return Field(only, slope, first.lead); }
         from -= sqrt(sqrt(sum));
+        if (round == 0u && found <= KEPT) {
+            // What each fills over all of its reach is known already.
+            sum = 0.0;
+            for (var n = 0u; n < found; n++) {
+                let fill = max(from - kept[n], 0.0);
+                sum += fill * fill * fill * fill;
+            }
+            from -= sqrt(sqrt(sum));
+            break;
+        }
     }
     return Field(from, slope, first.lead);
 }
+
+// So many pairs are remembered from the first round to the second.
+const KEPT: u32 = 8u;
 
 struct Pair {
     eased: f32,              // distance, joined over half the reach
@@ -204,35 +227,49 @@ struct Pair {
     slope: vec2<f32>,        // about the gradient of that
 }
 
+// The line with the normal v that has both pieces on one side, if it is farther away than `best`.
+fn farther(best: vec3<f32>, p: vec2<f32>, a: Shape, b: Shape, v: vec2<f32>) -> vec3<f32> {
+    let d = dot(p, v) - max(reach_along(a, v), reach_along(b, v));
+    return select(best, vec3(d, v), d > best.x);
+}
+
 // Joins piece `ia`, which is the nearer one, with `ib`.
-fn join(p: vec2<f32>, ia: u32, ib: u32, da: vec3<f32>, db: vec3<f32>, reach: f32) -> Pair {
+//
+// A joined outline is never nearer than the fill alone, and never nearer than any line with both
+// pieces on one side. Where one of those that cost little is no less than `least` already, all that
+// is said is that the pair fills nothing. In a crowd that is nearly every pair.
+fn join(p: vec2<f32>, ia: u32, ib: u32, da: vec3<f32>, db: vec3<f32>, reach: f32, least: f32) -> Pair {
+    let nothing = Pair(da.x, da.x, da.yz);
+    let near = 1.0 - (db.x - da.x) / reach;
+    let filled = da.x - near * sqrt(near) * reach / 3.0;
+    if (filled >= least) { return nothing; }
     let a = g.shapes[ia];
     let b = g.shapes[ib];
-    let near = 1.0 - (db.x - da.x) / reach;
+    // The sides of the box around both.
+    let low = p - min(a.rect.xy - a.rect.zw, b.rect.xy - b.rect.zw);
+    let high = p - max(a.rect.xy + a.rect.zw, b.rect.xy + b.rect.zw);
+    var hull = vec3(high.x, 1.0, 0.0);
+    if (-low.x > hull.x) { hull = vec3(-low.x, -1.0, 0.0); }
+    if (high.y > hull.x) { hull = vec3(high.y, 0.0, 1.0); }
+    if (-low.y > hull.x) { hull = vec3(-low.y, 0.0, -1.0); }
+    if (hull.x >= least) { return nothing; }
     // A direction to look for the hull in.
     let across = unit(mix(da.yz, db.yz, 0.5 * sqrt(near)));
+    hull = farther(hull, p, a, b, da.yz);
+    hull = farther(hull, p, a, b, db.yz);
+    hull = farther(hull, p, a, b, across);
+    if (hull.x >= least) { return nothing; }
     // The convex hull of the pair holds the fill back. Its distance is the largest over all lines
     // that have both on one side. On a flat side `across` does not say which corners the common
     // tangent touches, so the corners mirrored on either axis are tried as well.
     let wide = across * vec2(-1.0, 1.0);
     let tall = across * vec2(1.0, -1.0);
-    var lines = array<vec2<f32>, 10>(
-        da.yz, db.yz, across,
-        tangent(corner_of(a, across), corner_of(b, across), across),
-        tangent(corner_of(a, wide), corner_of(b, wide), wide),
-        tangent(corner_of(a, tall), corner_of(b, tall), tall),
-        vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
-    );
-    var hull = vec3(-1e6, da.yz);
-    for (var t = 0u; t < 10u; t++) {
-        let v = lines[t];
-        let far = dot(p, v) - max(reach_along(a, v), reach_along(b, v));
-        if (far > hull.x) { hull = vec3(far, v); }
-    }
+    hull = farther(hull, p, a, b, tangent(corner_of(a, across), corner_of(b, across), across));
+    hull = farther(hull, p, a, b, tangent(corner_of(a, wide), corner_of(b, wide), wide));
+    hull = farther(hull, p, a, b, tangent(corner_of(a, tall), corner_of(b, tall), tall));
     // Close to the gradient of the filled field. The exact one goes with the root of `near`: it
     // turns so fast where the fill begins that the lens would fold the picture there.
     let slope = mix(da.yz, db.yz, 0.5 * near);
-    let filled = da.x - near * sqrt(near) * reach / 3.0;
     let half = max(1.0 - (db.x - da.x) / (EASED * reach), 0.0);
     let eased = da.x - half * sqrt(half) * EASED * reach / 3.0;
     // Where fill and hull take over from each other the lens turns over a few points.
