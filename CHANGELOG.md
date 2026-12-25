@@ -48,12 +48,14 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - Drawing is lighter. Pixels that belong to another piece are left before the joins are worked out,
   each group has textures of about its own size, and the blur is left out where no pixel shows it.
   Sixteen moving pieces take a little over half the time on a software renderer.
-- Glass painted without a graphics card takes about a quarter of the time it did.
+- Glass painted without a graphics card takes a small part of the time it did, and glass at rest is
+  not painted again.
+- `warm` hands what it made to the first window, which had to make it once more.
 - The work of a frame no longer grows with the square of the pieces and groups in a window.
 - `GlassPass::trim_caches` keeps what the last frame used, unless it is asked for everything.
 - The page under a symbol is shown at full resolution.
-- The handle of a slider narrows with keyboard focus, sliders with steps show them, and the handle of
-  a switch answers the pointer.
+- The handle of a slider narrows with keyboard focus, sliders with steps show them, and the handle
+  of a switch answers the pointer.
 - The compiler warns where an element of glass or of a component is thrown away.
 - The licence field is `MIT AND Apache-2.0`, because the colour rules follow a library under the
   Apache License 2.0. Everything else stays MIT.
@@ -78,9 +80,11 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - Long labels are cut with an ellipsis, and a disabled button gives its colour up.
 - A long menu opens at the line that has the focus.
 - The focus ring of a navigation bar and of segments can be seen on dark glass.
-- Two groups of a window can use the same keys. The ring, the marker and the keyboard went to both, or
-  to the wrong one.
+- Two groups of a window can use the same keys. The ring, the marker and the keyboard went to both,
+  or to the wrong one.
 - Words on a marker, and quiet words on a solid page, have their contrast at every level of it.
+- Without a graphics card a button keeps all of its glass while a piece goes home into it, and a
+  press has its light.
 - A slider answers ranges, steps and values that do not fit each other.
 
 ## [0.1.0] - 2026-12-24
