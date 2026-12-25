@@ -17,6 +17,7 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - Menus with a check at what is chosen, a greatest height, and a way up. Any button can open one.
 - `Piece::adapts`: glass that turns light or dark with the page behind it, where the app does not
   know that page.
+- `Selection::ring`: the colour of the focus ring around a choice.
 - `Selection::target`: choices that answer a press over more than what is seen of them.
 - `material3`: colour schemes from a seed colour by the rules of 2025, with six styles and a level
   of contrast (`Seed`, `Style`, `Scheme`), Material's colour space (`Hct`, `TonalPalette`), the type
@@ -76,6 +77,11 @@ Versioning](https://semver.org/spec/v2.0.0.html).
   its bar.
 - Long labels are cut with an ellipsis, and a disabled button gives its colour up.
 - A long menu opens at the line that has the focus.
+- The focus ring of a navigation bar and of segments can be seen on dark glass.
+- Two groups of a window can use the same keys. The ring, the marker and the keyboard went to both, or
+  to the wrong one.
+- Words on a marker, and quiet words on a solid page, have their contrast at every level of it.
+- A slider answers ranges, steps and values that do not fit each other.
 
 ## [0.1.0] - 2026-12-24
 
