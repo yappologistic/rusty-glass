@@ -16,3 +16,6 @@ perf.data*
 .env.*
 *.pem
 *.key
+
+# Sheets of the example strips
+*.ppm
