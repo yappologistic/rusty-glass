@@ -182,6 +182,9 @@ pub(crate) struct Spec {
     /// Corner radii as the view writes them. The layout would hand them on as well, but there Rune
     /// moves them on a spring of its own, and a spring that follows a spring is late.
     pub radii: [f32; 4],
+    /// Whether left and right of those change places where Rune lays the piece out from right to
+    /// left, as they do for everything else.
+    pub turns: bool,
     pub behind: Option<Rc<str>>,
     pub shown: bool,
     /// Place in a staggered row, and the length of the row.
@@ -206,6 +209,8 @@ pub(crate) struct Piece {
     pub spec: Spec,
     pub lives: Lives,
     pub place: Option<Place>,
+    /// Whether it was laid out from right to left, as far as its corners tell.
+    turned: bool,
     /// Where the pointer is, in points from the piece's corner.
     pub touch: Option<[f32; 2]>,
     pub pressed: bool,
@@ -280,6 +285,11 @@ fn sub(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
     [a[0] - b[0], a[1] - b[1]]
 }
 
+/// Corners in a mirror that stands on its edge.
+fn mirrored([top_left, top_right, bottom_right, bottom_left]: [f32; 4]) -> [f32; 4] {
+    [top_right, top_left, bottom_left, bottom_right]
+}
+
 fn lerp(from: f32, to: f32, t: f32) -> f32 {
     from + (to - from) * t
 }
@@ -310,6 +320,7 @@ impl Piece {
             key,
             lives,
             place: None,
+            turned: false,
             touch: None,
             pressed: false,
             hovered: false,
@@ -436,6 +447,24 @@ impl Piece {
         };
     }
 
+    /// Learns the direction it is laid out in from the corners `laid` that Rune has made of those it
+    /// was given. They may be on their way, and where both directions are as near it has the one it
+    /// had.
+    pub(crate) fn face(&mut self, laid: [f32; 4]) {
+        if !self.spec.turns {
+            self.turned = false;
+            return;
+        }
+        let far = |radii: [f32; 4]| -> f32 {
+            let apart = radii.iter().zip(laid).map(|(own, laid)| (own - laid).abs());
+            apart.sum()
+        };
+        let (kept, turned) = (far(self.spec.radii), far(mirrored(self.spec.radii)));
+        if (kept - turned).abs() > 0.01 {
+            self.turned = turned < kept;
+        }
+    }
+
     /// Takes over where the layout puts it. Corners the view asks for anew move there. The others
     /// belong to the size and follow it at once, or a pill would lose its ends when the window is
     /// resized.
@@ -445,7 +474,12 @@ impl Piece {
             let (centre, half) = (point(centre)?, half.map(length));
             let short = half[0].min(half[1]);
             // A pill is written as a radius beyond any size, and no spring should start out there.
-            let radii = self.spec.radii.map(|radius| length(radius).min(short));
+            let radii = if self.turned {
+                mirrored(self.spec.radii)
+            } else {
+                self.spec.radii
+            };
+            let radii = radii.map(|radius| length(radius).min(short));
             Some(Place {
                 centre,
                 half,

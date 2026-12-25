@@ -197,6 +197,7 @@ impl GlassPass {
                     group,
                     piece,
                     area: area(&slot),
+                    radii: slot.instance.radii.map(|radius| radius / slot.scale),
                 }),
                 _ => {}
             }

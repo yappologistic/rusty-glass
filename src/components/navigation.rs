@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use rune::{El, Icon, Live, Tx};
+use rune::{Direction, El, Icon, Live, Tx};
 
 use super::Ground;
 use crate::material3::{Role, Scheme, state, type_scale};
@@ -53,7 +53,7 @@ impl<'a> Places<'a> {
         self,
         group: &mut Group,
         vertical: bool,
-        backward: bool,
+        direction: Option<Direction>,
         [length, thickness]: [f32; 2],
         choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
     ) -> El {
@@ -75,29 +75,20 @@ impl<'a> Places<'a> {
             .radius(radius + AROUND);
         let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
         let (fill, ink) = ground.chosen(Role::SecondaryContainer);
-        let turn = move |index: usize| {
-            if backward {
-                count.saturating_sub(index + 1)
-            } else {
-                index
-            }
-        };
         let selected = self.selected.filter(|index| *index < count);
-        let mut marks = Selection::new(&stage, &self.key, selected.map(turn), ground.ink())
+        let mut marks = Selection::new(&stage, &self.key, selected, ground.ink())
             .known_as(known)
             .label(self.label)
             .thickness(thickness)
             .marker(fill, ink)
             .hover(ground.fill(state::HOVER))
             .ring(ground.line());
-        if vertical {
-            marks = marks.vertical();
-        }
-        let mut items: Vec<_> = self.items.into_iter().enumerate().collect();
-        if backward {
-            items.reverse();
-        }
-        for (index, item) in items {
+        marks = if vertical {
+            marks.vertical()
+        } else {
+            marks.follows_direction()
+        };
+        for (index, item) in self.items.into_iter().enumerate() {
             let icon = if selected == Some(index) {
                 item.chosen
             } else {
@@ -108,9 +99,27 @@ impl<'a> Places<'a> {
                 place(icon, &name, length, ink)
             });
         }
-        let marks = marks.on_choose(move |state: &mut S, index, tx| choose(state, turn(index), tx));
-        let marks = rune::row().role("navigation").child(marks);
-        piece.child(marks).el()
+        let marks = rune::row()
+            .role("navigation")
+            .child(marks.on_choose(choose));
+        piece.child(directed(marks, direction)).el()
+    }
+}
+
+/// `el` in a direction of its own, if it was given one.
+pub(super) fn directed(el: El, direction: Option<Direction>) -> El {
+    match direction {
+        Some(direction) => el.dir(direction),
+        None => el,
+    }
+}
+
+/// The direction that `right_to_left` asks for.
+pub(super) fn direction(backward: bool) -> Direction {
+    if backward {
+        Direction::Rtl
+    } else {
+        Direction::Ltr
     }
 }
 
@@ -203,7 +212,7 @@ macro_rules! places {
 pub struct NavigationBar<'a> {
     places: Places<'a>,
     item_width: f32,
-    backward: bool,
+    direction: Option<Direction>,
 }
 
 places!(NavigationBar);
@@ -213,7 +222,7 @@ impl<'a> NavigationBar<'a> {
         Self {
             places,
             item_width: 80.0,
-            backward: false,
+            direction: None,
         }
     }
 
@@ -224,12 +233,11 @@ impl<'a> NavigationBar<'a> {
         self
     }
 
-    /// The first place is at the right, for a window that is read from there. Say so where the
-    /// view sets [`El::dir`]: Rune knows the direction only when it lays the view out, and a view
-    /// that is being built cannot ask for it. Everything else in this module turns by itself.
+    /// Whether the first place is at the right, whatever is around the bar. Without this it is where
+    /// the [`El::dir`] that the bar is laid out in begins, as with everything else in this module.
     #[must_use]
     pub fn right_to_left(mut self, backward: bool) -> Self {
-        self.backward = backward;
+        self.direction = Some(direction(backward));
         self
     }
 
@@ -241,7 +249,7 @@ impl<'a> NavigationBar<'a> {
         choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
     ) -> El {
         let place = [self.item_width, BAR - 2.0 * AROUND];
-        self.places.el(group, false, self.backward, place, choose)
+        self.places.el(group, false, self.direction, place, choose)
     }
 }
 
@@ -292,6 +300,6 @@ impl<'a> NavigationRail<'a> {
         choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
     ) -> El {
         let place = [RAIL_ITEM, RAIL - 2.0 * AROUND];
-        self.places.el(group, true, false, place, choose)
+        self.places.el(group, true, None, place, choose)
     }
 }

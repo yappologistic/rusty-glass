@@ -384,8 +384,10 @@ fn a_long_name_stays_in_its_place() {
     rig.rest();
     let elements = rig.runtime.elements();
     let places: Vec<_> = elements.iter().filter(|el| el.role == "radio").collect();
-    let words: Vec<_> = elements.iter().filter(|el| el.text.is_some()).collect();
-    assert_eq!((places.len(), words.len()), (7, 14));
+    // Every name, and that of the choice in force once more on its marker.
+    let words = elements.iter().filter(|el| el.visible[2] > 0.0);
+    let words: Vec<_> = words.filter(|el| el.text.is_some()).collect();
+    assert_eq!((places.len(), words.len()), (7, 9));
     for word in words {
         let [x, _, w, _] = word.rect;
         let within =

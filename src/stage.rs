@@ -99,6 +99,8 @@ pub(crate) struct Laid {
     pub group: u32,
     pub piece: u32,
     pub area: Area,
+    /// Its corner radii as Rune drew them, in points.
+    pub radii: [f32; 4],
 }
 
 /// A group's own slot this frame.
@@ -338,6 +340,9 @@ impl Stage {
                 let me = (state.id, piece.id);
                 let at = laid.partition_point(|l| (l.group, l.piece) < me);
                 let mine = laid.get(at).filter(|l| (l.group, l.piece) == me);
+                if let Some(laid) = mine {
+                    piece.face(laid.radii);
+                }
                 piece.settle(mine.map(|l| l.area));
             }
         }

@@ -126,7 +126,7 @@ struct Common<'a> {
     label: String,
     size: Size,
     square: bool,
-    /// Corners of its own at the left and at the right, for one that is a part of something.
+    /// Corners of its own at the start and at the end, for one that is a part of something.
     sides: Option<[f32; 2]>,
     color: Role,
     glass: Option<Glass>,
@@ -201,10 +201,9 @@ impl<'a> Common<'a> {
                 glass.prominent()
             }
         });
-        let [left, right] = self.sides.unwrap_or([self.corners(); 2]);
         let mut piece = group
             .piece(&self.key, glass)
-            .corners([left, right, right, left])
+            .sides(self.sides.unwrap_or([self.corners(); 2]))
             .label(&*self.label)
             .shown(self.shown)
             .disabled(self.disabled);
@@ -508,7 +507,7 @@ impl<'a> IconButton<'a> {
     }
 
     /// The second part of a [`SplitButton`](super::SplitButton): `[width, icon]`, corners at the
-    /// left and the right, and an icon that turns round while its menu is open.
+    /// start and the end, and an icon that turns round while its menu is open.
     pub(super) fn part(mut self, part: [f32; 2], sides: [f32; 2]) -> Self {
         self.turned = self.common.expanded == Some(true);
         self.part = Some(part);
@@ -613,8 +612,8 @@ impl<'a> Button<'a> {
         self
     }
 
-    /// The first part of a [`SplitButton`](super::SplitButton), with corners at the left and the
-    /// right.
+    /// The first part of a [`SplitButton`](super::SplitButton), with corners at the start and
+    /// the end.
     pub(super) fn part(mut self, sides: [f32; 2]) -> Self {
         self.common.sides = Some(sides);
         self

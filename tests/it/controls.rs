@@ -95,10 +95,10 @@ fn long_words_stay_on_their_glass() {
     let all = rig.stepper.runtime().elements();
     let words: Vec<_> = all
         .iter()
-        .filter(|el| el.text.as_deref() == Some(LONG))
+        .filter(|el| el.text.as_deref() == Some(LONG) && el.visible[2] > 0.0)
         .collect();
-    // A choice is there twice: in the ink of the glass, and in that of the marker.
-    assert_eq!(words.len(), 7);
+    // The choice in force is there twice: in the ink of the glass, and in that of the marker.
+    assert_eq!(words.len(), 6);
     for el in words {
         let [_, _, width, _] = el.rect;
         assert!((20.0..=96.0).contains(&width), "{}: {width}", el.path);
@@ -409,6 +409,40 @@ fn a_split_button_acts_and_opens() {
 }
 
 /// Two points are little for glass that runs together where it comes near.
+/// The round ends are the outer ones, in glass and in either direction: nobody tells the button.
+#[test]
+fn a_split_button_is_round_at_both_ends_in_either_direction() {
+    for (direction, view) in [
+        (Direction::Ltr, split as fn(&State) -> El),
+        (Direction::Rtl, |state| split(state).dir(Direction::Rtl)),
+    ] {
+        let Some(mut rig) = rig(view, |state| state.page = 3) else {
+            return;
+        };
+        let page = rig.picture().at(20.0, 20.0);
+        let filled = |rig: &mut Rig, [x, y]: [f32; 2]| {
+            let apart = rig.picture().at(x, y).map(|v| v.abs_diff(page[0]));
+            apart.into_iter().max() > Some(24)
+        };
+        let names = ["Send", "More ways to send"];
+        let mut ends = names.map(|name| rect(&rig, "button", name));
+        if direction == Direction::Rtl {
+            ends.reverse();
+        }
+        // So near to the corner of its box a pill of 96 has nothing, and a corner of 16 all.
+        for (index, [x, y, w, h]) in ends.into_iter().enumerate() {
+            for low in [y + 7.0, y + h - 7.0] {
+                let [left, right] = [x + 7.0, x + w - 7.0].map(|x| filled(&mut rig, [x, low]));
+                assert_eq!(
+                    [left, right],
+                    [index == 1, index == 0],
+                    "{direction:?} {index}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn the_parts_of_a_split_button_stay_two() {
     for index in [1, 3] {

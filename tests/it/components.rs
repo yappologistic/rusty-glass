@@ -393,6 +393,61 @@ fn a_choice_counts_from_the_side_reading_starts_at() {
     }
 }
 
+/// A bar and connected buttons, in a part of the page that runs from right to left or told to.
+fn in_a_corner(state: &State, told: bool) -> El {
+    let scheme = scheme(state);
+    let mut group = state.glass.group("corner");
+    let mut bar = NavigationBar::new(&scheme, "bar", "Places", state.page)
+        .item(&SIGN, &SIGN, "Home")
+        .item(&SIGN, &SIGN, "Search")
+        .item(&SIGN, &SIGN, "You");
+    let mut spans = Segments::new(&scheme, "span", "Span", state.page)
+        .item("Day")
+        .item("Week")
+        .item("Whole month");
+    if told {
+        (bar, spans) = (bar.right_to_left(true), spans.right_to_left(true));
+    }
+    let bar = bar.on_choose(&mut group, |state: &mut State, page, _| state.page = page);
+    let spans = spans.on_choose(&mut group, |state: &mut State, page, _| state.page = page);
+    let direction = if told { Direction::Ltr } else { Direction::Rtl };
+    let both = [bar, spans].map(|el| rune::row().shrink().dir(direction).child(el));
+    page(group.el(rune::col().gap(20.0).items_start().children(both)))
+}
+
+/// Nobody has to tell a component in which direction its window is read. It learns that where it is
+/// laid out, so it is right from the first frame on and in every one of the marker's way.
+#[test]
+fn a_choice_sees_the_direction_it_is_laid_out_in() {
+    let (Some(mut told), Some(mut sees)) = (
+        rig(|state| in_a_corner(state, true), |_| ()),
+        rig(|state| in_a_corner(state, false), |_| ()),
+    ) else {
+        return;
+    };
+    assert!(told.picture() == sees.picture(), "at rest");
+    let day = rect(&sees, "radio", "Day")[0];
+    assert!(day > rect(&sees, "radio", "Whole month")[0]);
+    for name in ["You", "Day", "Whole month"] {
+        for rig in [&mut told, &mut sees] {
+            click(rig, "radio", name);
+        }
+        for frame in 0..30 {
+            told.frames(1);
+            sees.frames(1);
+            assert!(told.picture() == sees.picture(), "{name}, frame {frame}");
+        }
+        assert_eq!(
+            sees.stepper.runtime_mut().state.page,
+            usize::from(name != "Day") * 2
+        );
+    }
+    // The next one lies to the left, for the keys as well.
+    click(&mut sees, "radio", "Day");
+    key(&mut sees, Key::Left);
+    assert_eq!(sees.stepper.runtime_mut().state.page, 1);
+}
+
 #[test]
 fn a_slider_follows_the_hand_and_the_keys() {
     let Some(mut rig) = rig(|state| page(controls(state)), |state| state.page = 5) else {

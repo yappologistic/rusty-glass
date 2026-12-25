@@ -72,7 +72,6 @@ pub struct SplitButton<'a> {
     color: Role,
     open: bool,
     disabled: bool,
-    backward: bool,
     press: Option<TxHandler>,
     toggle: Option<TxHandler>,
 }
@@ -105,7 +104,6 @@ impl<'a> SplitButton<'a> {
             color: Role::Surface,
             open: false,
             disabled: false,
-            backward: false,
             press: None,
             toggle: None,
         }
@@ -139,11 +137,10 @@ impl<'a> SplitButton<'a> {
         self
     }
 
-    /// The round end of the first part is at the right: see
-    /// [`Segments::right_to_left`](super::Segments::right_to_left).
+    /// Nothing any more: both parts turn with the [`El::dir`] they are laid out in, and once had to
+    /// be told.
     #[must_use]
-    pub fn right_to_left(mut self, backward: bool) -> Self {
-        self.backward = backward;
+    pub fn right_to_left(self, _backward: bool) -> Self {
         self
     }
 
@@ -178,19 +175,12 @@ impl<'a> SplitButton<'a> {
     pub fn el(self, group: &mut Group) -> El {
         let (part, inner) = numbers(self.size);
         let round = shape::full(self.size.height());
-        let turn = |[start, end]: [f32; 2]| {
-            if self.backward {
-                [end, start]
-            } else {
-                [start, end]
-            }
-        };
         let more_key = self.more_key();
         let mut first = Button::new(self.scheme, &self.key, self.label)
             .size(self.size)
             .color(self.color)
             .disabled(self.disabled)
-            .part(turn([round, inner]));
+            .part([round, inner]);
         if let Some(icon) = self.icon {
             first = first.icon(icon);
         }
@@ -204,7 +194,7 @@ impl<'a> SplitButton<'a> {
             .color(self.color)
             .disabled(self.disabled)
             .expanded(self.open)
-            .part(part, turn([start, round]));
+            .part(part, [start, round]);
         if let Some(toggle) = self.toggle {
             second = second.on_press(toggle);
         }

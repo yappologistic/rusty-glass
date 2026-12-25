@@ -37,7 +37,6 @@ pub(crate) fn bar(state: &State, scheme: &Scheme) -> El {
     for (line, filled, name) in PLACES {
         bar = bar.item(line, filled, name);
     }
-    bar = bar.right_to_left(state.backward);
     let bar = bar.on_choose(&mut group, |state: &mut State, place, _| {
         state.place = place;
     });
@@ -58,7 +57,6 @@ pub(crate) fn spans(state: &State, scheme: &Scheme) -> El {
         .item("New")
         .item("Played")
         .item("Liked")
-        .right_to_left(state.backward)
         .on_choose(&mut group, |state: &mut State, span, _| state.span = span);
     group.el(rune::row().child(spans))
 }

@@ -2,8 +2,9 @@
 
 use std::fmt;
 
-use rune::{El, Icon, Tx};
+use rune::{Direction, El, Icon, Tx};
 
+use super::navigation::{directed, direction};
 use super::{Ground, TARGET};
 use crate::material3::{Role, Scheme, state, type_scale};
 use crate::piece::length;
@@ -55,7 +56,7 @@ pub struct Segments<'a> {
     label: String,
     selected: usize,
     item_width: f32,
-    backward: bool,
+    direction: Option<Direction>,
     items: Vec<Segment>,
 }
 
@@ -78,7 +79,7 @@ impl<'a> Segments<'a> {
             label: label.into(),
             selected,
             item_width: 96.0,
-            backward: false,
+            direction: None,
             items: Vec::new(),
         }
     }
@@ -110,12 +111,12 @@ impl<'a> Segments<'a> {
         self
     }
 
-    /// The first choice is at the right, for a window that is read from there. Say so where the
-    /// view sets [`El::dir`]: Rune knows the direction only when it lays the view out, and a view
-    /// that is being built cannot ask for it. Everything else in this module turns by itself.
+    /// Whether the first choice is at the right, whatever is around the group. Without this it is
+    /// where the [`El::dir`] that the group is laid out in begins, as with everything else in this
+    /// module.
     #[must_use]
     pub fn right_to_left(mut self, backward: bool) -> Self {
-        self.backward = backward;
+        self.direction = Some(direction(backward));
         self
     }
 
@@ -126,14 +127,7 @@ impl<'a> Segments<'a> {
         group: &mut Group,
         choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
     ) -> El {
-        let (count, backward) = (self.items.len(), self.backward);
-        let turn = move |index: usize| {
-            if backward {
-                count.saturating_sub(index + 1)
-            } else {
-                index
-            }
-        };
+        let count = self.items.len();
         #[expect(clippy::cast_precision_loss, reason = "a handful of choices")]
         let width = self.item_width * count as f32 + (TARGET - HEIGHT);
         let glass = self.scheme.glass();
@@ -141,20 +135,17 @@ impl<'a> Segments<'a> {
         let piece = group.piece(&self.key, glass).size(width, TARGET).pill();
         let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
         let (fill, ink) = ground.chosen(Role::Secondary);
-        let selected = Some(self.selected).filter(|index| *index < count).map(turn);
+        let selected = Some(self.selected).filter(|index| *index < count);
         let mut marks = Selection::new(&stage, &self.key, selected, ground.ink())
             .known_as(known)
+            .follows_direction()
             .label(self.label)
             .thickness(HEIGHT)
             .target(TARGET)
             .marker(fill, ink)
             .hover(ground.fill(state::HOVER))
             .ring(ground.line());
-        let mut items = self.items;
-        if backward {
-            items.reverse();
-        }
-        for item in items {
+        for item in self.items {
             let name = item.label.clone();
             // The round ends of the marker take their share.
             let room = self.item_width - 2.0 * ENDS;
@@ -176,7 +167,8 @@ impl<'a> Segments<'a> {
                     )
             });
         }
-        let marks = marks.on_choose(move |state: &mut S, index, tx| choose(state, turn(index), tx));
-        piece.child(marks).el()
+        piece
+            .child(directed(marks.on_choose(choose), self.direction))
+            .el()
     }
 }

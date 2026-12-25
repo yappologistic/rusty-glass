@@ -59,8 +59,7 @@
 //! several choices, shows a focus ring for the keyboard, and can be hit over
 //! [`TARGET`] points. Reduced motion, reduced transparency and increased contrast come from the
 //! stage's [`Env`](crate::Env). They lay themselves out from right to left under
-//! [`El::dir`](rune::El::dir). Those with a marker that glides have to be told: see
-//! [`NavigationBar::right_to_left`].
+//! [`El::dir`](rune::El::dir).
 //!
 //! Heights are Material's and do not grow with the words in them. An app that follows the text size
 //! of the system hands it to [`Cx::zoom`](rune::Cx::zoom), which enlarges glass, icons and targets

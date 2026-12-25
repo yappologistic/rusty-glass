@@ -214,8 +214,7 @@ fn places(state: &State, scheme: &Scheme) -> Vec<El> {
     let mut content = line();
     for count in [1, 3, 5] {
         let mut group = state.glass.group(&format!("bar {count}"));
-        let mut bar =
-            NavigationBar::new(scheme, "bar", "Places", state.place).right_to_left(state.backward);
+        let mut bar = NavigationBar::new(scheme, "bar", "Places", state.place);
         for (name, icon) in names.into_iter().zip(signs).take(count) {
             bar = bar.item(icon, icon, name);
         }
@@ -232,9 +231,7 @@ fn places(state: &State, scheme: &Scheme) -> Vec<El> {
         ("one", &["Alone"][..], 96.0),
     ] {
         let mut group = state.glass.group(key);
-        let mut spans = Segments::new(scheme, key, key, state.span)
-            .item_width(width)
-            .right_to_left(state.backward);
+        let mut spans = Segments::new(scheme, key, key, state.span).item_width(width);
         for (index, name) in names.iter().enumerate() {
             spans = if index == 1 {
                 spans.icon_item(&icons::LIST, *name)
@@ -398,7 +395,6 @@ fn groups(state: &State, scheme: &Scheme) -> Vec<El> {
             SplitButton::new(scheme, &name(key), "Send", "More ways")
                 .icon(&icons::EDIT)
                 .size(size)
-                .right_to_left(state.backward)
                 .on_press(nothing)
                 .on_more(|state: &mut State| state.more = !state.more)
         };

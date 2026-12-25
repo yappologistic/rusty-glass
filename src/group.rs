@@ -83,6 +83,7 @@ impl Group {
         Piece {
             spec: Spec {
                 radii: [0.0; 4],
+                turns: false,
                 glass,
                 other: None,
                 behind: None,
@@ -230,6 +231,13 @@ impl Piece<'_> {
         self.root = self.root.corners(radii);
         self.spec.radii = radii;
         self
+    }
+
+    /// Corner radii at the start and at the end of the line, which change places with everything
+    /// else where that runs from right to left.
+    pub(crate) fn sides(mut self, [start, end]: [f32; 2]) -> Self {
+        self.spec.turns = true;
+        self.corners([start, end, end, start])
     }
 
     /// Ends as half circles.

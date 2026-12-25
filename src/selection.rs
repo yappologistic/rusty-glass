@@ -32,7 +32,8 @@ struct Cell {
 }
 
 /// A row or column of choices with one marked. A row runs from left to right in the order it is
-/// written, also where Rune mirrors what is around it: write it the other way round there.
+/// written, also where Rune mirrors what is around it, unless it
+/// [follows the direction](Self::follows_direction).
 ///
 /// ```
 /// use rune::{Color, El, TextStyle, text};
@@ -65,6 +66,7 @@ pub struct Selection {
     label: Option<String>,
     selected: Option<usize>,
     axis: Axis,
+    follows: bool,
     thickness: f32,
     target: f32,
     radius: Option<f32>,
@@ -97,6 +99,7 @@ impl Selection {
             label: None,
             selected,
             axis: Axis::X,
+            follows: false,
             thickness: 40.0,
             target: 0.0,
             radius: None,
@@ -126,6 +129,15 @@ impl Selection {
     #[must_use]
     pub fn vertical(mut self) -> Self {
         self.axis = Axis::Y;
+        self
+    }
+
+    /// The row begins where a line does: with the first choice at the right where the view is laid
+    /// out from right to left ([`El::dir`]). The keys turn with it. `make` of a [`cell`](Self::cell)
+    /// is called three times then.
+    #[must_use]
+    pub fn follows_direction(mut self) -> Self {
+        self.follows = true;
         self
     }
 
@@ -261,30 +273,43 @@ impl Selection {
                 .iter()
                 .map(|c| place(c).child((c.make)(&self.ink))),
         );
-        let covered = line()
-            .absolute(0.0, 0.0)
-            .live_offset(&lives.shift)
-            .children(
-                self.cells
-                    .iter()
-                    .map(|c| place(c).child((c.make)(&lives.ink))),
-            );
-        let marker = rune::el()
-            .pin(Some(0.0), Some(0.0), None, None)
-            // It glides, and does not go from pixel to pixel.
-            .pixel_snap(false)
-            .live_rect(&lives.rect)
-            .live_opacity(&lives.opacity)
-            .fill(self.fill)
-            .clip_rounded(radius)
-            .inert()
-            .a11y_hidden()
-            .on_layout_any(move |_, tx| {
-                // Holds the marker in the stage for as long as this element is there.
-                let _: &Rc<()> = &alive;
-                tx.live_only();
-            })
-            .child(covered);
+        let marker = |way: &WayLives| {
+            let covered = line()
+                .absolute(0.0, 0.0)
+                .unmirrored()
+                .live_offset(&way.shift)
+                .children(
+                    self.cells
+                        .iter()
+                        .map(|c| place(c).child((c.make)(&lives.ink))),
+                );
+            rune::el()
+                .pin(Some(0.0), Some(0.0), None, None)
+                .unmirrored()
+                // It glides, and does not go from pixel to pixel.
+                .pixel_snap(false)
+                .live_rect(&way.rect)
+                .live_opacity(&lives.opacity)
+                .fill(self.fill)
+                .clip_rounded(radius)
+                .inert()
+                .a11y_hidden()
+                .child(covered)
+        };
+        let follows = self.follows && axis == Axis::X;
+        let marker = if follows {
+            either(
+                [total, thickness],
+                [marker(&lives.forward), marker(&lives.backward)],
+            )
+        } else {
+            marker(&lives.forward)
+        };
+        let marker = marker.on_layout_any(move |_, tx| {
+            // Holds the marker in the stage for as long as this element is there.
+            let _: &Rc<()> = &alive;
+            tx.live_only();
+        });
         // One stop for Tab. The arrow keys go from choice to choice and choose, which is what a
         // group of radio buttons does everywhere.
         let target = self.target.max(thickness);
@@ -339,9 +364,13 @@ impl Selection {
             keys = keys.label(label);
         }
         // The first two are pictures of the third, which has the names and takes the presses.
-        line()
+        let whole = if follows {
+            line()
+        } else {
             // The marker is placed from the left, so nothing here may be mirrored.
-            .dir(Direction::Ltr)
+            line().dir(Direction::Ltr)
+        };
+        whole
             .children(answers)
             .child(
                 below
@@ -355,10 +384,60 @@ impl Selection {
     }
 }
 
+/// `forward` where Rune lays out from left to right and `backward` where it does from right to left,
+/// each as large as the row and placed from the left.
+///
+/// Live values are not mirrored, and nobody is told the direction before the frame after the one
+/// that is laid out by it. So both are there, side by side, in a window through which one of them is
+/// seen. The layout itself puts the right one there, in the very first frame too.
+pub(crate) fn either([width, height]: [f32; 2], [forward, backward]: [El; 2]) -> El {
+    // The marker goes past the ends of the row by that much.
+    let wide = width + 2.0 * SLACK;
+    let half = |marker: El| {
+        rune::el().size(wide, height).shrink_by(0.0).child(
+            rune::el()
+                .absolute(SLACK, 0.0)
+                .size(width, height)
+                .child(marker),
+        )
+    };
+    rune::el()
+        .absolute(-SLACK, 0.0)
+        .size(wide, height)
+        .clip_x()
+        .inert()
+        .a11y_hidden()
+        .child(
+            rune::row()
+                .absolute(0.0, 0.0)
+                .unmirrored()
+                .size(2.0 * wide, height)
+                .child(half(forward))
+                .child(half(backward)),
+        )
+}
+
+/// Where the marker is, from the left end of the row, and how far back what it covers goes in it.
 #[derive(Clone, Debug)]
-pub(crate) struct MarkerLives {
+struct WayLives {
     rect: Live<[f32; 4]>,
     shift: Live<[f32; 2]>,
+}
+
+impl WayLives {
+    fn new() -> Self {
+        Self {
+            rect: Live::new([0.0; 4]),
+            shift: Live::new([0.0; 2]),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct MarkerLives {
+    /// In a row that runs to the right, or down, and in one that runs to the left.
+    forward: WayLives,
+    backward: WayLives,
     opacity: Live<f32>,
     ink: Live<Color>,
 }
@@ -393,8 +472,8 @@ impl Marker {
             onward: true,
             shown: Value::resting(0.0),
             lives: MarkerLives {
-                rect: Live::new([0.0; 4]),
-                shift: Live::new([0.0; 2]),
+                forward: WayLives::new(),
+                backward: WayLives::new(),
                 opacity: Live::new(0.0),
                 ink: Live::new(Color::BLACK),
             },
@@ -481,13 +560,15 @@ impl Marker {
         // are exact, and the copy stands on the original to the last digit.
         let fine = |v: f32| (v * 256.0).round() / 256.0;
         let (low, length) = (fine(low), fine(length));
-        let back = -low;
-        let (rect, shift) = match self.axis {
-            Axis::X => ([low, 0.0, length, self.thickness], [back, 0.0]),
-            Axis::Y => ([0.0, low, self.thickness, length], [0.0, back]),
-        };
-        self.lives.rect.set(rect);
-        self.lives.shift.set(shift);
+        let turned = fine(self.total) - low - length;
+        for (way, low) in [(&self.lives.forward, low), (&self.lives.backward, turned)] {
+            let (rect, shift) = match self.axis {
+                Axis::X => ([low, 0.0, length, self.thickness], [-low, 0.0]),
+                Axis::Y => ([0.0, low, self.thickness, length], [0.0, -low]),
+            };
+            way.rect.set(rect);
+            way.shift.set(shift);
+        }
         self.lives.opacity.set(self.shown.at);
     }
 }

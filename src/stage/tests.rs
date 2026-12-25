@@ -326,6 +326,7 @@ impl Window {
                     group: state.id,
                     piece: piece.id,
                     area,
+                    radii: written.radii,
                 });
             }
         }

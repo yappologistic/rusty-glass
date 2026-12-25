@@ -35,6 +35,7 @@ fn spec(behind: Option<&str>, shown: bool) -> Spec {
         behind: behind.map(Into::into),
         shown,
         radii: [32.0; 4],
+        turns: false,
         turn: (0, 1),
         travel: Travel::Slides,
         quick: false,
