@@ -535,6 +535,42 @@ fn the_actions_of_a_floating_button_come_and_go() {
     );
 }
 
+/// Material's own menu is out within about a quarter of a second (see `FabMenu`).
+#[test]
+fn the_actions_of_a_floating_button_do_not_keep_one_waiting() {
+    let Some(mut rig) = rig(|state| page(create(state)), |_| {}) else {
+        return;
+    };
+    let before = rig.picture();
+    click(&mut rig, "button", "Create");
+    rig.stepper.runtime_mut().pointer_move(700.0, 700.0);
+    rig.frames(20);
+    let soon = rig.picture();
+    rig.settle();
+    let end = rig.picture();
+    let mut worst = 0;
+    for name in ["Text", "Drawing"] {
+        let [x, y, w, h] = rect(&rig, "menuitem", name);
+        let points = (1_u8..8).map(|step| x + w * f32::from(step) / 8.0);
+        for x in points {
+            let at = |picture: &Picture| picture.at(x, y + h * 0.25);
+            let far = |a: [u8; 3], b: [u8; 3]| {
+                a.iter()
+                    .zip(b)
+                    .map(|(a, b)| a.abs_diff(b))
+                    .max()
+                    .unwrap_or(0)
+            };
+            assert!(far(at(&before), at(&end)) > 4, "{name} is not there");
+            worst = worst.max(far(at(&soon), at(&end)));
+        }
+    }
+    assert!(
+        worst <= 6,
+        "a third of a second later it is still {worst} off"
+    );
+}
+
 #[test]
 fn a_message_is_heard_answered_and_gone() {
     let Some(mut rig) = rig(|state| page(message(state)), |state| state.out = true) else {
