@@ -1,8 +1,10 @@
 //! What an app may do to a component that nobody thought of. Most of it runs without a graphics card.
 
-use rune::{Color, Cx, El, Icon, Key};
+use rune::{Color, Cx, El, ElementInfo, Icon, Key};
 use rusty_glass::Stage;
-use rusty_glass::components::{IconButton, Menu, MenuItem, Segments, Toolbar};
+use rusty_glass::components::{
+    IconButton, Menu, MenuItem, NavigationBar, Segments, Slider, Snackbar, Toolbar,
+};
 use rusty_glass::material3::{Scheme, Seed};
 
 use crate::history::{Bare, FRAME, SIZE};
@@ -147,4 +149,208 @@ fn a_menu_gives_the_keyboard_back_to_its_own_button() {
     rig.key(Key::Escape);
     rig.rest();
     assert_eq!(focused(&rig).as_deref(), Some("more right"));
+}
+
+#[derive(Default)]
+struct Dial {
+    stage: Stage,
+    value: f32,
+    range: [f32; 2],
+    step: Option<f32>,
+    width: f32,
+    heard: Vec<f32>,
+}
+
+impl Dial {
+    fn new(value: f32, range: [f32; 2], step: Option<f32>) -> Self {
+        Self {
+            stage: Stage::default(),
+            value,
+            range,
+            step,
+            width: 100.0,
+            heard: Vec::new(),
+        }
+    }
+}
+
+fn dial(state: &Dial, _: &mut Cx<Dial>) -> El {
+    let scheme = scheme(false);
+    let mut group = state.stage.group("dial");
+    let mut slider = Slider::new("level", "Level", state.value)
+        .range(state.range[0], state.range[1])
+        .width(state.width)
+        .on_change(|state: &mut Dial, value, _| {
+            state.value = value;
+            state.heard.push(value);
+        });
+    if let Some(step) = state.step {
+        slider = slider.step(step);
+    }
+    let bar = Toolbar::new(&scheme, "bar", "Bar")
+        .child(|ground| slider.on(ground))
+        .el(&mut group);
+    rune::row()
+        .w_full()
+        .fill(grey(0.6))
+        .child(group.el(rune::row().child(bar)))
+}
+
+/// Each key once, the pointer at both ends, and what the slider made of it.
+fn turned(state: Dial) -> Vec<f32> {
+    let mut rig = Bare::new(state, dial, |state| &state.stage);
+    rig.rest();
+    rig.key(Key::Tab);
+    rig.frame(FRAME);
+    for key in [
+        Key::Right,
+        Key::Left,
+        Key::Left,
+        Key::End,
+        Key::Home,
+        Key::PageUp,
+    ] {
+        rig.key(key);
+        rig.frame(FRAME);
+    }
+    let [x, y, w, h] = rect(&rig, "slider", "Level");
+    for share in [0.0, 0.5, 1.0] {
+        rig.runtime.pointer_move(x + w * share, y + h * 0.5);
+        rig.runtime.pointer_down(x + w * share, y + h * 0.5);
+        rig.frame(FRAME);
+        rig.runtime.pointer_up(x + w * share, y + h * 0.5);
+        rig.frame(FRAME);
+    }
+    for el in rig.runtime.elements() {
+        assert!(el.rect.iter().all(|v| v.is_finite()), "{el:?}");
+    }
+    rig.runtime.state.heard.clone()
+}
+
+#[test]
+fn a_slider_makes_a_number_of_any_range() {
+    let odd = [
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        2.0,
+        -3.0,
+        f32::MAX,
+    ];
+    for low in odd {
+        for high in odd {
+            for step in [
+                None,
+                Some(f32::NAN),
+                Some(0.25),
+                Some(f32::INFINITY),
+                Some(-1.0),
+            ] {
+                let heard = turned(Dial::new(0.5, [low, high], step));
+                let sound = heard.iter().all(|v| v.is_finite());
+                assert!(sound, "{heard:?} of {low}..{high} by {step:?}");
+                if low < high && low.is_finite() && high.is_finite() {
+                    assert!(heard.iter().all(|v| (low..=high).contains(v)));
+                }
+            }
+        }
+    }
+}
+
+/// The arrow keys go on from where the handle is drawn, and not from a value beyond the end.
+#[test]
+fn the_keyboard_moves_a_slider_whose_value_lies_beyond_its_end() {
+    for (value, key, wanted) in [
+        (7.0, Key::Left, 0.99),
+        (-7.0, Key::Right, 0.01),
+        (f32::NAN, Key::Right, 0.01),
+        (f32::INFINITY, Key::Left, 0.99),
+    ] {
+        let mut rig = Bare::new(Dial::new(value, [0.0, 1.0], None), dial, |s| &s.stage);
+        rig.rest();
+        rig.key(Key::Tab);
+        rig.frame(FRAME);
+        rig.key(key);
+        rig.frame(FRAME);
+        let new = rig.runtime.state.value;
+        assert!((new - wanted).abs() < 1e-5, "{new} from {value}");
+    }
+}
+
+/// Steps that do not go into the range evenly end at the last one, whichever way there.
+#[test]
+fn a_slider_stands_on_its_steps_alone() {
+    for (range, step) in [
+        ([0.0, 1.0], 0.6),
+        ([0.0, 1.0], 0.7),
+        ([0.0, 5.0], 3.0),
+        ([1.0, 2.0], 5.0),
+        ([0.0, 0.3], 0.1),
+        ([-1.0, 1.0], 0.1),
+    ] {
+        for value in turned(Dial::new(range[0], range, Some(step))) {
+            let steps = (value - range[0]) / step;
+            assert!(
+                (steps - steps.round()).abs() < 1e-4,
+                "{value} of {range:?} by {step}"
+            );
+        }
+    }
+    let last = turned(Dial::new(0.0, [0.0, 0.3], Some(0.1)));
+    assert!(last.iter().any(|v| (v - 0.3).abs() < 1e-6), "{last:?}");
+}
+
+#[test]
+fn a_length_that_is_no_number_is_none() {
+    for width in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -5.0, 0.0] {
+        let mut state = Dial::new(0.5, [0.0, 1.0], None);
+        state.width = width;
+        turned(state);
+        let mut state = Dial::new(0.5, [0.0, 1.0], None);
+        state.width = width;
+        let mut rig = Bare::new(state, sized, |state| &state.stage);
+        rig.rest();
+        let elements = rig.runtime.elements();
+        let sound = |el: &ElementInfo| el.rect.iter().all(|v| v.is_finite());
+        let bad = elements.iter().find(|el| !sound(el));
+        assert!(bad.is_none(), "{width}: {bad:?}");
+        for name in ["a", "b", "c", "d", "e"] {
+            let there = elements
+                .iter()
+                .any(|el| el.accessible_name.as_deref() == Some(name));
+            assert!(there, "{name} at {width}");
+        }
+    }
+}
+
+/// One of each component that takes a length, as wide as the app says.
+fn sized(state: &Dial, _: &mut Cx<Dial>) -> El {
+    let (scheme, width) = (scheme(false), state.width);
+    let mut group = state.stage.group("sized");
+    let spans = Segments::new(&scheme, "span", "Span", 0)
+        .item("a")
+        .item("b")
+        .item_width(width)
+        .on_choose(&mut group, |_: &mut Dial, _, _| {});
+    let tabs = NavigationBar::new(&scheme, "tabs", "Tabs", 0)
+        .item(&SIGN, &SIGN, "c")
+        .item(&SIGN, &SIGN, "d")
+        .item_width(width)
+        .on_choose(&mut group, |_: &mut Dial, _, _| {});
+    let more = IconButton::new(&scheme, "more", &SIGN, "More").on_press(|_: &mut Dial| {});
+    let menu = Menu::new(&scheme, "menu", more, true)
+        .width(width)
+        .item(MenuItem::new("e"))
+        .el(&mut group);
+    let bar = Snackbar::new(&scheme, "snack", "Words", true)
+        .width(width)
+        .el(&mut group);
+    let glass = group
+        .piece("plain", scheme.glass())
+        .size(width, width)
+        .radius(width)
+        .child(rune::text("f"))
+        .el();
+    let column = rune::col().child(spans).child(tabs).child(menu).child(bar);
+    group.el(column.child(glass))
 }

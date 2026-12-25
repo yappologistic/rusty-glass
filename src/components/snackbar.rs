@@ -8,6 +8,7 @@ use super::fab::CLOSE;
 use super::{Button, Ground, IconButton, TARGET};
 use crate::Group;
 use crate::material3::{Fill, Role, Scheme, type_scale};
+use crate::piece::length;
 
 /// `Snackbar.kt`: `HorizontalSpacing`, `HorizontalSpacingButtonSide` and `SnackbarVerticalPadding`.
 const START: f32 = 16.0;
@@ -88,7 +89,7 @@ impl<'a> Snackbar<'a> {
     /// How wide it is, in points: 344 without this. Material goes to 600.
     #[must_use]
     pub fn width(mut self, points: f32) -> Self {
-        self.width = points;
+        self.width = length(points);
         self
     }
 

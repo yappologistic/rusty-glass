@@ -7,6 +7,7 @@ use rune::{Color, Direction, Drag, El, Phase, Tx};
 
 use super::{Ground, RING, TARGET};
 use crate::material3::{MotionScheme, state};
+use crate::piece::length;
 
 /// `SliderTokens.kt`: the track, the handle, the room between the two, and the dot at the end.
 const TRACK: f32 = 16.0;
@@ -34,15 +35,35 @@ struct Scale {
 }
 
 impl Scale {
+    /// The same with ends that are numbers and in order, and a step that leads somewhere.
+    fn sound(self) -> Self {
+        let number = |v: f32, other| if v.is_finite() { v } else { other };
+        let low = number(self.low, 0.0);
+        Self {
+            low,
+            high: number(self.high, low).max(low),
+            step: self.step.filter(|step| *step > 0.0 && step.is_finite()),
+        }
+    }
+
     /// `value` within the ends, on a step if there are any, and never no number at all.
     fn fit(self, value: f32) -> f32 {
-        let (low, high) = (self.low, self.high.max(self.low));
+        let (low, high) = (self.low, self.high);
         let value = if value.is_nan() { low } else { value };
-        let value = match self.step {
-            Some(step) if step > 0.0 => low + ((value - low) / step).round() * step,
-            _ => value,
+        let value = value.max(low).min(high);
+        let Some(step) = self.step else {
+            return value;
         };
-        value.max(low).min(high)
+        // The last step that is no further than the end. Three tenths are three steps of a tenth,
+        // although the division gives a hair less.
+        let last = ((high - low) / step * 1.000_01).floor();
+        let stop = low + ((value - low) / step).round().min(last) * step;
+        // Steps too small to count are none.
+        if stop.is_finite() {
+            stop.min(high)
+        } else {
+            value
+        }
     }
 
     fn share(self, value: f32) -> f32 {
@@ -64,9 +85,7 @@ impl Scale {
 
     /// What one press of an arrow key adds: a step, or a hundredth of the way (`Slider.kt`).
     fn nudge(self) -> f32 {
-        self.step
-            .filter(|step| *step > 0.0)
-            .unwrap_or((self.high - self.low) * 0.01)
+        self.step.unwrap_or((self.high - self.low) * 0.01)
     }
 
     /// Where the ticks of a track that is `width` long have their middles: at every step but the
@@ -150,7 +169,8 @@ impl Slider {
         self
     }
 
-    /// It stops at every `step` from the least value on.
+    /// It stops at every `step` from the least value on. Where they do not go into the range evenly,
+    /// the last one is the end.
     #[must_use]
     pub fn step(mut self, step: f32) -> Self {
         self.scale.step = Some(step);
@@ -160,7 +180,7 @@ impl Slider {
     /// How long it is, in points: 200 without this.
     #[must_use]
     pub fn width(mut self, points: f32) -> Self {
-        self.width = points;
+        self.width = length(points);
         self
     }
 
@@ -192,7 +212,8 @@ impl Slider {
 
     /// The slider on its ground.
     #[must_use = "an element is there only where the view lays it out"]
-    pub fn on(self, ground: &Ground<'_>) -> El {
+    pub fn on(mut self, ground: &Ground<'_>) -> El {
+        self.scale = self.scale.sound();
         let [handle, height] = HANDLE;
         let share = self.scale.share(self.value);
         let accent = ground.accent(ground.scheme().primary);
@@ -259,7 +280,7 @@ impl Slider {
                     .radius(HELD * 0.5)
                     .fill(accent),
             );
-        let (low, high) = (self.scale.low, self.scale.high.max(self.scale.low));
+        let (low, high) = (self.scale.low, self.scale.high);
         let mut line = rune::row()
             .size(self.width, TARGET)
             .items_center()
@@ -312,7 +333,7 @@ fn wire<S: 'static, F: Fn(&mut S, f32, bool) + 'static>(
         })
         .on_step(move |state: &mut S, steps, _| {
             #[expect(clippy::cast_precision_loss, reason = "one or ten steps")]
-            let to = scale.fit(value + steps as f32 * scale.nudge());
+            let to = scale.fit(scale.fit(value) + steps as f32 * scale.nudge());
             stepped(state, to, true);
         })
         .on_step_limit(move |state: &mut S, last, _| {
@@ -373,6 +394,7 @@ mod tests {
         }
         // Ends that make no sense, and a width that does not either.
         for odd in [scale(3.0, 1.0, None), scale(1.0, 1.0, Some(0.0))] {
+            let odd = odd.sound();
             assert!(odd.share(2.0).abs() < 1e-6);
             assert!(odd.at(f32::NAN, 0.0).is_finite());
         }

@@ -6,6 +6,7 @@ use rune::{El, Icon, Tx};
 
 use super::{Ground, TARGET};
 use crate::material3::{Role, Scheme, state, type_scale};
+use crate::piece::length;
 use crate::{Group, Selection};
 
 /// `ConnectedButtonGroupSmallTokens.kt`, `ContainerHeight`.
@@ -105,7 +106,7 @@ impl<'a> Segments<'a> {
     /// How wide each choice is, in points: 96 without this.
     #[must_use]
     pub fn item_width(mut self, points: f32) -> Self {
-        self.item_width = points.max(TARGET);
+        self.item_width = length(points).max(TARGET);
         self
     }
 

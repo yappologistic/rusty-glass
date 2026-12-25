@@ -6,6 +6,7 @@ use rune::{El, Icon, Live, Tx};
 
 use super::Ground;
 use crate::material3::{Role, Scheme, state, type_scale};
+use crate::piece::length;
 use crate::{Group, Selection};
 
 /// `NavigationBarTokens.kt`: `ContainerHeight` and `ItemIconSize`; the space between icon and label
@@ -218,7 +219,7 @@ impl<'a> NavigationBar<'a> {
     /// How wide each place is, in points: 80 without this.
     #[must_use]
     pub fn item_width(mut self, points: f32) -> Self {
-        self.item_width = points.max(super::TARGET);
+        self.item_width = length(points).max(super::TARGET);
         self
     }
 
