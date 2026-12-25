@@ -102,3 +102,24 @@ fn a_soft_end_of_any_height_leaves_the_page_alone() {
         }
     }
 }
+
+/// The page is black here, so that a fade that has gone wrong can be seen.
+#[test]
+fn a_room_beyond_the_bar_that_is_no_number_is_none() {
+    #[derive(Default)]
+    struct One(Stage, f32);
+    let faded = |beyond: f32| {
+        let view = |state: &One, _: &mut Cx<One>| {
+            let page = rune::el().w_full().h_full().fill(Color::BLACK);
+            page.child(scroll_edge(Edge::Top, Color::WHITE, 80.0, state.1))
+        };
+        let mut rig = Bare::new(One(Stage::new(), beyond), view, |state| &state.0);
+        rig.frame(1.0 / 60.0);
+        rig.paint(0.0, true)
+    };
+    let none = faded(0.0);
+    assert_ne!(none, faded(16.0));
+    for beyond in [f32::NAN, f32::NEG_INFINITY, -7.0] {
+        assert!(none == faded(beyond), "{beyond}");
+    }
+}

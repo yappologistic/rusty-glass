@@ -14,6 +14,8 @@ use std::f32::consts::PI;
 
 use rune::{Color, El};
 
+use crate::piece::length;
+
 /// Opacity under the bar. Glass for text keeps its contrast over anything, so this only calms the
 /// picture a little. Much more and the glass has nothing left to show, and looks like plastic.
 const UNDER: f32 = 0.30;
@@ -62,11 +64,11 @@ pub enum Edge {
 /// ```
 #[must_use = "an element is there only where the view lays it out"]
 pub fn scroll_edge(edge: Edge, surface: Color, height: f32, beyond: f32) -> El {
-    let height = height.max(1.0);
-    let gone = (height - beyond).clamp(0.0, height);
+    let height = length(height).max(1.0);
+    let gone = (height - length(beyond)).max(0.0);
     let lead = LEAD.min(gone * 0.5);
     let last = LAST.min(gone * 0.5);
-    let fade = |from: f32, to: f32, start: f32, length: f32| {
+    let fade = |from: f32, to: f32, start: f32, along: f32| {
         (0..=STOPS).map(move |step| {
             let t = f32::from(step) / f32::from(STOPS);
             let eased = t * t * (3.0 - 2.0 * t);
@@ -74,7 +76,7 @@ pub fn scroll_edge(edge: Edge, surface: Color, height: f32, beyond: f32) -> El {
                 a: surface.a * (from + (to - from) * eased),
                 ..surface
             };
-            ((start + t * length) / height, color)
+            ((start + t * along) / height, color)
         })
     };
     let stops: Vec<(f32, Color)> = fade(0.0, UNDER, 0.0, lead)
@@ -104,7 +106,7 @@ pub fn scroll_edge(edge: Edge, surface: Color, height: f32, beyond: f32) -> El {
 /// ```
 #[must_use = "an element is there only where the view lays it out"]
 pub fn hard_scroll_edge(edge: Edge, surface: Color, height: f32) -> El {
-    strip(edge, height.max(1.0)).fill(Color {
+    strip(edge, length(height).max(1.0)).fill(Color {
         a: surface.a * HARD,
         ..surface
     })
