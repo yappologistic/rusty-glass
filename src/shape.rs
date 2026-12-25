@@ -159,36 +159,33 @@ fn tangent(a: &Body, b: &Body, v: [f32; 2]) -> [f32; 2] {
 }
 
 /// Lower bound of the distance from `p` to the hull of `a` and `b`, and the normal of the line
-/// that gives it.
+/// that gives it. `None` where it is no less than `least`.
 #[expect(clippy::many_single_char_names, reason = "the names of the formula")]
-fn hull(p: [f32; 2], a: &Body, b: &Body, normals: [[f32; 2]; 3]) -> Field {
-    let axes = [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]];
+fn hull(p: [f32; 2], a: &Body, b: &Body, normals: [[f32; 2]; 3], least: f32) -> Option<Field> {
+    let line = |v: [f32; 2]| Field {
+        distance: dot(p, v) - a.reach_along(v).max(b.reach_along(v)),
+        normal: v,
+    };
+    let farther = |a: Field, b: Field| if b.distance > a.distance { b } else { a };
+    let across = farther(line([1.0, 0.0]), line([-1.0, 0.0]));
+    let down = farther(line([0.0, 1.0]), line([0.0, -1.0]));
+    let sides = farther(across, down);
+    if sides.distance >= least {
+        return None;
+    }
+    let [first, second, between] = normals;
+    let found = farther(farther(line(first), line(second)), line(between));
+    if found.distance >= least {
+        return None;
+    }
     // On a flat side the normal does not say which corners the common tangent touches, so the
     // corners mirrored on either axis are tried as well. Any line that has both shapes on one side
     // is a valid bound, so trying more of them cannot be wrong.
-    let [x, y] = normals[2];
-    let touching = [[x, y], [-x, y], [x, -y]].map(|v| tangent(a, b, v));
-    normals
-        .into_iter()
-        .chain(touching)
-        .chain(axes)
-        .map(|v| Field {
-            distance: dot(p, v) - a.reach_along(v).max(b.reach_along(v)),
-            normal: v,
-        })
-        .fold(
-            Field {
-                distance: f32::MIN,
-                normal: normals[0],
-            },
-            |best, next| {
-                if next.distance > best.distance {
-                    next
-                } else {
-                    best
-                }
-            },
-        )
+    let [x, y] = between;
+    let touching = |v: [f32; 2]| line(tangent(a, b, v));
+    let found = farther(found, touching([x, y]));
+    let found = farther(farther(found, touching([-x, y])), touching([x, -y]));
+    Some(farther(found, sides))
 }
 
 /// The outline of all `bodies` together. `None` when there are none.
@@ -243,7 +240,7 @@ pub(crate) fn joined(p: [f32; 2], bodies: &[Body]) -> Option<Field> {
             } else {
                 (second, first)
             };
-            let pair = join(p, near, far);
+            let pair = join(p, near, far, alone.distance);
             pairs.extend(pair.filter(|[_, whole]| whole.distance < alone.distance));
         }
     }
@@ -285,10 +282,16 @@ fn fill(from: Field, pairs: impl Iterator<Item = Field>) -> Field {
 
 /// The fields of two shapes that reach each other, joined over half the reach and over all of it.
 /// The normals are gradients: short where the distance is nearly level.
+///
+/// `None` as well where they are seen to be no less than `least` before all of the hull is known,
+/// which takes most of the time: a joined field is never less than the fill alone, and never less
+/// than the distance from any line that has both shapes on one side. So nothing changes for a
+/// caller that has no use for such a pair, and in a crowd nearly all of them are.
 fn join(
     p: [f32; 2],
     (a, first): &(&Body, Field),
     (b, second): &(&Body, Field),
+    least: f32,
 ) -> Option<[Field; 2]> {
     let reach = a.reach.max(b.reach);
     let gap = second.distance - first.distance;
@@ -303,11 +306,16 @@ fn join(
             first.normal[1] * (1.0 - share) + second.normal[1] * share,
         ]
     };
-    let whole = slope(1.0 - gap / reach);
-    let hull = hull(p, a, b, [first.normal, second.normal, unit(whole)]);
+    let filled = |near: f32, reach: f32| first.distance - near * near.sqrt() * reach * FILL;
+    let near = 1.0 - gap / reach;
+    if filled(near, reach) >= least {
+        return None;
+    }
+    let normals = [first.normal, second.normal, unit(slope(near))];
+    let hull = hull(p, a, b, normals, least)?;
     Some([EASED * reach, reach].map(|reach| {
         let near = (1.0 - gap / reach).max(0.0);
-        let filled = first.distance - near * near.sqrt() * reach * FILL;
+        let filled = filled(near, reach);
         if filled < hull.distance {
             Field {
                 distance: hull.distance.min(first.distance),
@@ -330,3 +338,95 @@ const EASED: f32 = 0.5;
 /// slope at equal distance has to be a half. The usual power of 2 with a quarter is as smooth, and
 /// leaves a tighter neck.
 const FILL: f32 = 1.0 / 3.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The same sum over every pair there is.
+    fn plain(p: [f32; 2], bodies: &[Body]) -> Option<Field> {
+        let fields: Vec<_> = bodies.iter().map(|b| (b, b.field(p))).collect();
+        let alone = fields.iter().map(|(_, field)| *field);
+        let alone = alone.reduce(|a, b| if b.distance < a.distance { b } else { a })?;
+        let mut pairs = Vec::new();
+        for (index, one) in fields.iter().enumerate() {
+            for other in &fields[index + 1..] {
+                let one_first = one.1.distance <= other.1.distance;
+                let (near, far) = if one_first {
+                    (one, other)
+                } else {
+                    (other, one)
+                };
+                pairs.extend(join(p, near, far, f32::INFINITY));
+            }
+        }
+        pairs.retain(|[_, whole]| whole.distance < alone.distance);
+        Some(match pairs.as_slice() {
+            [] => alone,
+            [[_, whole]] => *whole,
+            _ => {
+                let eased = fill(alone, pairs.iter().map(|[eased, _]| *eased));
+                fill(eased, pairs.iter().map(|[_, whole]| *whole))
+            }
+        })
+    }
+
+    #[test]
+    fn pairs_that_fill_nothing_are_passed_over_without_a_trace() {
+        // Numbers from 0 to 1 that look random and are the same in every run.
+        let mut state = 0x9e37_79b9_u32;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            f32::from(u16::try_from(state >> 16).unwrap()) / 65_536.0
+        };
+        let bits = |field: Field| {
+            let [x, y] = field.normal;
+            [field.distance, x, y].map(f32::to_bits)
+        };
+        let mut joined_somewhere = 0;
+        for round in 0..3000 {
+            // Crowded, touching, spread out.
+            let spread = [20.0, 120.0, 600.0][round % 3];
+            let count = 1 + round % 16;
+            let mut bodies: Vec<Body> = Vec::new();
+            for _ in 0..count {
+                let kind = next();
+                let half = if kind < 0.1 {
+                    [0.0; 2]
+                } else {
+                    [next() * 60.0, next() * 40.0]
+                };
+                let most = half[0].min(half[1]);
+                let mut body = Body {
+                    centre: [next() * spread, next() * spread],
+                    half,
+                    radii: [(); 4].map(|()| next() * 1.2 * most),
+                    reach: if next() < 0.2 { 0.0 } else { next() * 50.0 },
+                };
+                match bodies.last() {
+                    // Side by side with the last one, inside of it, or the very same.
+                    Some(last) if kind > 0.8 => {
+                        body.centre = [last.centre[0] + last.half[0] + half[0], last.centre[1]];
+                    }
+                    Some(last) if kind > 0.7 => {
+                        body.centre = last.centre;
+                        body.half = last.half.map(|v| v * 0.5);
+                    }
+                    Some(last) if kind > 0.65 => body = *last,
+                    _ => {}
+                }
+                bodies.push(body);
+            }
+            for _ in 0..40 {
+                let p = [next(), next()].map(|v| v * (spread + 80.0) - 40.0);
+                let (quick, plain) = (joined(p, &bodies).unwrap(), plain(p, &bodies).unwrap());
+                assert_eq!(bits(quick), bits(plain), "{p:?} {bodies:?}");
+                let alone = bodies.iter().map(|b| b.field(p).distance);
+                joined_somewhere += u32::from(quick.distance < alone.fold(f32::MAX, f32::min));
+            }
+        }
+        assert!(joined_somewhere > 20_000, "{joined_somewhere}");
+    }
+}
