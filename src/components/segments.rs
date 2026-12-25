@@ -5,7 +5,7 @@ use std::fmt;
 use rune::{El, Icon, Tx};
 
 use super::{Ground, TARGET};
-use crate::material3::{Role, Scheme, type_scale};
+use crate::material3::{Role, Scheme, state, type_scale};
 use crate::{Group, Selection};
 
 /// `ConnectedButtonGroupSmallTokens.kt`, `ContainerHeight`.
@@ -107,7 +107,9 @@ impl<'a> Segments<'a> {
         self
     }
 
-    /// The first choice is at the right. For a window laid out in that direction.
+    /// The first choice is at the right, for a window that is read from there. Say so where the
+    /// view sets [`El::dir`]: Rune knows the direction only when it lays the view out, and a view
+    /// that is being built cannot ask for it. Everything else in this module turns by itself.
     #[must_use]
     pub fn right_to_left(mut self, backward: bool) -> Self {
         self.backward = backward;
@@ -140,7 +142,8 @@ impl<'a> Segments<'a> {
             .label(self.label)
             .thickness(HEIGHT)
             .target(TARGET)
-            .marker(fill, ink);
+            .marker(fill, ink)
+            .hover(ground.fill(state::HOVER));
         let mut items = self.items;
         if backward {
             items.reverse();

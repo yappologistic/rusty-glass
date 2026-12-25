@@ -242,6 +242,10 @@ impl<'a> Fab<'a> {
 /// Material puts 4 points between the actions. Pieces of glass that near would run into one, so it
 /// is 8 here, as between a toolbar and its button.
 ///
+/// They come on Material's default spatial spring, 40 ms apart. Material uncovers its actions on the
+/// slow effects spring and widens each on the fast spatial one (`FloatingActionButtonMenu.kt`), and
+/// both are there after a quarter of a second or so.
+///
 /// ```
 /// use rune::{Color, El, Icon, row};
 /// use rusty_glass::Stage;
@@ -353,6 +357,7 @@ impl<'a> FabMenu<'a> {
                 .pill()
                 .behind(&self.key)
                 .unrolls()
+                .quick()
                 // The one next to the button comes first.
                 .stagger(count - 1 - index, count)
                 .shown(self.open)

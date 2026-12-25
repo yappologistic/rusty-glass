@@ -1,6 +1,6 @@
 //! What a control on glass has to know of the glass.
 
-use rune::{Color, Live};
+use rune::{Color, El, Live};
 
 use crate::colour;
 use crate::env::{Air, Env};
@@ -106,6 +106,11 @@ impl<'a> Ground<'a> {
     /// of a slider: moved toward the ink until it has 3 to 1 over any backdrop, which is what a
     /// graphic needs. With increased contrast it is the ink.
     pub fn accent(&self, color: Color) -> Color {
+        self.seen(color, SYMBOL_CONTRAST * LIGHT)
+    }
+
+    /// `color`, moved toward the ink of the glass until it has `floor` over any backdrop.
+    fn seen(&self, color: Color, floor: f32) -> Color {
         let look = Air::from(&self.env).look(&self.glass);
         if self.env.increased_contrast {
             return colour::decode(look.ink);
@@ -113,18 +118,36 @@ impl<'a> Ground<'a> {
         let color = colour::encode(color);
         (0..=100_u8)
             .map(|percent| colour::mix(color, look.ink, f32::from(percent) / 100.0))
-            .find(|color| look.worst(*color) >= SYMBOL_CONTRAST * LIGHT)
+            .find(|color| look.worst(*color) >= floor)
             .map_or(colour::decode(look.ink), colour::decode)
     }
 }
 
 /// For the parts of a control that lie on one another.
 impl Ground<'_> {
-    /// `color` for a few words on the bare glass, if they can be read over any backdrop in it.
-    pub(super) fn words(&self, color: Color) -> Option<Color> {
-        let look = Air::from(&self.env).look(&self.glass);
-        let read = look.worst(colour::encode(color)) >= BODY_CONTRAST;
-        (read && !self.env.increased_contrast).then_some(color)
+    /// `el` with changes that are there at once where nothing may travel. The app can ask for that on
+    /// its own, and Rune only knows what the system asks for.
+    pub(super) fn paced(&self, el: El) -> El {
+        if self.env.reduced_motion {
+            el.instant_changes()
+        } else {
+            el
+        }
+    }
+
+    /// `el` that takes `scale` of its size while its control is held, unless nothing may travel.
+    pub(super) fn squeezed(&self, el: El, [x, y]: [f32; 2]) -> El {
+        if self.env.reduced_motion {
+            el
+        } else {
+            el.group_press_scale_xy(x, y)
+        }
+    }
+
+    /// `color` for a few words on the bare glass, moved like an [`accent`](Self::accent) until it is
+    /// read well over any backdrop.
+    pub(super) fn words(&self, color: Color) -> Color {
+        self.seen(color, BODY_CONTRAST * READ_WELL)
     }
 
     /// `ink` for a thing on `fill`, or black or white where it could not be seen there.
@@ -140,6 +163,9 @@ impl Ground<'_> {
 
 /// What an accent has to spare for the light that lies on the glass as it is drawn.
 const LIGHT: f32 = 1.04;
+
+/// How far coloured words stay above the least contrast of text. They are few, and say what to do.
+const READ_WELL: f32 = 1.25;
 
 /// Strength of the ink of second lines.
 const QUIET: f32 = 0.75;

@@ -67,6 +67,7 @@ pub struct Selection {
     radius: Option<f32>,
     fill: Color,
     on_fill: Color,
+    hover: Option<Color>,
     ink: Live<Color>,
     cells: Vec<Cell>,
 }
@@ -95,6 +96,7 @@ impl Selection {
             radius: None,
             fill: Color::WHITE,
             on_fill: Color::BLACK,
+            hover: None,
             ink: ink.clone(),
             cells: Vec::new(),
         }
@@ -143,6 +145,16 @@ impl Selection {
     pub fn marker(mut self, fill: Color, ink: Color) -> Self {
         self.fill = fill;
         self.on_fill = ink;
+        self
+    }
+
+    /// Colour under a choice that the pointer is over, in the shape of the marker: an answer before
+    /// the press, as [`material3::state`](crate::material3::state) describes it. It has to be opaque.
+    /// [`Env::fill`](crate::Env::fill) with the share [`HOVER`](crate::material3::state::HOVER) gives
+    /// it. The marked choice has the marker and shows nothing more, and a finger does not hover.
+    #[must_use]
+    pub fn hover(mut self, fill: Color) -> Self {
+        self.hover = Some(fill);
         self
     }
 
@@ -196,6 +208,27 @@ impl Selection {
             .fold(thickness, |least, cell| least.min(cell.length));
         let radius = self.radius.unwrap_or(short * 0.5);
 
+        // Shares its hover with the choice that takes the presses, which lies on top of everything.
+        let hovers = |index: usize| format!("{}/{index}/hover", self.key);
+        let answers = self.hover.map(|fill| {
+            line()
+                .absolute(0.0, 0.0)
+                .a11y_hidden()
+                .children(self.cells.iter().enumerate().map(|(index, cell)| {
+                    let place = place(cell);
+                    place
+                        .hover_group_shared(hovers(index))
+                        .hover_group_pointer()
+                        .child(
+                            rune::el()
+                                .w_full()
+                                .h_full()
+                                .radius(radius)
+                                .fill(Color::TRANSPARENT)
+                                .group_fill(fill),
+                        )
+                }))
+        });
         let below = line().children(
             self.cells
                 .iter()
@@ -249,6 +282,13 @@ impl Selection {
                     .inert()
                     .a11y_hidden()
                     .focus_ring_for(&key, 2.0, 0.0, ring);
+                let reach = if self.hover.is_some() {
+                    reach
+                        .hover_group_shared(hovers(index))
+                        .hover_group_pointer()
+                } else {
+                    reach
+                };
                 reach
                     .items_center()
                     .justify_center()
@@ -270,6 +310,7 @@ impl Selection {
         line()
             // The marker is placed from the left, so nothing here may be mirrored.
             .dir(Direction::Ltr)
+            .children(answers)
             .child(
                 below
                     .absolute(0.0, 0.0)

@@ -95,21 +95,20 @@ impl Switch {
         };
         let from = (height - side) * 0.5;
         let left = if self.on { width - side - from } else { from };
+        let grip = rune::el()
+            .absolute(left, from)
+            .size(side, side)
+            .radius(side * 0.5)
+            .frame_motion(MotionScheme::EXPRESSIVE.fast_spatial)
+            .fill(handle);
         let mut face = rune::el()
             .size(width, height)
             .radius(height * 0.5)
-            .motion(MotionScheme::EXPRESSIVE.fast_spatial)
+            .motion(MotionScheme::EXPRESSIVE.fast_effects)
             .fill(track)
             .border(OUTLINE, outline)
             .focus_ring_for(&*self.key, RING[0], RING[0], ground.line())
-            .child(
-                rune::el()
-                    .absolute(left, from)
-                    .size(side, side)
-                    .radius(side * 0.5)
-                    .fill(handle)
-                    .group_press_scale(PRESSED / side),
-            );
+            .child(ground.squeezed(grip, [PRESSED / side; 2]));
         if self.disabled {
             face = face.layer_opacity(state::DISABLED);
         }
@@ -125,7 +124,7 @@ impl Switch {
             .press_on_return()
             .no_focus_ring()
             .press_group()
-            .child(face);
+            .child(ground.paced(face));
         match self.press {
             Some(press) if !self.disabled => switch.on_press(press),
             _ => switch,

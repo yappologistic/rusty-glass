@@ -7,7 +7,7 @@ use rune::{El, IntoPressHandler, LiveRegion, TxHandler};
 use super::fab::CLOSE;
 use super::{Button, Ground, IconButton, TARGET};
 use crate::Group;
-use crate::material3::{Role, Scheme, type_scale};
+use crate::material3::{Fill, Role, Scheme, type_scale};
 
 /// `Snackbar.kt`: `HorizontalSpacing`, `HorizontalSpacingButtonSide` and `SnackbarVerticalPadding`.
 const START: f32 = 16.0;
@@ -18,7 +18,9 @@ const ABOVE: f32 = 14.0;
 /// from behind the bar it belongs to, like a drop, and goes back there.
 ///
 /// It is strong glass in the colours of the opposite theme, as Material's is opaque in them, and
-/// has round ends in place of corners of 4, because it stands beside other glass.
+/// has round ends in place of corners of 4, because it stands beside other glass. Its words are in
+/// `surface`, the ink that is farthest from it, and not in Material's `inverse_on_surface`: over
+/// glass that grey looks like something disabled.
 ///
 /// When it is to go, write it with `shown` false and the same words until it has gone. Whoever
 /// shows it decides for how long: Material says 4 to 10 seconds, and until it is answered if it has
@@ -119,7 +121,11 @@ impl<'a> Snackbar<'a> {
 
     /// The message as a piece of glass in `group`.
     pub fn el(self, group: &mut Group) -> El {
-        let glass = self.scheme.fill(Role::Inverse).glass().prominent();
+        let fill = Fill {
+            ink: self.scheme.surface,
+            ..self.scheme.fill(Role::Inverse)
+        };
+        let glass = fill.glass().prominent();
         let stage = group.stage().clone();
         let mut piece = group
             .piece(&self.key, glass)

@@ -5,7 +5,7 @@ use std::fmt;
 use rune::{El, Icon, Live, Tx};
 
 use super::Ground;
-use crate::material3::{Role, Scheme, type_scale};
+use crate::material3::{Role, Scheme, state, type_scale};
 use crate::{Group, Selection};
 
 /// `NavigationBarTokens.kt`: `ContainerHeight` and `ItemIconSize`; the space between icon and label
@@ -85,7 +85,8 @@ impl<'a> Places<'a> {
         let mut marks = Selection::new(&stage, &self.key, selected.map(turn), ground.ink())
             .label(self.label)
             .thickness(thickness)
-            .marker(fill, ink);
+            .marker(fill, ink)
+            .hover(ground.fill(state::HOVER));
         if vertical {
             marks = marks.vertical();
         }
@@ -220,7 +221,9 @@ impl<'a> NavigationBar<'a> {
         self
     }
 
-    /// The first place is at the right. For a window laid out in that direction.
+    /// The first place is at the right, for a window that is read from there. Say so where the
+    /// view sets [`El::dir`]: Rune knows the direction only when it lays the view out, and a view
+    /// that is being built cannot ask for it. Everything else in this module turns by itself.
     #[must_use]
     pub fn right_to_left(mut self, backward: bool) -> Self {
         self.backward = backward;

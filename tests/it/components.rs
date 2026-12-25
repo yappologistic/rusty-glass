@@ -21,6 +21,8 @@ fn scheme(state: &State) -> Scheme {
     Seed::new(Color::srgb(0x0067_50a4)).scheme(state.round % 2 == 1)
 }
 
+type View = fn(&State) -> El;
+
 /// A handler that writes down `word`.
 fn note(word: &'static str) -> impl Fn(&mut State) + 'static {
     move |state| state.log.push(word.to_owned())
@@ -602,6 +604,264 @@ fn what_lies_on_glass_can_be_seen_over_white_and_over_black() {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Everything on the page, by its place in the tree, without what a selection lays out itself.
+fn places(rig: &Rig) -> Vec<(String, String, [f32; 4])> {
+    let all = rig.stepper.runtime().elements();
+    let islands: Vec<String> = all
+        .iter()
+        .filter(|el| el.role == "radiogroup")
+        .filter_map(|el| el.path.rsplit_once('/').map(|(above, _)| above.to_owned()))
+        .collect();
+    all.into_iter()
+        .filter(|el| !islands.iter().any(|island| el.path.starts_with(&**island)))
+        .map(|el| (el.path, el.text.unwrap_or(el.role.to_owned()), el.rect))
+        .collect()
+}
+
+#[test]
+fn every_component_turns_with_the_direction_of_the_view() {
+    for out in [false, true] {
+        let turned = |state: &State| everything(state).dir(Direction::Rtl);
+        let (Some(one), Some(other)) = (
+            rig(everything, |state| state.out = out),
+            rig(turned, |state| state.out = out),
+        ) else {
+            return;
+        };
+        let (one, other) = (places(&one), places(&other));
+        assert_eq!(one.len(), other.len());
+        for ((path, name, a), (other_path, _, b)) in one.iter().zip(&other) {
+            assert_eq!(path, other_path);
+            let mirrored = 800.0 - a[0] - a[2];
+            assert!(
+                (mirrored - b[0]).abs() < 1.01 && (a[1] - b[1]).abs() < 0.01,
+                "{name} at {path}: {a:?} became {b:?}"
+            );
+        }
+    }
+}
+
+/// Steps from what is drawn now to rest. Where both pictures are the same, the ones in between have
+/// to be so too: what fades keeps to its place, and what travels is seen on its way.
+fn fades(rig: &mut Rig, change: impl FnOnce(&mut State) + 'static, name: &str) {
+    let before = rig.picture();
+    rig.stepper.update(|state, _| change(state));
+    let mut film = vec![];
+    for _ in 0..12 {
+        rig.frames(1);
+        film.push(rig.picture());
+    }
+    rig.settle();
+    let after = rig.picture();
+    assert!(before != after, "{name}: nothing happens");
+    let near = |a: [u8; 3], b: [u8; 3], by: u8| (0..3).all(|c| a[c].abs_diff(b[c]) <= by);
+    for (frame, picture) in film.iter().enumerate() {
+        // Where `page` puts it.
+        for y in 180..520 {
+            for x in 180..600 {
+                let (a, b) = (before.pixel(x, y), after.pixel(x, y));
+                let now = picture.pixel(x, y);
+                assert!(
+                    !near(a, b, 2) || near(now, a, 30),
+                    "{name}: {a:?} was {now:?} at {x}, {y} in frame {frame}"
+                );
+            }
+        }
+    }
+}
+
+/// Rune moves what stands on the glass, and knows only what the system wants.
+#[test]
+fn a_switch_glides_unless_the_app_asks_for_less_motion() {
+    for reduced_motion in [false, true] {
+        let Some(mut rig) = rig(
+            |state| page(controls(state)),
+            |state| {
+                state.env = Some(Env {
+                    reduced_motion,
+                    ..Env::default()
+                });
+            },
+        ) else {
+            return;
+        };
+        let [x, y, _, h] = rect(&rig, "switch", "Grid");
+        click(&mut rig, "switch", "Grid");
+        rig.stepper.runtime_mut().pointer_move(700.0, 700.0);
+        rig.frames(2);
+        // Where the handle was there is track already, or it is still on its way. Colours fade.
+        let picture = rig.picture();
+        let gone = picture.at(x + 12.0, y + h * 0.5) == picture.at(x + 4.0, y + h * 0.5);
+        assert_eq!(gone, reduced_motion);
+    }
+}
+
+#[test]
+fn nothing_travels_where_motion_is_reduced() {
+    let spans = |state: &State| {
+        let scheme = scheme(state);
+        let mut group = state.glass.group("spans");
+        let spans = Segments::new(&scheme, "span", "Span", state.page)
+            .item("Day")
+            .item("Week")
+            .on_choose(&mut group, |state: &mut State, page, _| state.page = page);
+        page(group.el(rune::row().child(spans)))
+    };
+    let views: [(&str, View); 7] = [
+        ("toolbar", |state| page(tools(state))),
+        ("navigation", |state| page(navigation(state))),
+        ("menu", |state| page(more(state))),
+        ("actions", |state| page(create(state))),
+        ("message", |state| page(message(state))),
+        ("controls", |state| page(controls(state))),
+        ("segments", spans),
+    ];
+    for (name, view) in views {
+        let Some(mut rig) = rig(view, |state| {
+            state.env = Some(Env {
+                reduced_motion: true,
+                ..Env::default()
+            });
+        }) else {
+            return;
+        };
+        if name != "segments" && name != "navigation" {
+            fades(&mut rig, |state| state.out = true, name);
+            fades(&mut rig, |state| state.out = false, name);
+        }
+        if ["segments", "navigation", "controls"].contains(&name) {
+            fades(&mut rig, |state| state.page = 1, name);
+        }
+    }
+}
+
+#[test]
+fn at_rest_no_component_asks_for_a_frame() {
+    for reduced_motion in [false, true] {
+        for out in [false, true] {
+            let Some(mut rig) = rig(everything, |state| {
+                state.out = out;
+                state.env = Some(Env {
+                    reduced_motion,
+                    ..Env::default()
+                });
+            }) else {
+                return;
+            };
+            rig.frames(60);
+            let runtime = rig.stepper.runtime();
+            assert!(!runtime.animating(), "{reduced_motion} {out}");
+            assert_eq!(runtime.next_wake(), None, "{reduced_motion} {out}");
+            assert!(!rig.moving());
+            let views = rig.stepper.runtime_mut().state.views.get();
+            rig.frames(10);
+            assert_eq!(rig.stepper.runtime_mut().state.views.get(), views);
+        }
+    }
+}
+
+#[test]
+fn a_place_answers_the_pointer_before_it_is_pressed() {
+    for round in [0, 1] {
+        for increased_contrast in [false, true] {
+            let Some(mut rig) = rig(
+                |state| page(navigation(state)),
+                |state| {
+                    state.round = round;
+                    state.env = Some(Env {
+                        increased_contrast,
+                        ..Env::default()
+                    });
+                },
+            ) else {
+                return;
+            };
+            let before = rig.picture();
+            let spot = |rig: &Rig, name: &str| {
+                let [x, y, _, h] = rect(rig, "radio", name);
+                (x + 10.0, y + h * 0.5)
+            };
+            let (home, search) = (spot(&rig, "Home"), spot(&rig, "Search"));
+            // Over the one that is chosen nothing changes.
+            for (over, answers) in [(home, false), (search, true)] {
+                rig.stepper.runtime_mut().pointer_move(over.0, over.1);
+                rig.frames(30);
+                let picture = rig.picture();
+                assert_eq!(
+                    picture.at(over.0, over.1) != before.at(over.0, over.1),
+                    answers
+                );
+            }
+            // The icon is a square of the ink, and is still read.
+            let picture = rig.picture();
+            let [x, y, w, _] = rect(&rig, "radio", "Search");
+            let seen = stands_out(
+                &picture,
+                [x + w * 0.5, y + 18.0],
+                &[[-20.0, 0.0], [20.0, 0.0]],
+            );
+            assert!(seen >= 4.5, "{seen}");
+            assert_eq!(
+                picture.at(search.0, search.1),
+                picture.at(x + w - 10.0, search.1)
+            );
+            rig.stepper.runtime_mut().pointer_move(700.0, 700.0);
+            rig.frames(30);
+            assert!(rig.picture() == before, "it does not go back");
+        }
+    }
+}
+
+#[test]
+fn a_message_is_in_strong_ink() {
+    for dark in [false, true] {
+        for seed in [0x0067_50a4, 0x0038_6a20, 0x00ff_e000] {
+            let scheme = Seed::new(Color::srgb(seed)).scheme(dark);
+            for (name, ink, least) in [
+                ("words", scheme.surface, 12.0),
+                ("action", scheme.inverse_primary, 5.0),
+            ] {
+                let seen = contrast(ink, scheme.inverse_surface);
+                assert!(seen >= least, "{name}: {seen}, {seed:x}, {dark}");
+            }
+        }
+    }
+    let views: [fn(&State) -> El; 2] = [
+        |state| page(message(state)).fill(Color::WHITE),
+        |state| page(message(state)).fill(Color::BLACK),
+    ];
+    for view in views {
+        for round in [0, 1] {
+            let Some(mut rig) = rig(view, |state| {
+                state.out = true;
+                state.round = round;
+            }) else {
+                return;
+            };
+            let undo = rect(&rig, "button", "Undo");
+            let picture = rig.picture();
+            // The strongest pixel of the words against the glass beside them.
+            let strongest = |[x, y, w, h]: [f32; 4]| {
+                let ground = picture.colour(x + w * 0.5, y + 6.0);
+                let mut best = 0.0_f32;
+                for row in 10..38_u8 {
+                    for step in 0..200_u8 {
+                        let at = x + w * (f32::from(step) + 0.5) / 200.0;
+                        let ink = picture.colour(at, y + h * 0.5 - 24.0 + f32::from(row));
+                        best = best.max(contrast(ground, ink));
+                    }
+                }
+                best
+            };
+            let words = strongest([undo[0] - 180.0, undo[1], 120.0, undo[3]]);
+            let action = strongest([undo[0] + 12.0, undo[1], undo[2] - 24.0, undo[3]]);
+            eprintln!("{round}: words {words}, action {action}");
+            assert!(words > 7.0, "{words}");
+            assert!(action > 5.0 && action < words - 1.0, "{action}");
         }
     }
 }

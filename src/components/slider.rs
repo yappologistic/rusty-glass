@@ -208,14 +208,13 @@ impl Slider {
             .shrink_by(0.0)
             .radius(handle * 0.5)
             .fill(accent)
-            .motion(MotionScheme::EXPRESSIVE.fast_effects)
-            .group_press_scale_xy(HELD / handle, 1.0);
+            .motion(MotionScheme::EXPRESSIVE.fast_effects);
         let (low, high) = (self.scale.low, self.scale.high.max(self.scale.low));
         let mut line = rune::row()
             .size(self.width, TARGET)
             .items_center()
             .child(track(share, before))
-            .child(grip)
+            .child(ground.squeezed(grip, [HELD / handle, 1.0]))
             .child(track(1.0 - share, after));
         if self.disabled {
             line = line.layer_opacity(state::DISABLED);
@@ -236,7 +235,7 @@ impl Slider {
             .radius(round)
             .focus_ring(RING[0], RING[1], ground.line())
             .press_group()
-            .child(line);
+            .child(ground.paced(line));
         if let Some(words) = self.spoken {
             slider = slider.a11y_value(words);
         }

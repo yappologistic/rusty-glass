@@ -284,7 +284,7 @@ impl<'a> Common<'a> {
             .no_focus_ring()
             .hover_group()
             .press_group()
-            .child(face.child(content));
+            .child(ground.paced(face.child(content)));
         button = self.describe(button);
         match self.press {
             Some(press) => button.on_press(press),
@@ -564,8 +564,8 @@ impl<'a> Button<'a> {
     }
 
     /// An ink of its own for one that lies on glass and has no colour.
-    pub(super) fn words(mut self, ink: Option<Color>) -> Self {
-        self.common.words = ink;
+    pub(super) fn words(mut self, ink: Color) -> Self {
+        self.common.words = Some(ink);
         self
     }
 
