@@ -29,6 +29,9 @@ works with colours and controls from anywhere.
 A component is a function of its arguments that is written like a builder. It keeps nothing: what is
 chosen or open is the app's, and what moves is the stage's. `Ground` is what a solid control has to
 know of the glass below: the ink as it is at this moment, and opaque colours that can be read on it.
+`Ground::solid` is the same for a page or a dialog, where there is no glass.
+
+[DESIGN.md](DESIGN.md) says which part of a window is made of what.
 
 ## From a view to pixels
 
@@ -90,5 +93,6 @@ holds.
   stage.
 - `tests/it`: the public API as an app uses it. `rig.rs` is a window without a window: pointer and
   keys go through Rune, and pixels are read back.
+- `tests/it/readme.rs`: the quick start of the README is `examples/hello`, to the letter.
 - `examples/bench`: what glass adds to a frame, scene by scene.
 - `tests/it/material3.txt`: 120 schemes from the original library, compared to the last bit.

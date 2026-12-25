@@ -37,9 +37,9 @@ impl Style {
 
 /// What a [`Scheme`] is made from: a colour, a [`Style`] and a level of contrast.
 ///
-/// It is small and can be compared. An app keeps it in its state and makes the scheme again when
-/// it changes, or when light turns to dark, and not in every view: a scheme takes up to a
-/// millisecond or so.
+/// It is small and can be compared. A scheme takes up to a millisecond or so. A small app can make
+/// it in the view, which does not run while glass moves. One whose view runs all the time keeps the
+/// scheme in its state, and makes it again when the seed changes or light turns to dark.
 ///
 /// ```
 /// use rune::Color;
