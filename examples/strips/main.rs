@@ -1,6 +1,6 @@
 //! Every motion of the crate, frame by frame at 60 frames a second, one sheet per motion.
 //!
-//! `cargo run --example strips -- <directory> [motion] [ground]`
+//! `cargo run --example strips -- <directory> [motion] [ground] [scale]`
 //!
 //! It opens no window. Pointer events go through Rune as in an application and the springs run
 //! as they do on screen. Sheets are portable pixmaps, which most viewers open.
@@ -13,6 +13,7 @@ mod icons;
 #[path = "../gallery/leaves.rs"]
 mod leaves;
 mod menu;
+mod parts;
 
 use std::fs;
 use std::io::{self, Write};
@@ -31,6 +32,9 @@ enum Motion {
     Menu,
     Pages,
     Materials,
+    Fab,
+    Bar,
+    Panel,
 }
 
 #[derive(Clone, Copy)]
@@ -60,7 +64,47 @@ const PAGES: (f32, f32) = (352.0 + MARGIN * 2.0, 52.0 + MARGIN * 2.0);
 
 const MATERIALS: (f32, f32) = (296.0 + MARGIN * 2.0, 164.0 + MARGIN * 2.0);
 
-const FILMS: [Film; 10] = [
+const FAB: (f32, f32) = (152.0 + MARGIN * 2.0, 312.0 + MARGIN * 2.0);
+const BAR: (f32, f32) = (248.0 + MARGIN * 2.0, 120.0 + MARGIN * 2.0);
+const PANEL: (f32, f32) = (224.0 + MARGIN * 2.0, 217.0 + MARGIN * 2.0);
+
+/// A press on what opens the thing, and nothing after it.
+const TAP: &[(u32, Event)] = &[(1, Down("main")), (4, Up("main"))];
+/// Another one while it is on its way.
+const TWICE: &[(u32, Event)] = &[
+    (1, Down("main")),
+    (4, Up("main")),
+    (11, Down("main")),
+    (13, Up("main")),
+];
+
+const fn part(
+    name: &'static str,
+    motion: Motion,
+    out: bool,
+    size: (f32, f32),
+    events: &'static [(u32, Event)],
+) -> Film {
+    Film {
+        name,
+        motion,
+        out,
+        size,
+        frames: 48,
+        columns: 12,
+        events,
+    }
+}
+
+const FILMS: [Film; 18] = [
+    part("fab-open", Motion::Fab, false, FAB, TAP),
+    part("fab-close", Motion::Fab, true, FAB, TAP),
+    part("fab-reversed", Motion::Fab, false, FAB, TWICE),
+    part("bar-open", Motion::Bar, false, BAR, TAP),
+    part("bar-close", Motion::Bar, true, BAR, TAP),
+    part("panel-open", Motion::Panel, false, PANEL, TAP),
+    part("panel-close", Motion::Panel, true, PANEL, TAP),
+    part("panel-reversed", Motion::Panel, false, PANEL, TWICE),
     Film {
         name: "split",
         motion: Motion::Transport,
@@ -355,6 +399,9 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
             Glass::icon(tone, ink),
             Glass::icon(strong, on_strong).prominent(),
         ),
+        Motion::Fab => parts::fab(state),
+        Motion::Bar => parts::bar(state),
+        Motion::Panel => parts::panel(state),
         Motion::Materials => materials(state, [tone, ink, strong, on_strong]),
         Motion::Pages => pages(state, quiet, (strong, on_strong)),
         Motion::Menu => menu::menu(
