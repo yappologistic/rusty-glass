@@ -14,6 +14,7 @@ mod history;
 mod large;
 mod material;
 mod material3;
+mod notes;
 mod odd;
 mod opening;
 mod outline;

@@ -16,7 +16,7 @@ mod covers;
 mod icons;
 
 use rune::{
-    App, AppSpec, Color, Cx, El, Pixels, ScrollSpec, SurfaceFit, TextEdit, col, el, row, text,
+    App, AppSpec, Color, Cx, El, Pixels, ScrollSpec, SurfaceFit, TextEdit, Tx, col, el, row, text,
     text_input,
 };
 use rusty_glass::components::{
@@ -26,7 +26,7 @@ use rusty_glass::components::{
 use rusty_glass::material3::{
     Elevation, Fill, Role, Scheme, Seed, WindowClass, shape, state, type_scale,
 };
-use rusty_glass::{Edge, Env, GlassCompositor, Stage, scroll_edge};
+use rusty_glass::{Edge, Env, GlassCompositor, Stage, hard_scroll_edge, scroll_edge};
 
 /// What a note can be coloured in.
 const COLOURS: [Role; 4] = [
@@ -64,7 +64,7 @@ impl Note {
     }
 }
 
-struct Notebook {
+pub(crate) struct Notebook {
     /// What the glass remembers from one view to the next.
     glass: Stage,
     notes: Vec<Note>,
@@ -141,10 +141,17 @@ impl Notebook {
         self.notes.get_mut(self.open?)
     }
 
-    fn write(&mut self, note: Note) {
-        self.notes.push(note);
-        self.open = Some(self.notes.len() - 1);
+    /// Puts `note` at the end of the list and opens it, where the person can write at once.
+    fn write(&mut self, note: Note, tx: &mut Tx) {
+        let index = self.notes.len();
+        self.notes.push(Note {
+            archived: false,
+            ..note
+        });
+        self.open = Some(index);
         self.shown = 0;
+        tx.scroll_into_view(card_key(index));
+        tx.focus(title_key(index), false);
     }
 
     fn archive(&mut self) {
@@ -163,7 +170,12 @@ impl Notebook {
     }
 }
 
-fn view(app: &Notebook, cx: &mut Cx<Notebook>) -> El {
+/// Where the compositor finds the glass.
+pub(crate) fn stage(app: &Notebook) -> &Stage {
+    &app.glass
+}
+
+pub(crate) fn view(app: &Notebook, cx: &mut Cx<Notebook>) -> El {
     let dark = app.dark.unwrap_or(cx.system_dark());
     let level = if cx.system_increased_contrast() {
         1.0
@@ -182,7 +194,13 @@ fn view(app: &Notebook, cx: &mut Cx<Notebook>) -> El {
     let page = row().w_full().h_full().fill(scheme.surface_container);
     let page = if class.panes() > 1 {
         let list = list(app, scheme).w(class.pane());
-        let note = row().grow(1.0).min_w(0.0).h_full().py(12.0).pr(12.0);
+        let note = row()
+            .key("beside")
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .py(12.0)
+            .pr(12.0);
         page.child(list).child(note.children(
             open.map(|open| pane(app, scheme, open, false).clip_rounded(shape::EXTRA_LARGE)),
         ))
@@ -196,6 +214,21 @@ fn view(app: &Notebook, cx: &mut Cx<Notebook>) -> El {
         .child(page)
         .children(app.settings.then(|| settings(app, scheme, dark)))
 }
+
+/// Every note has fields and a page of its own. With one name for all of them the next note would
+/// begin where the last one was scrolled to, and its words would fade into the new ones.
+fn title_key(index: usize) -> String {
+    format!("title {index}")
+}
+
+fn card_key(index: usize) -> String {
+    format!("note {index}")
+}
+
+/// Height of the head over the list, which the cards go under.
+const HEAD: f32 = 76.0;
+/// Room at its foot for the glass there.
+const FOOT: f32 = 112.0;
 
 /// The list, Material's cards, and the glass at its foot.
 fn list(app: &Notebook, scheme: &Scheme) -> El {
@@ -220,8 +253,8 @@ fn list(app: &Notebook, scheme: &Scheme) -> El {
     let cards = col()
         .w_full()
         .px(12.0)
-        .pt(88.0)
-        .pb(112.0)
+        .pt(HEAD + 12.0)
+        .pb(FOOT)
         .gap(12.0)
         .children(cards)
         .children(nothing);
@@ -234,20 +267,26 @@ fn list(app: &Notebook, scheme: &Scheme) -> El {
         .item_width(84.0)
         .on_choose(&mut group, |app: &mut Notebook, shown, _| app.shown = shown);
     let new = Fab::new(scheme, "new", &icons::EDIT, "New note")
-        .on_press(|app: &mut Notebook| app.write(Note::new("New note", "", 2, Vec::new())))
+        .on_press(|app: &mut Notebook, tx: &mut Tx| {
+            app.write(Note::new("New note", "", 2, Vec::new()), tx);
+        })
         .el(&mut group);
     let glass = group.el(row().items_center().gap(8.0).child(choices).child(new));
 
     let page = scheme.surface_container;
-    el().h_full()
-        .child(scrolled("list", cards))
-        .child(scroll_edge(Edge::Top, page, 80.0, 16.0))
+    el().key("notes")
+        .h_full()
+        .child(scrolled("list", cards).scroll_margin(FOOT))
+        // Words stand on it, so it is the even one.
+        .child(hard_scroll_edge(Edge::Top, page, HEAD))
         .child(scroll_edge(Edge::Bottom, page, 88.0, 64.0))
         .child(
             text("Notes")
                 .font(type_scale::HEADLINE_MEDIUM_EMPHASIZED)
                 .color(scheme.on_surface)
-                .absolute(28.0, 28.0),
+                .role("heading")
+                .level(1)
+                .absolute(28.0, 20.0),
         )
         .child(at_the_foot(glass))
 }
@@ -265,18 +304,29 @@ fn card(scheme: &Scheme, index: usize, note: &Note, open: bool) -> El {
                 .color(ink)
                 .truncate(),
         )
-        .child(
+        .children((!note.body.text.is_empty()).then(|| {
             text(&*note.body.text)
                 .font(type_scale::BODY_MEDIUM)
                 .color(ink)
                 .wrap()
-                .max_lines(2),
-        );
+                .max_lines(2)
+        }));
+    // Only what is on the card is cut to its corners. The card is not, or its focus ring, which
+    // lies outside of it, would be cut off as well.
     let picture = note.pictures.first();
-    let mut card = col()
-        .key(format!("note {index}"))
+    let mut content = col()
         .w_full()
+        .radius(shape::LARGE_INCREASED)
         .clip_rounded(shape::LARGE_INCREASED)
+        .children(picture.map(|p| el().w_full().h(96.0).pixels_fit(p, SurfaceFit::Fill)))
+        .child(words.key("words"));
+    if open {
+        // Here it lies over the picture. That of the card would lie under it.
+        content = content.border(2.0, scheme.primary);
+    }
+    col()
+        .key(card_key(index))
+        .w_full()
         .radius(shape::LARGE_INCREASED)
         .fill(color)
         .hover_fill(state::layer(color, ink, state::HOVER))
@@ -288,16 +338,12 @@ fn card(scheme: &Scheme, index: usize, note: &Note, open: bool) -> El {
         .press_on_return()
         .focus_ring(2.0, 2.0, scheme.secondary)
         .on_press(move |app: &mut Notebook| app.open = Some(index))
-        .children(picture.map(|p| el().w_full().h(96.0).pixels_fit(p, SurfaceFit::Fill)))
-        .child(words);
-    if open {
-        card = card.border(2.0, scheme.primary);
-    }
-    card
+        .child(content)
 }
 
 /// The note that is open, with its tools over it. `alone` when there is no list beside it.
 fn pane(app: &Notebook, scheme: &Scheme, note: &Note, alone: bool) -> El {
+    let index = app.open.unwrap_or_default();
     let mut pictures = note.pictures.iter();
     let head = pictures
         .next()
@@ -312,13 +358,14 @@ fn pane(app: &Notebook, scheme: &Scheme, note: &Note, alone: bool) -> El {
             .pixels_fit(p, SurfaceFit::Fill)
     });
     let title = text_input(&note.title, type_scale::DISPLAY_SMALL_EMPHASIZED)
-        .key("title")
+        .key(title_key(index))
         .label("Title")
+        .select_all_on_focus(true)
         .w_full()
         .color(scheme.on_surface)
         .on_edit_opt(|app: &mut Notebook| app.note().map(|note| &mut note.title));
     let body = text_input(&note.body, type_scale::BODY_LARGE)
-        .key("body")
+        .key(format!("body {index}"))
         .label("Note")
         .w_full()
         .color(scheme.on_surface)
@@ -340,14 +387,25 @@ fn pane(app: &Notebook, scheme: &Scheme, note: &Note, alone: bool) -> El {
         .size(Size::Medium)
         .on_press(|app: &mut Notebook| app.open = None)
         .el(&mut start);
-    let back = start.el(row().child(back)).absolute(12.0, 12.0);
-    el().w_full()
+    let back = start
+        .el(row().child(back))
+        .key("way back")
+        .absolute(12.0, 12.0);
+    el().key("note")
+        .w_full()
         .h_full()
         .fill(scheme.surface)
-        .child(scrolled("note", col().w_full().children(head).child(words)))
+        .child(scrolled(
+            &format!("page {index}"),
+            col().w_full().children(head).child(words.key("words")),
+        ))
         .children(alone.then_some(back))
-        .child(more(app, scheme).pin(None, Some(12.0), Some(12.0), None))
-        .child(at_the_foot(tools(app, scheme, note)))
+        .child(
+            more(app, scheme)
+                .key("corner")
+                .pin(None, Some(12.0), Some(12.0), None),
+        )
+        .child(at_the_foot(tools(app, scheme, note)).key("foot"))
 }
 
 /// The button that opens the menu, which is glass because it comes out of glass.
@@ -359,12 +417,12 @@ fn more(app: &Notebook, scheme: &Scheme) -> El {
     let menu = Menu::new(scheme, "note menu", button, app.menu)
         .item(MenuItem::new("Duplicate").icon(&icons::COPY))
         .item(MenuItem::new("Settings").icon(&icons::KNOBS).apart())
-        .on_choose(|app: &mut Notebook, line, _| {
+        .on_choose(|app: &mut Notebook, line, tx| {
             app.menu = false;
             if line == 1 {
                 app.settings = true;
             } else if let Some(note) = app.note().cloned() {
-                app.write(note);
+                app.write(note, tx);
             }
         })
         .on_dismiss(|app: &mut Notebook| app.menu = false)
@@ -443,6 +501,11 @@ fn settings(app: &Notebook, scheme: &Scheme, dark: bool) -> El {
         .role("dialog")
         .label("Settings")
         .modal(true, |app: &mut Notebook| app.settings = false)
+        // What opened it went with the menu, so the keyboard goes back to the menu's button.
+        .on_unmount_any(|tx| {
+            let ring = tx.focus_visible();
+            tx.return_focus("more", ring);
+        })
         .child(title.color(fill.ink).pb(8.0))
         .child(line("Dark theme", theme.on(&ground)))
         .child(line("Glass", strength.on(&ground)))
@@ -504,6 +567,6 @@ fn main() {
         ],
         ..AppSpec::new("Notes", (1200.0, 800.0), Notebook::default, view)
     })
-    .compositor(GlassCompositor::new(|app: &Notebook| &app.glass))
+    .compositor(GlassCompositor::new(stage))
     .run();
 }

@@ -19,17 +19,28 @@ pub(crate) struct Bare<S: 'static> {
     pub(crate) runtime: Runtime<S>,
     pub(crate) pass: GlassPass,
     stage: fn(&S) -> &Stage,
+    size: (f32, f32),
 }
 
 impl<S: Default + 'static> Bare<S> {
     pub(crate) fn new(state: S, view: fn(&S, &mut Cx<S>) -> El, stage: fn(&S) -> &Stage) -> Self {
-        let app = App::new(AppSpec::new("bare", SIZE, S::default, view));
-        let mut runtime = app.headless_runtime(SIZE, rune::Env::new(false, 1.0));
+        Self::sized(SIZE, state, view, stage)
+    }
+
+    pub(crate) fn sized(
+        size: (f32, f32),
+        state: S,
+        view: fn(&S, &mut Cx<S>) -> El,
+        stage: fn(&S) -> &Stage,
+    ) -> Self {
+        let app = App::new(AppSpec::new("bare", size, S::default, view));
+        let mut runtime = app.headless_runtime(size, rune::Env::new(false, 1.0));
         runtime.update(|old, _| *old = state);
         Self {
             runtime,
             pass: GlassPass::default(),
             stage,
+            size,
         }
     }
 
@@ -45,7 +56,7 @@ impl<S: Default + 'static> Bare<S> {
             clippy::cast_sign_loss,
             reason = "a small window"
         )]
-        let (width, height) = (SIZE.0 as u32, SIZE.1 as u32);
+        let (width, height) = (self.size.0 as u32, self.size.1 as u32);
         let mut pixels = vec![0_u8; (width * height * 4) as usize];
         let mut painter = CpuPainter::new(1);
         let stage = (self.stage)(&self.runtime.state).clone();
@@ -146,10 +157,13 @@ pub(crate) fn number(dice: &mut Dice, most: f32) -> f32 {
     odd[below(dice, odd.len())]
 }
 
+/// A number under `most`, each as likely as the next.
 pub(crate) fn below(dice: &mut Dice, most: usize) -> usize {
-    (0..most)
-        .find(|_| dice.next() < 1.0 / f32::from(u8::try_from(most).unwrap()))
-        .unwrap_or(0)
+    let float = |n: usize| f32::from(u8::try_from(n).unwrap());
+    let thrown = dice.next() * float(most);
+    (1..most)
+        .find(|&n| thrown < float(n))
+        .map_or(most - 1, |n| n - 1)
 }
 
 fn button(dice: &mut Dice) -> Button {
