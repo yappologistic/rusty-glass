@@ -289,4 +289,17 @@ mod tests {
         }
         assert!(kept > 60, "only {kept} accents are the scheme's own");
     }
+
+    #[test]
+    fn a_dot_that_could_not_be_seen_is_black_or_white() {
+        let [white, black] = [Color::WHITE, Color::BLACK];
+        let light = Color::srgb(0x00ee_eeee);
+        for (fill, ink, seen) in [
+            (white, light, black),
+            (black, black, white),
+            (white, black, black),
+        ] {
+            assert_eq!(Ground::over(fill, ink).hex(), seen.hex());
+        }
+    }
 }

@@ -302,6 +302,19 @@ mod tests {
         })
     }
 
+    /// The window that has the keyboard is told from the others by its glass.
+    #[test]
+    fn glass_steps_back_in_a_window_that_is_not_in_front() {
+        let look = |focused: bool| {
+            let env = Env {
+                focused,
+                ..Env::default()
+            };
+            Air::from(&env).look(&Glass::regular(Color::WHITE, Color::BLACK))
+        };
+        assert!(look(false).density > look(true).density + 0.02);
+    }
+
     #[test]
     fn everything_can_be_read_and_nothing_turns_back_at_any_strength() {
         for glass in glasses() {

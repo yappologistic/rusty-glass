@@ -736,3 +736,109 @@ fn of_two_groups_with_one_key_the_last_is_glass_once() {
         assert_eq!(stage.held(), (1, 1));
     }
 }
+
+#[test]
+fn what_is_disabled_takes_no_press() {
+    let stage = Stage::new();
+    let mut off = plain(0);
+    off.disabled = true;
+    let window = row(vec![off]);
+    let _elements = drawn(&window, &stage);
+    let [group, piece] = {
+        let group = &stage.0.borrow().groups[0];
+        [group.id, group.pieces[0].id]
+    };
+    stage.press(group, piece, true);
+    for _ in 0..30 {
+        window.frame(&stage, FRAME);
+    }
+    assert!(stage.0.borrow().groups[0].pieces[0].grown() < 1e-3);
+}
+
+/// A sweep goes over some points past the middle of a gap, and not at it.
+#[test]
+fn a_hand_at_a_boundary_stays_on_its_piece() {
+    let stage = Stage::new();
+    let window = row(vec![plain(0), plain(1)]);
+    let _elements = drawn(&window, &stage);
+    let (group, middle) = {
+        let group = &stage.0.borrow().groups[0];
+        let [a, b] = [0, 1].map(|at| group.pieces[at].place.unwrap().centre[0]);
+        (group.id, (a + b) * 0.5 - group.corner[0])
+    };
+    let on = |x: f32| stage.sweep(group, [x, 0.0]).unwrap().to_string();
+    assert_eq!(on(middle - 10.0), "p0");
+    assert_eq!(on(middle + 1.0), "p0", "it went over at the middle");
+    assert_eq!(on(middle + 6.0), "p1");
+    assert_eq!(on(middle - 1.0), "p1", "it went back at the middle");
+    assert_eq!(on(middle - 6.0), "p0");
+}
+
+/// The first step after a rest is one frame of the display, also when the last frame was late.
+#[test]
+fn a_late_frame_does_not_make_the_next_motion_jump() {
+    let first = |late: f32| {
+        let stage = Stage::new();
+        let mut window = row(vec![plain(0)]);
+        let _elements = drawn(&window, &stage);
+        window.groups[0].1[0].shown = false;
+        let _elements = window.view(&stage);
+        while stage.moving() || stage.0.borrow().pace.is_none() {
+            window.frame(&stage, FRAME);
+        }
+        stage.0.borrow_mut().moving = true;
+        window.frame(&stage, late);
+        assert!(!stage.moving());
+        window.groups[0].1[0].shown = true;
+        let _elements = window.view(&stage);
+        window.frame(&stage, 1.0);
+        stage.0.borrow().groups[0].pieces[0].lives.opacity.get()
+    };
+    let (even, late) = (first(FRAME), first(0.05));
+    assert!((even - late).abs() < 1e-6, "{late} instead of {even}");
+}
+
+#[test]
+fn a_parent_keeps_its_form_without_motion() {
+    let widest = |reduced_motion: bool| {
+        let stage = Stage::new();
+        let mut child = plain(1);
+        child.behind = Some("p0".to_owned());
+        child.shown = false;
+        // Lower than its parent, or the two would be a row and end in one round form.
+        child.area = Some(Area {
+            centre: [50.0, 40.0],
+            half: [8.0; 2],
+        });
+        let mut window = row(vec![plain(0), child]);
+        window.env.reduced_motion = reduced_motion;
+        let _elements = drawn(&window, &stage);
+        let form = |draws: &[Draw]| {
+            let last = draws[0].shapes.last().unwrap();
+            [last.rect, last.radii].concat()
+        };
+        let rest = form(&window.frame(&stage, FRAME));
+        window.groups[0].1[1].shown = true;
+        let _elements = window.view(&stage);
+        (0..40)
+            .map(|_| form(&window.frame(&stage, FRAME)))
+            .map(|now| now.iter().zip(&rest).map(|(a, b)| (a - b).abs()).sum())
+            .fold(0.0_f32, f32::max)
+    };
+    assert!(
+        widest(false) > 0.1,
+        "a piece that leaves pulls at its parent"
+    );
+    assert!(widest(true) < 1e-3);
+}
+
+/// Of a piece that is written twice the first place counts.
+#[test]
+fn a_piece_written_twice_lies_where_it_was_first() {
+    let stage = Stage::new();
+    let window = row(vec![plain(0), plain(1), plain(0)]);
+    let _elements = window.view(&stage);
+    let inner = stage.0.borrow();
+    let keys: Vec<&str> = inner.groups[0].pieces.iter().map(|p| &*p.key).collect();
+    assert_eq!(keys, ["p0", "p1"]);
+}

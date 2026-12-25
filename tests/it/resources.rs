@@ -157,6 +157,8 @@ mod screens {
         assert_eq!(bytes(&rig), 0);
         rig.frames(1);
         assert_eq!(bytes(&rig), held);
+        assert!(trim(&rig, CacheTrim::MemoryWarning { all: false }));
+        assert_eq!(bytes(&rig), 0);
     }
 
     #[test]
