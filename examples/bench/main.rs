@@ -13,7 +13,7 @@
 //!   work one scene is against another, and no more: on a real card the memory that is read and
 //!   written counts for more than the arithmetic.
 //! - *no card*: the same frame painted on the processor, as the first ones of a window are.
-//! - *textures*: held at the end.
+//! - *textures*: held at the end. The buffer for uniforms is a few kilobytes and is left out.
 
 use std::cell::RefCell;
 use std::io::{self, Write as _};
@@ -28,7 +28,7 @@ use rusty_glass::{Env, Glass, GlassPass, Stage};
 
 const SIZE: (f32, f32) = (800.0, 600.0);
 /// Frames of one motion, there and back.
-const MOTION: usize = 48;
+const MOTION: usize = 24;
 const REST: usize = 6;
 const ROUNDS: usize = 3;
 
@@ -343,7 +343,7 @@ impl Bench {
         let mut pixels = vec![0_u8; stride * height as usize];
         let mut painter = CpuPainter::new(1);
         let mut best = f64::MAX;
-        for _ in 0..4 * ROUNDS {
+        for _ in 0..ROUNDS {
             let runtime = self.stepper.runtime_mut();
             let stage = runtime.state.glass.clone();
             let mut frame = CpuFrame::new(
