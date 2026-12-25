@@ -1,12 +1,12 @@
 //! What floats over the wall. Every function is one group of glass, made of the crate's components.
 
-use rune::{Color, El, Tx};
-use rusty_glass::Glass;
+use rune::{Color, Direction, El, Tx};
 use rusty_glass::components::{
-    Fab, FabMenu, Ground, IconButton, Menu, MenuItem, NavigationBar, NavigationRail, Segments,
-    Size, Slider, Snackbar, Switch, Toolbar, Width,
+    Button, Fab, FabMenu, FabSize, Ground, IconButton, Menu, MenuItem, NavigationBar,
+    NavigationRail, Segments, Size, Slider, Snackbar, Switch, Toolbar, Width,
 };
 use rusty_glass::material3::{Role, Scheme, type_scale};
+use rusty_glass::{Glass, Group};
 
 use crate::{SEEDS, State, icons};
 
@@ -37,6 +37,7 @@ pub(crate) fn bar(state: &State, scheme: &Scheme) -> El {
     for (line, filled, name) in PLACES {
         bar = bar.item(line, filled, name);
     }
+    bar = bar.right_to_left(state.backward);
     let bar = bar.on_choose(&mut group, |state: &mut State, place, _| {
         state.place = place;
     });
@@ -57,15 +58,20 @@ pub(crate) fn spans(state: &State, scheme: &Scheme) -> El {
         .item("New")
         .item("Played")
         .item("Liked")
+        .right_to_left(state.backward)
         .on_choose(&mut group, |state: &mut State, span, _| state.span = span);
     group.el(rune::row().child(spans))
 }
 
+/// A menu, and the switches of the gallery itself, which come out of the same button.
 pub(crate) fn more(state: &State, scheme: &Scheme) -> El {
     let mut group = state.glass.group("more");
     let button = IconButton::new(scheme, "more", &icons::MORE, "More")
         .size(Size::Medium)
-        .on_press(|state: &mut State| state.more = true);
+        .on_press(|state: &mut State| {
+            state.more = !state.panel;
+            state.panel = false;
+        });
     let menu = Menu::new(scheme, "more menu", button, state.more)
         .item(MenuItem::new("Add to queue").icon(&icons::LIST).hint("Q"))
         .item(MenuItem::new("Add to playlist").icon(&icons::PLUS))
@@ -74,14 +80,25 @@ pub(crate) fn more(state: &State, scheme: &Scheme) -> El {
                 .icon(&icons::DISC)
                 .disabled(true),
         )
-        .item(MenuItem::new("Rate").icon(&icons::STAR).hint("R").apart())
-        .on_choose(|state: &mut State, _, _| {
+        .item(MenuItem::new("Appearance").icon(&icons::PALETTE).apart())
+        .on_choose(|state: &mut State, line, _| {
             state.more = false;
-            state.told = true;
+            if line == 3 {
+                state.panel = true;
+            } else {
+                state.told = true;
+            }
         })
         .on_dismiss(|state: &mut State| state.more = false)
         .el(&mut group);
-    group.el(rune::row().child(menu))
+    let panel = appearance(state, scheme, &mut group);
+    // Glass is drawn only within its group, so that has to have room for the panel.
+    let content = rune::row()
+        .size(320.0, 344.0)
+        .justify_end()
+        .child(menu)
+        .child(panel.pin(None, Some(64.0), Some(0.0), None));
+    group.el(content)
 }
 
 /// Previous and next come out from behind play.
@@ -111,7 +128,10 @@ pub(crate) fn transport(state: &State, scheme: &Scheme) -> El {
     let back = side("back", &icons::BACK, "Previous").el(&mut group);
     let play = play.el(&mut group);
     let next = side("next", &icons::NEXT, "Next").el(&mut group);
-    group.el(rune::row().gap(8.0).child(back).child(play).child(next))
+    group.el(rune::row()
+            // It is the tape that runs to the right, and not the words.
+            .dir(Direction::Ltr)
+            .gap(8.0).child(back).child(play).child(next))
 }
 
 /// Clear glass is for a bold symbol over a picture.
@@ -157,13 +177,21 @@ pub(crate) fn tools(state: &State, scheme: &Scheme) -> El {
                 .items_center()
                 .gap(12.0)
                 .px(8.0)
-                .child(rune::icon(&icons::SOUND, 24.0).live_text_color(ground.ink()))
+                .child(
+                    rune::icon(&icons::SOUND, 24.0)
+                        .mirror_in_rtl()
+                        .live_text_color(ground.ink()),
+                )
                 .child(volume.on(ground))
         })
         .action(add, state.liked)
         .el(&mut group);
     let message = message(state, scheme).behind("tools").el(&mut group);
-    group.el(rune::col().gap(8.0).child(message).child(bar))
+    group.el(rune::col()
+        .items_center()
+        .gap(8.0)
+        .child(message)
+        .child(bar))
 }
 
 fn message<'a>(state: &State, scheme: &'a Scheme) -> Snackbar<'a> {
@@ -184,14 +212,16 @@ pub(crate) fn create(state: &State, scheme: &Scheme) -> El {
     group.el(rune::row().child(menu))
 }
 
-/// The switches of the gallery itself, on glass of its own with Material's controls on it.
-pub(crate) fn appearance(state: &State, scheme: &Scheme) -> El {
-    let mut group = state.glass.group("appearance");
+/// A piece of the app's own, with Material's controls on it.
+fn appearance(state: &State, scheme: &Scheme, group: &mut Group) -> El {
     let glass = scheme.glass();
     let piece = group
         .piece("appearance", glass)
         .size(320.0, 280.0)
-        .radius(32.0);
+        .radius(32.0)
+        .behind("more")
+        .opens()
+        .shown(state.panel);
     let ground = Ground::new(scheme, &state.glass, glass, &piece.ink());
     let words = |words: &'static str| {
         rune::text(words)
@@ -261,6 +291,76 @@ pub(crate) fn appearance(state: &State, scheme: &Scheme) -> El {
         .child(line("Less motion", still.on(&ground)))
         .child(line("Glass", amount.on(&ground)))
         .child(seeds);
-    let piece = piece.child(content).el();
-    group.el(rune::row().child(piece))
+    piece.child(content).el()
+}
+
+/// Every size of the buttons, and a toolbar that stands.
+pub(crate) fn sizes(state: &State, scheme: &Scheme) -> El {
+    const SIZES: [Size; 5] = [
+        Size::ExtraSmall,
+        Size::Small,
+        Size::Medium,
+        Size::Large,
+        Size::ExtraLarge,
+    ];
+    let line = || rune::row().items_center().gap(16.0);
+    let mut group = state.glass.group("icon sizes");
+    let mut named = state.glass.group("word sizes");
+    let mut floating = state.glass.group("fab sizes");
+    let (mut round, mut square, mut words, mut fabs) = (line(), line(), line(), line());
+    for size in SIZES {
+        let name = |what: &str| format!("{size:?} {what}");
+        let quiet = IconButton::new(scheme, &name("round"), &icons::HEART, "Like")
+            .size(size)
+            .on_press(|_: &mut State| {});
+        let strong = IconButton::new(scheme, &name("square"), &icons::HEART, "Like")
+            .size(size)
+            .width(Width::Narrow)
+            .color(Role::Primary)
+            .square()
+            .on_press(|_: &mut State| {});
+        let play = Button::new(scheme, &name("words"), "Play")
+            .size(size)
+            .icon(&icons::PLAY)
+            .color(Role::TertiaryContainer)
+            .on_press(|_: &mut State| {});
+        round = round.child(quiet.el(&mut group));
+        square = square.child(strong.el(&mut group));
+        words = words.child(play.el(&mut named));
+    }
+    for size in [FabSize::Baseline, FabSize::Medium, FabSize::Large] {
+        let name = |what: &str| format!("{size:?} {what}");
+        let fab = Fab::new(scheme, &name("fab"), &icons::EDIT, "Write")
+            .size(size)
+            .on_press(|_: &mut State| {});
+        let wide = Fab::new(scheme, &name("wide fab"), &icons::EDIT, "Write")
+            .size(size)
+            .color(Role::TertiaryContainer)
+            .extended()
+            .on_press(|_: &mut State| {});
+        fabs = fabs
+            .child(fab.el(&mut floating))
+            .child(wide.el(&mut floating));
+    }
+    let tool =
+        |key, icon, label| IconButton::new(scheme, key, icon, label).on_press(|_: &mut State| {});
+    let mut standing = state.glass.group("standing");
+    let bar = Toolbar::new(scheme, "standing", "Song")
+        .vertical()
+        .item(tool("like", &icons::HEART, "Like").checked(true))
+        .item(tool("rate", &icons::STAR_LINE, "Rate"))
+        .item(tool("queue", &icons::LIST, "Queue"))
+        .item(tool("album", &icons::DISC, "Album").disabled(true))
+        .action(Fab::new(scheme, "add", &icons::PLUS, "Add"), true)
+        .el(&mut standing);
+    let lines = rune::col()
+        .gap(24.0)
+        .child(group.el(rune::row().gap(48.0).child(round).child(square)))
+        .child(named.el(words))
+        .child(floating.el(fabs));
+    rune::row()
+        .gap(48.0)
+        .items_center()
+        .child(standing.el(bar))
+        .child(lines)
 }

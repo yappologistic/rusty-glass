@@ -6,7 +6,8 @@
 //! `c` more contrast, `l` leaves instead of covers, `-` and `=` less and more glass.
 //!
 //! Pictures without a window: `cargo run --example gallery -- --snap light.png --scene light
-//! --scale 2`. `--list-scenes` names the scenes, and `--size 412x860` makes the window of a phone.
+//! --scale 2`. `--list-scenes` names the scenes. `phone` is made for `--size 412x860` and `banner`
+//! for `--size 1200x500`, and `sizes` shows every size of the buttons.
 
 mod covers;
 mod icons;
@@ -14,11 +15,14 @@ mod leaves;
 mod parts;
 mod wall;
 
-use rune::{App, AppSpec, Color, Cx, El, Key, KeyEvent, Tx};
-use rusty_glass::material3::{Seed, WindowClass};
+use rune::{App, AppSpec, Color, Cx, Direction, El, Key, KeyEvent, Tx};
+use rusty_glass::material3::{Scheme, Seed, WindowClass};
 use rusty_glass::{Edge, Env, GlassCompositor, Stage, scroll_edge};
 
 use wall::{Pictures, Wall};
+
+/// Between the edge of the window and what floats at it.
+const EDGE: f32 = 24.0;
 
 /// Seeds to choose from.
 const SEEDS: [(u32, &str); 5] = [
@@ -29,6 +33,13 @@ const SEEDS: [(u32, &str); 5] = [
     (0x00a8_2f6b, "Berry"),
 ];
 
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    App,
+    Banner,
+    Sizes,
+}
+
 #[expect(
     clippy::struct_excessive_bools,
     reason = "every one is a switch of the window"
@@ -37,6 +48,9 @@ struct State {
     glass: Stage,
     pictures: Pictures,
     wall: Wall,
+    page: Page,
+    backward: bool,
+    panel: bool,
     seed: usize,
     dark: bool,
     still: bool,
@@ -61,6 +75,9 @@ impl Default for State {
             glass: Stage::new(),
             pictures: Pictures::new(),
             wall: Wall::Covers,
+            page: Page::App,
+            backward: false,
+            panel: false,
             seed: 0,
             dark: false,
             still: false,
@@ -96,77 +113,100 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     env.strength = state.strength;
     state.glass.set_env(env);
 
+    let direction = if state.backward {
+        Direction::Rtl
+    } else {
+        Direction::Ltr
+    };
     let window = rune::el()
         .w_full()
         .h_full()
+        .dir(direction)
         .fill(scheme.surface)
-        .child(wall::wall(state.wall, &state.pictures, width))
-        .child(scroll_edge(Edge::Top, scheme.surface, 88.0, 24.0));
-    let foot = || {
-        rune::row()
-            .pin(Some(0.0), None, Some(0.0), Some(24.0))
-            .justify_center()
-    };
-    let end = |top, bottom| rune::row().pin(None, top, Some(24.0), bottom);
-    if WindowClass::of(width) == WindowClass::Compact {
-        return window
-            .child(foot().child(parts::bar(state, &scheme)))
-            .child(
-                rune::row()
-                    .pin(Some(0.0), Some(320.0), Some(0.0), None)
-                    .justify_center()
-                    .child(parts::transport(state, &scheme)),
-            )
-            .child(
-                rune::row()
-                    .absolute(16.0, 28.0)
-                    .child(parts::spans(state, &scheme)),
-            )
-            .child(end(Some(24.0), None).child(parts::more(state, &scheme)))
-            // It makes way for the message.
-            .child(
-                end(None, Some(if state.told { 168.0 } else { 112.0 }))
-                    .child(parts::create(state, &scheme)),
-            );
+        .child(wall::wall(state.wall, &state.pictures, width));
+    match state.page {
+        Page::App if WindowClass::of(width) == WindowClass::Compact => {
+            narrow(window, state, &scheme)
+        }
+        Page::App => wide(window, state, &scheme),
+        Page::Banner => banner(window, state, &scheme),
+        Page::Sizes => window.child(middle(parts::sizes(state, &scheme))),
     }
+}
+
+/// A row over the whole width with its content in the middle, at the head or the foot of the window.
+fn across(top: Option<f32>, bottom: Option<f32>, content: El) -> El {
+    rune::row()
+        .pin(Some(0.0), top, Some(0.0), bottom)
+        .justify_center()
+        .child(content)
+}
+
+/// In the middle of the window.
+fn middle(content: El) -> El {
+    across(Some(0.0), Some(0.0), content).items_center()
+}
+
+/// At the end of the line, right in most languages.
+fn end(top: Option<f32>, bottom: Option<f32>, content: El) -> El {
+    rune::row()
+        .pin(None, top, Some(EDGE), bottom)
+        .child(content)
+}
+
+/// A phone: places at the foot, under the thumb.
+fn narrow(window: El, state: &State, scheme: &Scheme) -> El {
+    // The button makes way for the message.
+    let above = if state.told { 168.0 } else { 112.0 };
     window
+        .child(scroll_edge(Edge::Top, scheme.surface, 88.0, EDGE))
+        .child(across(Some(320.0), None, parts::transport(state, scheme)))
+        .child(
+            rune::row()
+                .absolute(16.0, 28.0)
+                .child(parts::spans(state, scheme)),
+        )
+        .child(across(None, Some(EDGE), parts::bar(state, scheme)))
+        .child(end(None, Some(above), parts::create(state, scheme)))
+        .child(end(Some(EDGE), None, parts::more(state, scheme)))
+}
+
+/// A desktop. Everything stands on the lines through the middle of the window, or at its edge and
+/// always as far from it.
+fn wide(window: El, state: &State, scheme: &Scheme) -> El {
+    window
+        .child(scroll_edge(Edge::Top, scheme.surface, 88.0, EDGE))
         .child(
             rune::col()
-                .pin(Some(24.0), Some(0.0), None, Some(0.0))
+                .pin(Some(EDGE), Some(0.0), None, Some(0.0))
                 .justify_center()
-                .child(parts::rail(state, &scheme)),
+                .child(parts::rail(state, scheme)),
         )
+        .child(across(Some(28.0), None, parts::spans(state, scheme)))
+        .child(middle(parts::transport(state, scheme)))
+        .child(across(None, Some(EDGE), parts::tools(state, scheme)))
         .child(
             rune::row()
-                .pin(Some(0.0), Some(24.0), Some(0.0), None)
-                .justify_center()
-                .child(parts::spans(state, &scheme)),
+                .pin(Some(EDGE), None, None, Some(28.0))
+                .child(parts::expand(state, scheme)),
         )
-        .child(end(Some(24.0), None).child(parts::more(state, &scheme)))
-        .child(
-            rune::row()
-                .absolute(560.0, 292.0)
-                .child(parts::transport(state, &scheme)),
-        )
-        .child(
-            rune::row()
-                .absolute(156.0, 156.0)
-                .child(parts::expand(state, &scheme)),
-        )
-        .child(
-            rune::row()
-                .pin(Some(136.0), None, None, Some(24.0))
-                .child(parts::appearance(state, &scheme)),
-        )
-        .child(
-            rune::row()
-                .pin(Some(488.0), None, None, Some(24.0))
-                .child(parts::tools(state, &scheme)),
-        )
-        .child(end(None, Some(24.0)).child(parts::create(state, &scheme)))
+        .child(end(None, Some(28.0), parts::create(state, scheme)))
+        .child(end(Some(EDGE), None, parts::more(state, scheme)))
+}
+
+/// For the head of a page: few things, and one quiet picture.
+fn banner(window: El, state: &State, scheme: &Scheme) -> El {
+    window
+        .child(across(Some(48.0), None, parts::spans(state, scheme)))
+        .child(middle(parts::transport(state, scheme)))
+        .child(across(None, Some(48.0), parts::tools(state, scheme)))
 }
 
 fn key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
+    if event.key == Key::Escape && state.panel {
+        state.panel = false;
+        return true;
+    }
     let Key::Text(text) = &event.key else {
         return false;
     };
@@ -181,7 +221,7 @@ fn key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
         "l" => {
             state.wall = match state.wall {
                 Wall::Leaves => Wall::Covers,
-                Wall::Covers | Wall::Plain(_) => Wall::Leaves,
+                Wall::Covers | Wall::Hills | Wall::Plain(_) => Wall::Leaves,
             };
         }
         _ => return false,
@@ -189,7 +229,18 @@ fn key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
     true
 }
 
-/// Everything that opens is open.
+/// The switches are out, and a message has come.
+fn hero(state: &mut State) {
+    state.panel = true;
+    state.told = true;
+}
+
+fn banner_scene(state: &mut State) {
+    state.page = Page::Banner;
+    state.wall = Wall::Hills;
+}
+
+/// Everything else that opens is open.
 fn open(state: &mut State) {
     state.more = true;
     state.create = true;
@@ -202,8 +253,39 @@ fn main() {
     App::new(AppSpec::<State> {
         on_key: Some(key),
         scenes: &[
-            ("light", |_| {}),
-            ("dark", |s| s.dark = true),
+            ("light", hero),
+            ("dark", |s| {
+                hero(s);
+                s.dark = true;
+            }),
+            ("phone", |s| s.told = true),
+            ("phone-dark", |s| {
+                s.told = true;
+                s.dark = true;
+            }),
+            ("banner", banner_scene),
+            ("banner-dark", |s| {
+                banner_scene(s);
+                s.dark = true;
+            }),
+            ("sizes", |s| {
+                s.page = Page::Sizes;
+                s.wall = Wall::Hills;
+            }),
+            ("sizes-dark", |s| {
+                s.page = Page::Sizes;
+                s.wall = Wall::Leaves;
+                s.dark = true;
+            }),
+            ("right-to-left", |s| {
+                hero(s);
+                s.backward = true;
+            }),
+            ("right-to-left-open", |s| {
+                open(s);
+                s.backward = true;
+                s.dark = true;
+            }),
             ("light-open", open),
             ("dark-open", |s| {
                 open(s);
