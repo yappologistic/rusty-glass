@@ -156,6 +156,9 @@ impl fmt::Debug for GlassPass {
 impl GlassPass {
     /// Reads where the glass was laid out, and moves it on.
     pub fn begin<S: 'static>(&mut self, stage: &Stage, frame: &Frame<'_, S>) {
+        let (written, asks) = stage.asks();
+        let found = self.painter.meter.begin(frame.device, written, asks);
+        stage.found(&found);
         self.place(stage, frame.effect_slots(), frame.dt);
         self.painter
             .begin(frame.device, frame.device_key(), self.draws.len());
@@ -229,7 +232,7 @@ impl GlassPass {
 
     /// Whether something still moves and the window has to go on drawing.
     pub fn animating(&self) -> bool {
-        self.moving
+        self.moving || self.painter.meter.waits()
     }
 
     /// Bytes of GPU textures held now. Pipelines and uniforms come on top, a few kilobytes that do

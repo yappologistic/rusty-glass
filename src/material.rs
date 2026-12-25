@@ -507,9 +507,10 @@ impl Glass {
     /// `dark` over dark ones.
     ///
     /// Apple's small pieces turn by themselves as the page changes under them, and large ones, such
-    /// as menus, never do (<https://developer.apple.com/videos/play/wwdc2025/219/>). This glass
-    /// does not know its backdrop. Where the application does, as with a cover or a page of one
-    /// colour, it can choose with this in the view. The change glides, ink and all.
+    /// as menus, never do (<https://developer.apple.com/videos/play/wwdc2025/219/>).
+    /// [`Piece::adapts`](crate::Piece::adapts) does that. Where the application knows its page, as
+    /// with a cover or a page of one colour, it can choose with this in the view: that is right from
+    /// the first frame. The change glides, ink and all.
     pub fn suited(light: Self, dark: Self, behind: Color) -> Self {
         // Where black and white are read equally well.
         if colour::luminance(colour::encode(behind)) > colour::EVEN {

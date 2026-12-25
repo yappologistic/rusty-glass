@@ -84,6 +84,7 @@ impl Group {
             spec: Spec {
                 radii: [0.0; 4],
                 glass,
+                other: None,
                 behind: None,
                 shown: true,
                 turn: (0, 1),
@@ -310,6 +311,25 @@ impl Piece<'_> {
     #[must_use]
     pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.press = Some(handler.into_tx_handler());
+        self
+    }
+
+    /// The piece turns with the page: over a bright one it is light glass and over a dark one dark
+    /// glass, whichever of its own glass and `other` that is. The change glides, ink and all, and
+    /// what stands on the piece can be read at every moment of it.
+    ///
+    /// Apple's bars and small buttons do this. Menus and sidebars do not, because the change over
+    /// so much of the window would distract
+    /// (<https://developer.apple.com/videos/play/wwdc2025/219/>). Where the app knows the colour of
+    /// the page, [`Glass::suited`] is there from the first frame and costs nothing.
+    ///
+    /// How bright the page is comes back from the graphics card a frame or two late. So the piece
+    /// first stands there in its own glass, and after a change of the window a few more frames are
+    /// drawn. At rest none are. It turns at most twice in a second, and near the middle it stays as
+    /// it is. Without a graphics card it keeps its own glass.
+    #[must_use]
+    pub fn adapts(mut self, other: Glass) -> Self {
+        self.spec.other = Some(other);
         self
     }
 

@@ -1,5 +1,6 @@
 //! What the crate promises, checked through its public API.
 
+mod adapts;
 mod components;
 mod conditions;
 mod controls;

@@ -67,6 +67,6 @@ nothing is ever behind, glass has nothing to do, and a surface of Material is th
 | **A press** | a layer of ink, and corners that change | the glass grows and lights up | glass answers as glass, what is solid as Material, never both |
 | **Height** | tones and shadows in six levels | the material itself, with a shadow | glass brings its shadow; `Elevation` is for opaque surfaces |
 | **Colour** | many roles side by side | little, on the main action | the page may have many, the glass one |
-| **Dark and light** | the scheme decides | small glass can turn with what is behind it | the scheme decides; `Glass::suited` chooses where the app knows the backdrop |
+| **Dark and light** | the scheme decides | small glass can turn with what is behind it | the scheme decides; `Piece::adapts` lets a small piece turn, and `Glass::suited` chooses where the app knows the backdrop |
 | **Dialogs** | an opaque surface over a scrim | glass, more opaque at full height | Material's: words want a quiet ground |
 | **Sliders and switches** | opaque | glass while they are touched | opaque, because they lie on glass or on a page |

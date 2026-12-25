@@ -40,6 +40,14 @@ const HOVER_RIM: f32 = 0.35;
 /// Strength of the glow under a press.
 const GLOW: f32 = 0.16;
 
+/// Glass that turns with the page does so when the luminance behind it is this many times past the
+/// one at which black and white are read equally well. Between the two a picture that moves would
+/// have it flicker.
+const MARGIN: f32 = 1.5;
+/// Seconds between two turns. There and back is one flash, and WCAG 2.2 allows three in a second
+/// (<https://www.w3.org/TR/WCAG22/#three-flashes-or-below-threshold>).
+const HOLD: f32 = 0.5;
+
 /// Rune draws text on whole pixels in height, and quarters of one in width, unless its scale
 /// changes: then it draws the outlines where they are. So the scale changes while the content
 /// moves, by 1/50 of a point in the largest piece.
@@ -165,6 +173,8 @@ pub(crate) enum Travel {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Spec {
     pub glass: Glass,
+    /// The glass it becomes where that suits the page better.
+    pub other: Option<Glass>,
     /// Corner radii as the view writes them. The layout would hand them on as well, but there Rune
     /// moves them on a spring of its own, and a spring that follows a spring is late.
     pub radii: [f32; 4],
@@ -196,6 +206,12 @@ pub(crate) struct Piece {
     pub touch: Option<[f32; 2]>,
     pub pressed: bool,
     pub hovered: bool,
+    /// How bright it is behind the piece, as far as that was asked and is known.
+    pub behind: Option<f32>,
+    /// Whether it wears the glass for a bright page. `None` until something is known.
+    bright: Option<bool>,
+    /// Seconds before it may turn again.
+    hold: f32,
     presence: Value,
     delay: f32,
     /// 1 on its way home and while it is there: the parent opens to it.
@@ -290,6 +306,9 @@ impl Piece {
             touch: None,
             pressed: false,
             hovered: false,
+            behind: None,
+            bright: None,
+            hold: 0.0,
             presence: Value::resting(presence),
             delay: 0.0,
             homing: Value::resting(1.0 - presence),
@@ -350,10 +369,54 @@ impl Piece {
             self.hovered = false;
         }
         self.dim.to = if spec.disabled { DISABLED } else { 1.0 };
-        if spec.glass != self.spec.glass {
+        let before = *self.glass();
+        self.spec = spec;
+        if self.spec.other.is_none() {
+            (self.behind, self.bright) = (None, None);
+        }
+        if *self.glass() != before {
             self.recast();
         }
-        self.spec = spec;
+    }
+
+    /// The one of its glasses that it wears.
+    fn glass(&self) -> &Glass {
+        let own = &self.spec.glass;
+        let (Some(other), Some(bright)) = (&self.spec.other, self.bright) else {
+            return own;
+        };
+        let ink = |glass: &Glass| colour::luminance(colour::encode(glass.ink()));
+        // Light glass is the one with the darker ink.
+        if (ink(other) < ink(own)) == bright {
+            other
+        } else {
+            own
+        }
+    }
+
+    /// Whether the page asks for the glass for a bright one. Near the middle it keeps what it has.
+    fn asked_for(&self) -> Option<bool> {
+        let light = self.behind?;
+        Some(match self.bright {
+            None => light > colour::EVEN,
+            Some(true) => light > colour::EVEN / MARGIN,
+            Some(false) => light > colour::EVEN * MARGIN,
+        })
+    }
+
+    /// Follows the page.
+    fn turn(&mut self, dt: f32) {
+        self.hold = (self.hold - dt).max(0.0);
+        let wish = self.asked_for();
+        if self.hold > 0.0 || wish == self.bright {
+            return;
+        }
+        let before = *self.glass();
+        self.bright = wish;
+        if *self.glass() != before {
+            self.recast();
+            self.hold = HOLD;
+        }
     }
 
     /// The look of now becomes the start of a way to another.
@@ -433,7 +496,8 @@ impl Piece {
             && self.give.iter().all(Value::rests)
             // A press that is held stands still at its full size.
             && (!self.tapped || self.grow.at >= motion::TAP)
-            && self.to == air.look(&self.spec.glass)
+            && self.asked_for() == self.bright
+            && self.to == air.look(self.glass())
     }
 
     /// The spring it comes or goes on.
@@ -531,7 +595,8 @@ impl Piece {
             self.outlined = air.contrast;
             self.recast();
         }
-        self.to = air.look(&self.spec.glass);
+        self.turn(dt);
+        self.to = air.look(self.glass());
         self.change.step(motion::EFFECT, dt, 0.002);
     }
 

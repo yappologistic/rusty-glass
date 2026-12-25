@@ -31,6 +31,7 @@ fn glass() -> Glass {
 fn spec(behind: Option<&str>, shown: bool) -> Spec {
     Spec {
         glass: glass(),
+        other: None,
         behind: behind.map(Into::into),
         shown,
         radii: [32.0; 4],

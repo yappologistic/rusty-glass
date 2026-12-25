@@ -96,6 +96,7 @@
 //! that is no number counts as 0. What a stage remembers of a group goes when its element has left
 //! the view.
 
+mod adapt;
 mod colour;
 pub mod components;
 mod compositor;

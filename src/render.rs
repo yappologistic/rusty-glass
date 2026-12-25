@@ -65,6 +65,7 @@ use rune::compose::DeviceKey;
 use rune::render::{EffectPhase, EffectSite};
 use rune::wgpu;
 
+use crate::adapt::{Ask, Meter};
 use crate::cpu::shoulder;
 use crate::motion::interpolate;
 
@@ -140,6 +141,8 @@ pub(crate) struct Draw {
     pub slot: u32,
     pub shapes: Vec<Shape>,
     pub style: Style,
+    /// Pieces that turn with the page, and want to know how bright it is behind them.
+    pub asks: Vec<Ask>,
 }
 
 /// Everything that does not depend on the size of anything. Only the last step draws into a target of
@@ -203,6 +206,8 @@ pub(crate) struct Painter {
     uniforms: Option<(wgpu::Buffer, usize)>,
     /// Frames for which there was room for twice the groups or more.
     spare: u32,
+    /// For glass that turns light and dark.
+    pub meter: Meter,
     bound: Option<Bound>,
     /// Kept for its memory: the uniforms of one group.
     block: Vec<u8>,
@@ -280,6 +285,9 @@ impl Painter {
     /// there was any.
     pub(crate) fn trim(&mut self, all: bool) -> bool {
         self.bound = None;
+        if all {
+            self.meter.reset();
+        }
         let before = self.textures.len();
         self.textures.retain(|textures| !all && textures.idle == 0);
         let dropped = self.textures.len() < before;
@@ -398,6 +406,22 @@ impl Painter {
             frost = Level::Up(level);
         }
         queue.write_buffer(uniforms, start, &self.block);
+        let texel = float(1_u32 << far);
+        let place = |ask: &Ask| {
+            let [x, y, w, h] = ask.rect;
+            let [x, y] = [x - region[0], y - region[1]];
+            Ask {
+                rect: [x, y, w, h].map(|v| v / texel),
+                ..*ask
+            }
+        };
+        self.meter.copy(
+            device,
+            encoder,
+            textures.down.get(far - 1)?.texture(),
+            [region[2], region[3]].map(|side| pixels(side / texel)),
+            draw.asks.iter().map(place).collect(),
+        );
         let ambient = Level::Down(far - 1);
         let views = [
             textures.down.first()?,
@@ -703,7 +727,8 @@ impl Textures {
                 dimension: wgpu::TextureDimension::D2,
                 format: HALF_FLOAT,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
             });
             texture.create_view(&wgpu::TextureViewDescriptor::default())

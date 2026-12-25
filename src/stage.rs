@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
+use crate::adapt::{Ask, Reading};
 use crate::env::{Air, Env, Weather};
 use crate::group::Group;
 use crate::material::Glass;
@@ -69,6 +70,8 @@ struct Inner {
     /// last time, so that it costs nothing in a window that has many.
     room: usize,
     moving: bool,
+    /// Whether the view was written since the last frame.
+    written: bool,
     /// How long the last frames took, in seconds: the pace of the display.
     pace: Option<[f32; 2]>,
 }
@@ -214,8 +217,26 @@ impl Stage {
     /// Ends a run of the view: `seen` are the pieces it wrote, back to front as written.
     pub(crate) fn commit(&self, group: u32, seen: &[u32]) {
         let mut inner = self.0.borrow_mut();
+        inner.written = true;
         if let Some(state) = inner.group(group) {
             state.commit(seen);
+        }
+    }
+
+    /// Whether the view was written since the last call, and whether a piece turns with the page.
+    pub(crate) fn asks(&self) -> (bool, bool) {
+        let mut inner = self.0.borrow_mut();
+        let written = std::mem::take(&mut inner.written);
+        let mut pieces = inner.groups.iter().flat_map(|g| &g.pieces);
+        (written, pieces.any(|p| p.spec.other.is_some()))
+    }
+
+    /// Tells pieces how bright it is behind them.
+    pub(crate) fn found(&self, readings: &[Reading]) {
+        let mut inner = self.0.borrow_mut();
+        for piece in inner.groups.iter_mut().flat_map(|g| &mut g.pieces) {
+            let mine = readings.iter().find(|r| r.piece == piece.id);
+            piece.behind = mine.map(|r| r.light).or(piece.behind);
         }
     }
 
@@ -335,8 +356,18 @@ impl Stage {
                 .into_iter()
                 .zip(state.pieces.iter().zip(&state.order))
                 .filter(|(_, (_, (_, opaque)))| !opaque)
-                .filter_map(|(body, (piece, _))| Some(piece.shape(&body?, scale)))
+                .filter_map(|(body, (piece, _))| Some((piece, piece.shape(&body?, scale))))
                 .collect();
+            let asks = shapes
+                .iter()
+                .filter(|(piece, _)| piece.spec.other.is_some());
+            let asks = asks
+                .map(|(piece, shape)| Ask {
+                    piece: piece.id,
+                    rect: shape.rect,
+                })
+                .collect();
+            let shapes = shapes.into_iter().map(|(_, shape)| shape).collect();
             // From all pieces, also those that are away, so that it does not change when they come.
             let height = state
                 .pieces
@@ -348,6 +379,7 @@ impl Stage {
                 slot: surface.slot,
                 shapes,
                 style: air.style(frost(height)),
+                asks,
             });
         }
         draws.reverse();

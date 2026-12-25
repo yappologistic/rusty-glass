@@ -53,6 +53,10 @@ know of the glass below: the ink as it is at this moment, and opaque colours tha
 7. **If anything moves**, the window is asked for another frame. The view does not run for it: the
    content follows through Rune's `Live` values. At rest nothing is asked for.
 
+A piece that turns light and dark with the page needs an answer from the device. `adapt` copies the
+smallest texture of the blur, a few texels, and reads it in a later frame. It asks again only while
+answers differ, so this too comes to rest.
+
 Before there is a device, or without one, step 5 and the bending in step 6 fall away and `cpu`
 paints into Rune's own picture. The two agree on a plain page to where nobody can tell, which a test
 holds.

@@ -337,9 +337,9 @@ its numbers only with others from the same computer.
 - A group shows at most 16 pieces as glass. Any more are painted opaque.
 - `NavigationBar` and `Segments` cannot see that a window is read from right to left. Tell them with
   `right_to_left`. All other components turn by themselves.
-- Light glass stays light and dark glass dark, whatever is behind them. On a page that is its
-  opposite it takes more of its tone. Where the app knows the colour behind, `Glass::suited`
-  chooses.
+- Light glass stays light and dark glass dark, unless a piece is told to turn with the page, with
+  `Piece::adapts`. It learns how bright the page is a frame or two late, so it first stands there in
+  its own glass. Where the app knows the colour behind, `Glass::suited` chooses at once.
 - Without a GPU the glass has its colours, light and shadow, but does not bend or blur.
 
 ## Checks
