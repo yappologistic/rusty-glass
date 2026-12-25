@@ -171,13 +171,17 @@ its press, its light and its shadow. What lies on glass is opaque, so there is n
 | Component | For |
 |---|---|
 | `Button`, `IconButton` | one action or one switch, in five sizes, of glass or on it |
+| `ButtonGroup` | buttons side by side that give way to the one that is pressed |
+| `SplitButton` | one action, and a menu of more of its kind beside it |
 | `Fab`, `FabMenu` | the main action of a page, and a few more that come out of it |
 | `Toolbar` | actions for what is on screen, with a floating button that can part from it |
 | `NavigationBar`, `NavigationRail` | the places of an app, at the foot or at the side |
 | `Segments` | one of two to five choices |
-| `Menu` | a list of actions that opens out of its button |
+| `SearchBar` | a field to search from, with room for an action at its end |
+| `Menu` | a list of actions or choices that opens out of its button |
 | `Snackbar` | a message that comes out of a bar, with one answer |
 | `Slider`, `Switch` | a value, and on or off, on a bar of glass or a solid page |
+| `tooltip` | the name of a button that has only a symbol |
 
 A toolbar whose button parts from it while nothing is selected:
 

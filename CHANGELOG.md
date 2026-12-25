@@ -10,11 +10,18 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `components`: Material 3's components on glass. `Button`, `IconButton`, `Fab`, `FabMenu`,
   `Toolbar`, `NavigationBar`, `NavigationRail`, `Segments`, `Menu`, `Snackbar`, `Slider` and
-  `Switch`, and `Ground` for controls that an app puts on a piece of its own.
+  `Switch`, and `Ground` for controls that an app puts on a piece of its own, or on a solid page
+  with `Ground::solid`.
+- `ButtonGroup`, whose buttons give way to the one that is pressed, `SplitButton`, `SearchBar` and
+  `tooltip`.
+- Menus with a check at what is chosen, a greatest height, and a way up. Any button can open one.
+- `Piece::adapts`: glass that turns light or dark with the page behind it, where the app does not
+  know that page.
 - `Selection::target`: choices that answer a press over more than what is seen of them.
 - `material3`: colour schemes from a seed colour by the rules of 2025, with six styles and a level
   of contrast (`Seed`, `Style`, `Scheme`), Material's colour space (`Hct`, `TonalPalette`), the type
-  and shape scales, `MotionScheme`, `Elevation`, state layers and `WindowClass`.
+  and shape scales, `MotionScheme`, `Elevation`, state layers and `WindowClass` with the width of
+  its panes.
 - Glass in the colours of a scheme: `Scheme::glass`, `glass_icon`, `glass_prominent`,
   `glass_icon_prominent`, and `Scheme::fill` for every colour role.
 - `hard_scroll_edge`: an even end with a straight boundary, for text beside the glass, pinned heads
@@ -25,6 +32,9 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - Light under a press goes on into the pieces beside it.
 - `scripts/check.sh`, which runs every check in one command, and `scripts/pictures.sh` with the
   example `figures`, which draws the pictures of the README.
+- The examples `hello`, which is the quick start, and `notes`, a small app with Material in its page
+  and glass above it.
+- `DESIGN.md`: when to use glass, when Material, and what this crate chose where the two disagree.
 - The example `bench`, which measures what glass adds to a frame.
 - An overview of the inside in `ARCHITECTURE.md`, a guide in `CONTRIBUTING.md`, and
   `THIRD_PARTY_NOTICES.md`.
@@ -40,6 +50,10 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - Glass painted without a graphics card takes about a quarter of the time it did.
 - The work of a frame no longer grows with the square of the pieces and groups in a window.
 - `GlassPass::trim_caches` keeps what the last frame used, unless it is asked for everything.
+- The page under a symbol is shown at full resolution.
+- The handle of a slider narrows with keyboard focus, sliders with steps show them, and the handle of
+  a switch answers the pointer.
+- The compiler warns where an element of glass or of a component is thrown away.
 - The licence field is `MIT AND Apache-2.0`, because the colour rules follow a library under the
   Apache License 2.0. Everything else stays MIT.
 - The first page of the documentation is written for it. It was the README.
@@ -56,6 +70,12 @@ Versioning](https://semver.org/spec/v2.0.0.html).
   frame.
 - Groups of a view that runs without being drawn no longer add up.
 - Which pieces of a crowded group are opaque follows the order they are written in.
+- Three pieces that join no longer show a crease, and pieces that part no light line between them.
+- Glass at the edge of its group or window no longer smears the page in its rim.
+- A menu that opens or closes shows no grey fog, and a snackbar that closes leaves no line beside
+  its bar.
+- Long labels are cut with an ellipsis, and a disabled button gives its colour up.
+- A long menu opens at the line that has the focus.
 
 ## [0.1.0] - 2026-12-24
 
