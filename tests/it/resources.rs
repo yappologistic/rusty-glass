@@ -74,6 +74,17 @@ fn menu(state: &State) -> El {
     window([rune::row().absolute(30.0, 30.0).child(group.el(column))])
 }
 
+/// A group in which nothing is shown but what comes out of an ordinary button.
+fn alone(state: &State) -> El {
+    let mut group = state.glass.group("alone");
+    let button = group.piece("button", state.quiet).size(48.0, 48.0).pill();
+    let button = button.shown(false).el();
+    let list = group.piece("list", state.quiet).size(200.0, 180.0);
+    let list = list.radius(16.0).behind("button").opens().shown(state.out);
+    let column = rune::col().gap(8.0).child(button).child(list.el());
+    window([rune::row().absolute(30.0, 30.0).child(group.el(column))])
+}
+
 /// One piece over everything and far beyond it.
 fn vast(state: &State) -> El {
     let mut group = state.glass.group("vast");
@@ -95,6 +106,38 @@ fn chains(w: u64, h: u64) -> u64 {
 mod screens {
     use super::*;
 
+    /// Every copy of the window ends a pass and begins another one. What shows no glass needs none,
+    /// and the view does not run again to say so when the last of it has gone.
+    #[test]
+    fn a_group_without_glass_does_not_copy_the_window() {
+        let Some(mut rig) = Rig::new(SIZE, 1.0, |s| s.view = alone) else {
+            return;
+        };
+        let copies = |rig: &mut Rig, frames| {
+            let before = rig.copies.get();
+            rig.frames(frames);
+            rig.copies.get() - before
+        };
+        assert_eq!(copies(&mut rig, 5), 0, "it is closed from the start");
+        let closed = rig.picture();
+        for _ in 0..2 {
+            rig.stepper.update(|state, _| state.out = true);
+            rig.frames(1);
+            // It is there from the first frame in which there is anything of it.
+            assert_eq!(copies(&mut rig, 5), 5);
+            rig.settle();
+            assert_eq!(copies(&mut rig, 5), 5, "it is open");
+            assert!(rig.picture() != closed);
+            rig.stepper.update(|state, _| state.out = false);
+            assert_eq!(copies(&mut rig, 3), 3, "it is on its way back");
+            let views = rig.stepper.state().views.get();
+            rig.settle();
+            assert_eq!(copies(&mut rig, 5), 0, "it has gone");
+            assert_eq!(rig.stepper.state().views.get(), views);
+            assert!(rig.picture() == closed);
+        }
+    }
+
     /// The rim of a small piece shows what lies on its other side and beyond. That has to be the
     /// picture there, wherever the other pieces of the group are.
     #[test]
@@ -105,7 +148,7 @@ mod screens {
                     s.view = company;
                     s.page = page;
                 })?;
-                rig.settle();
+                rig.arrive();
                 Some(rig.picture())
             };
             let (Some(alone), Some(with)) = (shot(0), shot(1)) else {
@@ -201,9 +244,12 @@ mod screens {
                 rig.stepper.resize(size, scale).unwrap();
                 rig.frames(2);
                 let (w, h) = rig.stepper.pixel_size();
-                // Rounded up on both sides, and the sets of the last size and of this one.
+                // Rounded up on both sides. No more sets than the painter keeps at a time.
                 let whole = chains(u64::from(w) + 128, u64::from(h) + 128);
-                rig.frames(260);
+                // What the last size needed goes, so that this is what this one takes.
+                let rest = CacheTrim::Rest { all: true };
+                rig.pass.borrow_mut().trim_caches(rest);
+                rig.frames(1);
                 let held = bytes(&rig);
                 assert!(held <= 4 * whole, "{held} in {w} by {h}");
             }

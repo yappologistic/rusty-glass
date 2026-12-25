@@ -4,6 +4,8 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
+use rune::Live;
+
 use crate::adapt::{Ask, Reading};
 use crate::env::{Air, Env, Weather};
 use crate::group::Group;
@@ -83,6 +85,9 @@ struct GroupState {
     id: u32,
     key: Rc<str>,
     alive: Weak<()>,
+    /// Opacity of the surface: 1 while there is glass in it, else 0. Rune passes over an element
+    /// that cannot be seen, and does not copy the window for it.
+    there: Live<f32>,
     pieces: Vec<Piece>,
     /// For each piece the place of its parent among them, and whether it is one too many to be
     /// glass. As of the last [`Stage::commit`].
@@ -154,6 +159,7 @@ impl Stage {
                 id,
                 key: key.into(),
                 alive: Rc::downgrade(&alive),
+                there: Live::new(1.0),
                 pieces: Vec::new(),
                 order: Vec::new(),
                 corner: [0.0; 2],
@@ -218,13 +224,16 @@ impl Stage {
         Some(piece.lives.clone())
     }
 
-    /// Ends a run of the view: `seen` are the pieces it wrote, back to front as written.
-    pub(crate) fn commit(&self, group: u32, seen: &[u32]) {
+    /// Ends a run of the view: `seen` are the pieces it wrote, back to front as written. Returns
+    /// the opacity of the group's surface.
+    pub(crate) fn commit(&self, group: u32, seen: &[u32]) -> Live<f32> {
         let mut inner = self.0.borrow_mut();
         inner.written = true;
-        if let Some(state) = inner.group(group) {
-            state.commit(seen);
-        }
+        let Some(state) = inner.group(group) else {
+            return Live::new(1.0);
+        };
+        state.commit(seen);
+        state.there.clone()
     }
 
     /// Whether the view was written since the last call, and whether a piece turns with the page.
@@ -526,6 +535,14 @@ impl GroupState {
         let opaque = |p: &Piece| written.get(&p.id).is_some_and(|at| *at >= MAX_PIECES);
         let opaque: Vec<bool> = self.pieces.iter().map(opaque).collect();
         self.order = self.parents().into_iter().zip(opaque).collect();
+        self.show();
+    }
+
+    /// Has the surface painted if there is something in it. A piece that was only asked for has its
+    /// first glass in the next frame.
+    fn show(&self) {
+        let there = self.pieces.iter().any(Piece::is_there);
+        self.there.set(if there { 1.0 } else { 0.0 });
     }
 
     /// For each piece the place of the one it comes out of.
@@ -616,6 +633,7 @@ impl GroupState {
         for (piece, body) in self.pieces.iter().zip(&bodies) {
             piece.publish(body.as_ref());
         }
+        self.show();
         moving
     }
 }

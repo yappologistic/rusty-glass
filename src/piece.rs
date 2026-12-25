@@ -534,6 +534,11 @@ impl Piece {
         self.presence.to > 0.5
     }
 
+    /// Whether any of its glass can be seen in the next frame.
+    pub(crate) fn is_there(&self) -> bool {
+        self.spec.shown || self.presence.at > 0.0
+    }
+
     /// How far it has grown under a press, 0 to 1.
     #[cfg(test)]
     pub(crate) fn grown(&self) -> f32 {

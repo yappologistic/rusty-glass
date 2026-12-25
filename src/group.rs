@@ -160,7 +160,7 @@ impl Group {
     /// what this returns has a say in the going only.
     #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, mut container: El) -> El {
-        self.stage.commit(self.id, &self.seen);
+        let there = self.stage.commit(self.id, &self.seen);
         let alive = self.alive;
         let surface = rune::effect(GROUP)
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -170,6 +170,7 @@ impl Group {
             .effect_bleed(BLEED)
             .effect_backdrop(true)
             .effect_backdrop_bounded(true)
+            .live_opacity(&there)
             .on_layout_any(move |_, tx| {
                 // The handler exists to hold this: the stage forgets the group when the element
                 // and with it the handler is dropped.

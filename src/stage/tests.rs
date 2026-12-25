@@ -330,6 +330,11 @@ impl Window {
                 });
             }
         }
+        // An element that cannot be seen is not painted.
+        surfaces.retain(|s| {
+            let state = inner.groups.iter().find(|g| g.id == s.group);
+            state.is_some_and(|g| g.there.get() > 0.0)
+        });
         (surfaces, laid)
     }
 
@@ -345,7 +350,13 @@ impl Window {
                 assert!(shape.radii.iter().all(|r| *r >= 0.0), "{shape:?}");
             }
         }
-        for piece in stage.0.borrow().groups.iter().flat_map(|g| &g.pieces) {
+        let inner = stage.0.borrow();
+        for state in &inner.groups {
+            let glass = state.bodies(&inner.air()).iter().any(Option::is_some);
+            let there = state.there.get();
+            assert!(there > 0.5 || !glass, "glass is left out");
+        }
+        for piece in inner.groups.iter().flat_map(|g| &g.pieces) {
             let lives = &piece.lives;
             let opacity = lives.opacity.get();
             assert!((0.0..=1.0).contains(&opacity), "{opacity}");
@@ -713,7 +724,7 @@ fn views_that_are_never_drawn_do_not_add_up() {
         window.groups[0].0 = format!("g{round}");
         window.cells = vec![40.0];
         let elements = window.view(&stage);
-        let ink = rune::Live::new(Color::BLACK);
+        let ink = Live::new(Color::BLACK);
         let more = Selection::new(&stage, &format!("bar {round}"), None, &ink);
         drop((elements, more.on_choose(|(): &mut (), _, _| {})));
         let held = (stage.held().0, stage.0.borrow().markers.len());
