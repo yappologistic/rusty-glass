@@ -304,7 +304,7 @@ fn glass(
     e = colour::mix(e, tone, dense * open * presence);
 
     let [nx, ny] = field.normal;
-    let facing = (nx * LIGHT[0] + ny * LIGHT[1]) / nx.hypot(ny).max(1e-4);
+    let facing = (nx * LIGHT[0] + ny * LIGHT[1]) / nx.hypot(ny).max(0.5);
     let least = lerp(0.16, lerp(0.06, 0.24, pale), liquid);
     let lobe = least + (1.0 - least) * facing * facing * if facing > 0.0 { 1.0 } else { 0.72 };
     let wide = lerp(4.0, lerp(1.8, 3.0, pale), liquid);

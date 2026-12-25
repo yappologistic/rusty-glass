@@ -261,6 +261,9 @@ const GLOW_RADIUS: f32 = 40.0;
 // Points by which a piece may be farther away than the nearest one and still have a say in the shadow.
 const NEAR: f32 = 10.0;
 
+// The same for how softly pieces go over into each other: as far as one drop lets the next one come.
+const BESIDE: f32 = 24.0;
+
 struct Matter {
     tone: vec4<f32>,
     ink: vec4<f32>,
@@ -280,26 +283,37 @@ struct Matter {
 
 // Pieces are painted back to front. Where two of them join, one goes over into the other along a
 // ramp that is centred between them, or on the outline of the upper one where they overlap. The
-// ramp is narrower than the neck, so at rest it is a hard edge. `nearest` was asked for `p` last.
+// ramp is narrower than the neck, so at rest it is a hard edge. How wide it is follows all that is
+// about as near as the rival is: a drop that only begins to come lies under one that is on its way,
+// and the edge of both may not change with the one that happens to be nearer. `nearest` was asked
+// for `p` last.
 fn matter(p: vec2<f32>) -> Matter {
     let count = min(u32(g.count), MAX);
     var one = 1e6;
     var two = 1e6;
     var lead = 0u;
-    var next = 0u;
     for (var i = 0u; i < count; i++) {
         let d = each[i].x;
-        if (d < one) { two = one; next = lead; one = d; lead = i; }
-        else if (d < two) { two = d; next = i; }
+        if (d < one) { two = one; one = d; lead = i; }
+        else if (d < two) { two = d; }
+    }
+    // The longest reach beside the nearest piece, and beside all others.
+    var by_lead = 0.0;
+    var by_rest = 0.0;
+    for (var i = 0u; i < count; i++) {
+        let reach = g.shapes[i].fx.x;
+        by_rest = max(by_rest, reach * (1.0 - smoothstep(0.0, BESIDE * g.scale, each[i].x - one)));
+        if (i != lead) {
+            by_lead = max(by_lead, reach * (1.0 - smoothstep(0.0, BESIDE * g.scale, each[i].x - two)));
+        }
     }
     var m = Matter(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0);
     for (var i = 0u; i < count; i++) {
         let s = g.shapes[i];
-        let rival = select(lead, next, i == lead);
-        let reach = max(s.fx.x, g.shapes[rival].fx.x);
+        let reach = max(s.fx.x, select(by_rest, by_lead, i == lead));
         let ramp = max(min(reach * 0.4, 20.0 * g.scale), 0.75) * 0.5;
         // The larger of the rival's distance and 0, without the corner where they are equal.
-        let other = each[rival].x;
+        let other = select(one, two, i == lead);
         let ahead = each[i].x - 0.5 * (other + sqrt(other * other + ramp * ramp));
         // The lowest lies under all others. With one piece there is no rival.
         let w = select(1.0 - smoothstep(-ramp, ramp, ahead), 1.0, i == 0u);
@@ -443,6 +457,13 @@ fn opposed(bright: f32, side: f32) -> f32 {
     return mix(smoothstep(0.75, 0.95, level), 1.0 - smoothstep(0.1, 0.27, level), side);
 }
 
+// How far an outline with this gradient faces the light, -1 to 1. Between two pieces that part it is
+// level and faces nowhere: there the direction goes through nothing on its way to the opposite one,
+// or the light would end in a line.
+fn toward_light(n: vec2<f32>) -> f32 {
+    return dot(n / max(length(n), 0.5), normalize(vec2(-0.55, -0.83)));
+}
+
 fn noise(p: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
@@ -540,7 +561,7 @@ fn noise(p: vec2<f32>) -> f32 {
     // Light runs along the edge where it faces the light above and to the left, and once more
     // opposite, where it leaves the glass. A thin bright line, and a wider soft one under it. It
     // is light from around the piece: strong beside something bright, weak beside something dark.
-    let facing = dot(unit(f.n), normalize(vec2(-0.55, -0.83)));
+    let facing = toward_light(f.n);
     // On dark glass the line goes out at the sides, or it would read as an outline.
     let floor_light = mix(0.16, mix(0.06, 0.24, pale), liquid);
     let lobe = floor_light + (1.0 - floor_light) * facing * facing * select(0.72, 1.0, facing > 0.0);

@@ -933,6 +933,11 @@ pub(crate) mod screens {
     let f = field(cells[id.x].xy);
     cells[id.x] = vec4(f.d, f.n, 0.0);
 }
+@compute @workgroup_size(64) fn mixture(@builtin(global_invocation_id) id: vec3<u32>) {
+    let p = cells[id.x].xy;
+    let f = field(p);
+    cells[id.x] = vec4(matter(p).tone.r, toward_light(f.n), f.d, 0.0);
+}
 @compute @workgroup_size(64) fn lens(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = cells[id.x];
     var m = Matter();
@@ -1211,6 +1216,82 @@ pub(crate) mod screens {
                     f[0]
                 );
             }
+        }
+    }
+
+    /// Points down the line at `x`, a tenth of a pixel apart, with what the mixture is there: tone,
+    /// how far it faces the light, distance. The last body has a tone of 1 and the others of 0.
+    fn down(gpu: &Gpu, bodies: &[Body], x: f32, from: f32, to: f32) -> Vec<[f32; 4]> {
+        let mut uniforms = uniforms(1.0, 1.0, bodies);
+        uniforms[HEAD_FLOATS + SHAPE_FLOATS * (bodies.len() - 1) + 8] = 1.0;
+        let points: Vec<[f32; 4]> = (0..u16::MAX)
+            .map(|i| from + f32::from(i) * 0.1)
+            .take_while(|y| *y < to)
+            .map(|y| [x, y, 0.0, 0.0])
+            .collect();
+        compute(&kernel(gpu, "mixture"), &uniforms, &points)
+    }
+
+    /// The most that one of its numbers changes from one point of a line to the next.
+    fn step(line: &[[f32; 4]], which: usize) -> f32 {
+        let steps = line.array_windows::<2>();
+        steps
+            .map(|[a, b]| (a[which] - b[which]).abs())
+            .fold(0.0, f32::max)
+    }
+
+    /// Three drops leave a button upward, one after the other. The last has hardly begun to come,
+    /// so it hides behind the button with a reach of nearly nothing.
+    #[test]
+    fn a_drop_that_only_begins_leaves_the_soft_edge_of_the_others() {
+        let Some(gpu) = Gpu::test_headless() else {
+            return;
+        };
+        let drop = |y: f32, reach: f32| Body {
+            centre: [0.0, y],
+            half: [28.0; 2],
+            radii: [28.0; 4],
+            reach,
+        };
+        let button = Body {
+            radii: [20.0; 4],
+            ..drop(0.0, 0.0)
+        };
+        for beside in [0.0, 6.0, 12.0] {
+            let before = [drop(-58.0, 22.0), drop(-80.0, 22.0), button];
+            let after = [
+                drop(-2.0, 0.6),
+                drop(-58.0, 22.0),
+                drop(-80.0, 22.0),
+                button,
+            ];
+            let [before, after] = [
+                down(&gpu, &before, beside, -50.0, 0.0),
+                down(&gpu, &after, beside, -50.0, 0.0),
+            ]
+            .map(|line| step(&line, 0));
+            assert!(before < 0.05, "{before}");
+            assert!(after < 1.2 * before, "{after}, and {before} without it");
+        }
+    }
+
+    #[test]
+    fn light_fades_out_between_pieces_that_part() {
+        let Some(gpu) = Gpu::test_headless() else {
+            return;
+        };
+        let row = |y: f32| Body {
+            centre: [0.0, y],
+            half: [60.0, 28.0],
+            radii: [28.0; 4],
+            reach: 22.0,
+        };
+        for gap in [2.0, 4.0, 6.0] {
+            let line = down(&gpu, &[row(0.0), row(56.0 + gap)], 0.0, 0.0, 56.0 + gap);
+            let neck = line.iter().map(|p| p[2]).fold(f32::MIN, f32::max);
+            assert!(neck < 0.0, "no glass between them: {neck}");
+            let jump = step(&line, 1);
+            assert!(jump < 0.05, "the light changes by {jump} at once");
         }
     }
 
