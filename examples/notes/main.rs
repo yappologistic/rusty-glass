@@ -1,0 +1,509 @@
+//! A whole app: a list of notes, the one that is open, and its settings.
+//!
+//! `cargo run --example notes`
+//!
+//! It shows who does what. The page, the cards, the text and the dialog are Material's: solid, in
+//! the colours of one scheme. Only what floats over them is glass, and there is little of it: the
+//! choices and the new note at the foot of the list, and the tools and the menu over a note. A
+//! narrow window has one pane in place of two.
+//!
+//! A picture without a window: `cargo run --example notes -- --snap notes.png --scene light
+//! --scale 2`. `--list-scenes` names the scenes, and `phone` is made for `--size 412x860`.
+
+#[path = "../gallery/covers.rs"]
+#[expect(dead_code, reason = "painted for the gallery, and only a few are here")]
+mod covers;
+mod icons;
+
+use rune::{
+    App, AppSpec, Color, Cx, El, Pixels, ScrollSpec, SurfaceFit, TextEdit, col, el, row, text,
+    text_input,
+};
+use rusty_glass::components::{
+    Button, Fab, Ground, IconButton, Menu, MenuItem, Segments, Size, Slider, Snackbar, Switch,
+    Toolbar,
+};
+use rusty_glass::material3::{
+    Elevation, Fill, Role, Scheme, Seed, WindowClass, shape, state, type_scale,
+};
+use rusty_glass::{Edge, Env, GlassCompositor, Stage, scroll_edge};
+
+/// What a note can be coloured in.
+const COLOURS: [Role; 4] = [
+    Role::PrimaryContainer,
+    Role::TertiaryContainer,
+    Role::SecondaryContainer,
+    Role::Surface,
+];
+
+#[derive(Clone)]
+struct Note {
+    title: TextEdit,
+    body: TextEdit,
+    colour: usize,
+    pictures: Vec<Pixels>,
+    pinned: bool,
+    archived: bool,
+}
+
+impl Note {
+    fn new(title: &str, body: &str, colour: usize, pictures: Vec<Pixels>) -> Self {
+        Self {
+            title: TextEdit::new(title),
+            body: TextEdit::new(body),
+            colour,
+            pictures,
+            pinned: false,
+            archived: false,
+        }
+    }
+
+    fn fill(&self, scheme: &Scheme) -> Fill {
+        let role = COLOURS.get(self.colour % COLOURS.len()).copied();
+        scheme.fill(role.unwrap_or(Role::Surface))
+    }
+}
+
+struct Notebook {
+    /// What the glass remembers from one view to the next.
+    glass: Stage,
+    notes: Vec<Note>,
+    /// Which note is open. A narrow window shows the list while there is none.
+    open: Option<usize>,
+    /// Which notes are listed: all, pinned or archived ones.
+    shown: usize,
+    /// The note that was archived last, while the message about it is there.
+    archived: Option<usize>,
+    menu: bool,
+    settings: bool,
+    /// The system decides until somebody does.
+    dark: Option<bool>,
+    strength: f32,
+}
+
+impl Default for Notebook {
+    fn default() -> Self {
+        let paint = |pictures: &[(usize, [u16; 2])]| {
+            let pictures = pictures.iter();
+            pictures.map(|(n, size)| covers::paint(*n, *size)).collect()
+        };
+        let mut hills = Note::new(
+            "Weekend in the hills",
+            "Up before the sun. The path behind the hut climbs through heather for an hour, and \
+             then the whole valley lies there in layers, each one paler than the one before.\n\n\
+             Bring more water next time, and the good thermos.",
+            0,
+            paint(&[(2, [1440, 640]), (0, [768, 512]), (6, [768, 512])]),
+        );
+        hills.pinned = true;
+        Self {
+            glass: Stage::new(),
+            notes: vec![
+                hills,
+                Note::new(
+                    "Colours for the kitchen",
+                    "Red, yellow and blue, but thin, so that they mix where they meet.",
+                    1,
+                    paint(&[(4, [1440, 640])]),
+                ),
+                Note::new(
+                    "Groceries",
+                    "Rye bread, lemons, oat milk, a bunch of dill, coffee.",
+                    2,
+                    Vec::new(),
+                ),
+                Note::new(
+                    "Poster for the summer party",
+                    "Rays from a corner and one hot dot. Ask Ines about the printer.",
+                    3,
+                    paint(&[(11, [1440, 640])]),
+                ),
+                Note::new(
+                    "Books to give back",
+                    "The one about tides is overdue.",
+                    0,
+                    Vec::new(),
+                ),
+            ],
+            open: Some(0),
+            shown: 0,
+            archived: None,
+            menu: false,
+            settings: false,
+            dark: None,
+            strength: 0.5,
+        }
+    }
+}
+
+impl Notebook {
+    fn note(&mut self) -> Option<&mut Note> {
+        self.notes.get_mut(self.open?)
+    }
+
+    fn write(&mut self, note: Note) {
+        self.notes.push(note);
+        self.open = Some(self.notes.len() - 1);
+        self.shown = 0;
+    }
+
+    fn archive(&mut self) {
+        let open = self.open;
+        if let Some(note) = self.note() {
+            note.archived = !note.archived;
+            self.archived = if note.archived { open } else { None };
+        }
+    }
+
+    fn undo(&mut self) {
+        let last = self.archived.take();
+        if let Some(note) = last.and_then(|index| self.notes.get_mut(index)) {
+            note.archived = false;
+        }
+    }
+}
+
+fn view(app: &Notebook, cx: &mut Cx<Notebook>) -> El {
+    let dark = app.dark.unwrap_or(cx.system_dark());
+    let level = if cx.system_increased_contrast() {
+        1.0
+    } else {
+        0.0
+    };
+    let seed = Seed::new(Color::srgb(0x0067_50a4)).contrast(level);
+    let scheme = &seed.scheme(dark);
+    app.glass.set_env(Env {
+        strength: app.strength,
+        ..Env::of(cx, scheme.on_surface)
+    });
+
+    let class = WindowClass::of(cx.window_width());
+    let open = app.open.and_then(|index| app.notes.get(index));
+    let page = row().w_full().h_full().fill(scheme.surface_container);
+    let page = if class.panes() > 1 {
+        let list = list(app, scheme).w(class.pane());
+        let note = row().grow(1.0).min_w(0.0).h_full().py(12.0).pr(12.0);
+        page.child(list).child(note.children(
+            open.map(|open| pane(app, scheme, open, false).clip_rounded(shape::EXTRA_LARGE)),
+        ))
+    } else if let Some(open) = open {
+        page.child(pane(app, scheme, open, true))
+    } else {
+        page.child(list(app, scheme).w_full())
+    };
+    el().w_full()
+        .h_full()
+        .child(page)
+        .children(app.settings.then(|| settings(app, scheme, dark)))
+}
+
+/// The list, Material's cards, and the glass at its foot.
+fn list(app: &Notebook, scheme: &Scheme) -> El {
+    let listed = app
+        .notes
+        .iter()
+        .enumerate()
+        .filter(|(_, note)| match app.shown {
+            0 => !note.archived,
+            1 => note.pinned && !note.archived,
+            _ => note.archived,
+        });
+    let cards: Vec<El> = listed
+        .map(|(index, note)| card(scheme, index, note, app.open == Some(index)))
+        .collect();
+    let nothing = cards.is_empty().then(|| {
+        text("Nothing here yet")
+            .font(type_scale::BODY_LARGE)
+            .color(scheme.on_surface_variant)
+            .px(16.0)
+    });
+    let cards = col()
+        .w_full()
+        .px(12.0)
+        .pt(88.0)
+        .pb(112.0)
+        .gap(12.0)
+        .children(cards)
+        .children(nothing);
+
+    let mut group = app.glass.group("list");
+    let choices = Segments::new(scheme, "shown", "Notes to list", app.shown)
+        .item("All")
+        .item("Pinned")
+        .item("Archive")
+        .item_width(84.0)
+        .on_choose(&mut group, |app: &mut Notebook, shown, _| app.shown = shown);
+    let new = Fab::new(scheme, "new", &icons::EDIT, "New note")
+        .on_press(|app: &mut Notebook| app.write(Note::new("New note", "", 2, Vec::new())))
+        .el(&mut group);
+    let glass = group.el(row().items_center().gap(8.0).child(choices).child(new));
+
+    let page = scheme.surface_container;
+    el().h_full()
+        .child(scrolled("list", cards))
+        .child(scroll_edge(Edge::Top, page, 80.0, 16.0))
+        .child(scroll_edge(Edge::Bottom, page, 88.0, 64.0))
+        .child(
+            text("Notes")
+                .font(type_scale::HEADLINE_MEDIUM_EMPHASIZED)
+                .color(scheme.on_surface)
+                .absolute(28.0, 28.0),
+        )
+        .child(at_the_foot(glass))
+}
+
+/// A card is content, so it is solid, and answers with Material's layers and not with light.
+fn card(scheme: &Scheme, index: usize, note: &Note, open: bool) -> El {
+    let Fill { color, ink } = note.fill(scheme);
+    let words = col()
+        .w_full()
+        .padding(16.0)
+        .gap(4.0)
+        .child(
+            text(&*note.title.text)
+                .font(type_scale::TITLE_MEDIUM_EMPHASIZED)
+                .color(ink)
+                .truncate(),
+        )
+        .child(
+            text(&*note.body.text)
+                .font(type_scale::BODY_MEDIUM)
+                .color(ink)
+                .wrap()
+                .max_lines(2),
+        );
+    let picture = note.pictures.first();
+    let mut card = col()
+        .key(format!("note {index}"))
+        .w_full()
+        .clip_rounded(shape::LARGE_INCREASED)
+        .radius(shape::LARGE_INCREASED)
+        .fill(color)
+        .hover_fill(state::layer(color, ink, state::HOVER))
+        .press_fill(state::layer(color, ink, state::PRESSED))
+        .role("button")
+        .label(&*note.title.text)
+        .a11y_selected(open)
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(2.0, 2.0, scheme.secondary)
+        .on_press(move |app: &mut Notebook| app.open = Some(index))
+        .children(picture.map(|p| el().w_full().h(96.0).pixels_fit(p, SurfaceFit::Fill)))
+        .child(words);
+    if open {
+        card = card.border(2.0, scheme.primary);
+    }
+    card
+}
+
+/// The note that is open, with its tools over it. `alone` when there is no list beside it.
+fn pane(app: &Notebook, scheme: &Scheme, note: &Note, alone: bool) -> El {
+    let mut pictures = note.pictures.iter();
+    let head = pictures
+        .next()
+        .map(|p| el().w_full().h(288.0).pixels_fit(p, SurfaceFit::Fill));
+    let room = if head.is_some() { 32.0 } else { 88.0 };
+    let others = pictures.map(|p| {
+        el().grow(1.0)
+            .flex_basis(0.0)
+            .min_w(0.0)
+            .h(248.0)
+            .radius(shape::EXTRA_LARGE)
+            .pixels_fit(p, SurfaceFit::Fill)
+    });
+    let title = text_input(&note.title, type_scale::DISPLAY_SMALL_EMPHASIZED)
+        .key("title")
+        .label("Title")
+        .w_full()
+        .color(scheme.on_surface)
+        .on_edit_opt(|app: &mut Notebook| app.note().map(|note| &mut note.title));
+    let body = text_input(&note.body, type_scale::BODY_LARGE)
+        .key("body")
+        .label("Note")
+        .w_full()
+        .color(scheme.on_surface)
+        .placeholder("Write something", scheme.on_surface_variant)
+        .return_inserts_newline(true)
+        .on_edit_opt(|app: &mut Notebook| app.note().map(|note| &mut note.body));
+    let words = col()
+        .w_full()
+        .px(if alone { 24.0 } else { 40.0 })
+        .pt(room)
+        .pb(112.0)
+        .gap(16.0)
+        .child(title)
+        .child(body)
+        .child(row().w_full().pt(8.0).gap(16.0).children(others));
+
+    let mut start = app.glass.group("back");
+    let back = IconButton::new(scheme, "back", &icons::BACK, "Back to the list")
+        .size(Size::Medium)
+        .on_press(|app: &mut Notebook| app.open = None)
+        .el(&mut start);
+    let back = start.el(row().child(back)).absolute(12.0, 12.0);
+    el().w_full()
+        .h_full()
+        .fill(scheme.surface)
+        .child(scrolled("note", col().w_full().children(head).child(words)))
+        .children(alone.then_some(back))
+        .child(more(app, scheme).pin(None, Some(12.0), Some(12.0), None))
+        .child(at_the_foot(tools(app, scheme, note)))
+}
+
+/// The button that opens the menu, which is glass because it comes out of glass.
+fn more(app: &Notebook, scheme: &Scheme) -> El {
+    let mut group = app.glass.group("more");
+    let button = IconButton::new(scheme, "more", &icons::MORE, "More")
+        .size(Size::Medium)
+        .on_press(|app: &mut Notebook| app.menu = true);
+    let menu = Menu::new(scheme, "note menu", button, app.menu)
+        .item(MenuItem::new("Duplicate").icon(&icons::COPY))
+        .item(MenuItem::new("Settings").icon(&icons::KNOBS).apart())
+        .on_choose(|app: &mut Notebook, line, _| {
+            app.menu = false;
+            if line == 1 {
+                app.settings = true;
+            } else if let Some(note) = app.note().cloned() {
+                app.write(note);
+            }
+        })
+        .on_dismiss(|app: &mut Notebook| app.menu = false)
+        .el(&mut group);
+    group.el(row().child(menu))
+}
+
+/// What can be done with the note, and the message that comes out of these tools.
+fn tools(app: &Notebook, scheme: &Scheme, note: &Note) -> El {
+    let mut group = app.glass.group("tools");
+    let pin = IconButton::new(scheme, "pin", &icons::PIN_LINE, "Pin")
+        .icon_checked(&icons::PIN)
+        .checked(note.pinned)
+        .on_press(|app: &mut Notebook| {
+            if let Some(note) = app.note() {
+                note.pinned = !note.pinned;
+            }
+        });
+    let colour = IconButton::new(scheme, "colour", &icons::DROP, "Next colour").on_press(
+        |app: &mut Notebook| {
+            if let Some(note) = app.note() {
+                note.colour = (note.colour + 1) % COLOURS.len();
+            }
+        },
+    );
+    let archive = IconButton::new(scheme, "archive", &icons::BOX_LINE, "Archive")
+        .icon_checked(&icons::BOX)
+        .checked(note.archived)
+        .on_press(Notebook::archive);
+    let bar = Toolbar::new(scheme, "tools", "Note")
+        .item(pin)
+        .item(colour)
+        .item(archive)
+        .el(&mut group);
+    let told = app.archived.is_some();
+    let message = Snackbar::new(scheme, "archived", "Note archived", told)
+        .behind("tools")
+        .action("Undo", Notebook::undo)
+        .dismiss("Dismiss", |app: &mut Notebook| app.archived = None)
+        .el(&mut group);
+    group.el(col().items_center().gap(8.0).child(message).child(bar))
+}
+
+/// A dialog asks for attention and is read, so it is solid, over a scrim.
+fn settings(app: &Notebook, scheme: &Scheme, dark: bool) -> El {
+    let fill = Fill {
+        color: scheme.surface_container_high,
+        ink: scheme.on_surface,
+    };
+    let ground = Ground::solid(scheme, &app.glass, fill);
+    let line = |name: &'static str, control: El| {
+        row()
+            .w_full()
+            .h(56.0)
+            .items_center()
+            .justify_between()
+            .child(text(name).font(type_scale::BODY_LARGE).color(fill.ink))
+            .child(control)
+    };
+    let theme = Switch::new("dark", "Dark theme", dark)
+        .on_press(move |app: &mut Notebook| app.dark = Some(!dark));
+    let strength = Slider::new("strength", "How much glass", app.strength)
+        .width(176.0)
+        .on_change(|app: &mut Notebook, strength, _| app.strength = strength);
+    let done = Button::new(scheme, "done", "Done")
+        .color(Role::Primary)
+        .on_press(|app: &mut Notebook| app.settings = false);
+    let title = text("Settings").font(type_scale::HEADLINE_SMALL);
+    let mut dialog = col()
+        .key("settings")
+        .w(360.0)
+        .padding(24.0)
+        .gap(8.0)
+        .radius(shape::EXTRA_LARGE)
+        .fill(fill.color)
+        .role("dialog")
+        .label("Settings")
+        .modal(true, |app: &mut Notebook| app.settings = false)
+        .child(title.color(fill.ink).pb(8.0))
+        .child(line("Dark theme", theme.on(&ground)))
+        .child(line("Glass", strength.on(&ground)))
+        .child(row().w_full().pt(8.0).justify_end().child(done.on(&ground)));
+    for shadow in Elevation::Level3.shadows(scheme.shadow) {
+        dialog = dialog.box_shadow(shadow);
+    }
+    row()
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .center()
+        .fill(scheme.scrim.alpha(state::SCRIM))
+        .child(dialog)
+}
+
+fn scrolled(key: &str, content: El) -> El {
+    let spec = ScrollSpec {
+        stick_bottom: false,
+    };
+    col().key(key).w_full().h_full().scroll(spec).child(content)
+}
+
+/// Glass in the middle of the foot of a pane, 24 points above its end.
+fn at_the_foot(glass: El) -> El {
+    row()
+        .pin(Some(0.0), None, Some(0.0), Some(24.0))
+        .justify_center()
+        .child(glass)
+}
+
+fn main() {
+    let _warming = rusty_glass::warm();
+    App::new(AppSpec::<Notebook> {
+        scenes: &[
+            ("light", |app| app.dark = Some(false)),
+            ("dark", |app| app.dark = Some(true)),
+            ("menu", |app| {
+                app.dark = Some(false);
+                app.menu = true;
+            }),
+            ("archived", |app| {
+                app.dark = Some(true);
+                app.archive();
+            }),
+            ("settings", |app| {
+                app.dark = Some(false);
+                app.settings = true;
+            }),
+            ("settings-dark", |app| {
+                app.dark = Some(true);
+                app.settings = true;
+            }),
+            ("phone", |app| {
+                app.dark = Some(false);
+                app.open = None;
+            }),
+            ("phone-note", |app| app.dark = Some(false)),
+        ],
+        ..AppSpec::new("Notes", (1200.0, 800.0), Notebook::default, view)
+    })
+    .compositor(GlassCompositor::new(|app: &Notebook| &app.glass))
+    .run();
+}
