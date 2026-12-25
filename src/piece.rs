@@ -41,8 +41,8 @@ const HOVER_RIM: f32 = 0.35;
 const GLOW: f32 = 0.16;
 
 /// Rune draws text on whole pixels in height, and quarters of one in width, unless its scale
-/// changes: then it draws the outlines where they are. So the scale changes while the content moves,
-/// by 1/50 of a point in the largest piece.
+/// changes: then it draws the outlines where they are. So the scale changes while the content
+/// moves, by 1/50 of a point in the largest piece.
 const STIR: f32 = 1.0001;
 
 /// Opacity of content that is not seen yet and answers already. Rune gives no press to anything at
@@ -50,7 +50,8 @@ const STIR: f32 = 1.0001;
 const UNSEEN: f32 = 0.0013;
 
 /// The last turn in a staggered row: that of the last piece that can be glass
-/// ([`MAX_PIECES`](crate::MAX_PIECES)). A list of hundreds would keep the window drawing for minutes.
+/// ([`MAX_PIECES`](crate::MAX_PIECES)). A list of hundreds would keep the window drawing for
+/// minutes.
 const LAST_TURN: u8 = 15;
 
 /// Values that Rune reads for the content of a piece.
@@ -564,7 +565,8 @@ impl Piece {
                 });
                 self.lives.offset.set(offset);
             }
-            // The rows of a menu are where they will be, so a hand that knows the way need not wait.
+            // The rows of a menu are where they will be, so a hand that knows the way need not
+            // wait.
             let answers = self.spec.travel == Travel::Opens && self.wanted();
             let least = if answers { UNSEEN } else { 0.0 };
             self.lives
@@ -859,9 +861,9 @@ impl Piece {
 }
 
 /// How far the middle of glass this thick, in points, shows the picture blurred. Small liquid glass
-/// is clear. A piece as large as a menu carries lines of text over lines of text, and contrast alone
-/// does not keep the two apart, so it scatters. The bend at its rim stays sharp. Glass that only
-/// carries a symbol stays clear at any size.
+/// is clear. A piece as large as a menu carries lines of text over lines of text, and contrast
+/// alone does not keep the two apart, so it scatters. The bend at its rim stays sharp. Glass that
+/// only carries a symbol stays clear at any size.
 fn scatter(thick: f32) -> f32 {
     let t = ((thick - 80.0) / 56.0).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -888,10 +890,11 @@ fn axis_clamp(v: f32, low: f32, high: f32) -> f32 {
 }
 
 /// A drop that leaves its parent. It starts as the outline of the parent, and the side that looks
-/// away from it goes with the progress. The near side is ahead of it and lets go first, so there are
-/// two shapes with a neck between them long before the piece stands. While it is on its way it is
-/// rounder than at its place, and narrower: it falls first and then spreads. It never covers more than the two of them do, and what is written on
-/// it stands where it will be: the edge uncovers it.
+/// away from it goes with the progress. The near side is ahead of it and lets go first, so there
+/// are two shapes with a neck between them long before the piece stands. While it is on its way it
+/// is rounder than at its place, and narrower: it falls first and then spreads. It never covers
+/// more than the two of them do, and what is written on it stands where it will be: the edge
+/// uncovers it.
 fn opening(rest: &Place, parent: &Place, progress: f32) -> Body {
     let motion::Opening {
         near,

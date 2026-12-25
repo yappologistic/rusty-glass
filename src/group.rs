@@ -21,7 +21,41 @@ const RING: f32 = 2.0;
 /// Width of its second stroke, which lies between the ring and the glass.
 const INVERSE: f32 = 1.0;
 
-/// A group under construction. See [`Stage::group`].
+/// A group under construction: pieces that share one surface. See [`Stage::group`].
+///
+/// Make the pieces, lay out their elements in any container, and hand that to [`el`](Self::el).
+///
+/// ```
+/// use rune::{Color, El, row};
+/// use rusty_glass::material3::{Scheme, type_scale::LABEL_LARGE};
+/// use rusty_glass::Stage;
+///
+/// struct App { glass: Stage, scheme: Scheme, playing: bool }
+///
+/// fn transport(app: &App) -> El {
+///     let mut group = app.glass.group("transport");
+///     let play = group
+///         .piece("play", app.scheme.glass_prominent())
+///         .size(128.0, 64.0)
+///         .radius(28.0)
+///         .text("Play", LABEL_LARGE)
+///         .on_press(|app: &mut App| app.playing = !app.playing)
+///         .el();
+///     // Slides out from behind the other while something plays, and back when nothing does.
+///     let next = group
+///         .piece("next", app.scheme.glass())
+///         .size(80.0, 64.0)
+///         .pill()
+///         .behind("play")
+///         .shown(app.playing)
+///         .text("Next", LABEL_LARGE)
+///         .on_press(|_: &mut App| {})
+///         .el();
+///     group.el(row().gap(8.0).child(play).child(next))
+/// }
+/// ```
+///
+/// # Order and number
 ///
 /// Pieces are written back to front. A piece that comes out from behind another lies behind it
 /// wherever it is written. The first [`MAX_PIECES`] written are glass. Any further ones are opaque.
@@ -77,9 +111,11 @@ impl Group {
         self.stage.lives(self.id, key).map(|lives| lives.ink)
     }
 
-    /// Lets a drag that starts on one piece move over to the others. The piece nearest to the
-    /// pointer is pressed, and `choose` gets its key when the pointer is let go, wherever that is.
-    /// Pieces that are away or disabled are passed over.
+    /// Lets a drag that starts on one piece move over to the others.
+    ///
+    /// The piece nearest to the pointer is pressed, and `choose` gets its key when the pointer is
+    /// let go, wherever that is. Pieces that are away or disabled are passed over. `container`
+    /// holds the pieces and goes on to [`el`](Self::el).
     pub fn sweep<S: 'static>(
         &self,
         container: El,
@@ -108,10 +144,12 @@ impl Group {
     /// everything the window painted before.
     ///
     /// Do not fade the container or a parent of it: Rune paints a faded element on a surface of
-    /// its own, and the glass would have nothing behind it. Hide the pieces instead. Rune fades
-    /// whatever comes and goes and says nothing else, and with a container that does not fade each
-    /// child does it by itself, so all of it is there at once and gone at once. A `transition` set
-    /// on what this returns has a say in the going only.
+    /// its own, and the glass would have nothing behind it. Hide the pieces instead, with
+    /// [`Piece::shown`].
+    ///
+    /// Rune fades whatever comes and goes unless told otherwise. So this turns the transition of
+    /// the container off, and the group is there at once and gone at once. A `transition` set on
+    /// what this returns has a say in the going only.
     pub fn el(self, mut container: El) -> El {
         self.stage.commit(self.id, &self.seen);
         let alive = self.alive;
@@ -135,6 +173,16 @@ impl Group {
 }
 
 /// A piece of glass under construction. See [`Group::piece`].
+///
+/// It has a size, corners and content like any element, and a few words on how it comes and goes:
+///
+/// | | how it comes | for |
+/// |---|---|---|
+/// | [`shown`](Self::shown) alone | forms where it stands | a bar, a badge |
+/// | [`behind`](Self::behind) | slides out from behind another piece | a second button |
+/// | `behind` and [`unrolls`](Self::unrolls) | the same as a circle, and spreads at the end | rows under a button |
+/// | `behind` and [`opens`](Self::opens) | a drop leaves the button and becomes a panel | a menu |
+/// | [`quick`](Self::quick) | at the pace of a menu, with any of these | a title, a message |
 pub struct Piece<'g> {
     group: &'g mut Group,
     key: Rc<str>,
@@ -195,8 +243,8 @@ impl Piece<'_> {
     /// When everything of its own height has gone back into it, the parent is a pill, whatever
     /// radius it has while they are out: a closed row and an open one are two clear shapes.
     ///
-    /// While the group has no piece `parent`, and for a piece that is given itself, it is as if this
-    /// was not called.
+    /// While the group has no piece `parent`, and for a piece that is given itself, it is as if
+    /// this was not called.
     #[must_use]
     pub fn behind(mut self, parent: &str) -> Self {
         self.spec.behind = (*parent != *self.key).then(|| parent.into());
@@ -210,10 +258,12 @@ impl Piece<'_> {
         self
     }
 
-    /// The piece opens like a menu, with [`behind`](Self::behind): a drop that leaves the parent, a
-    /// button, hangs on it by a neck, lets go and spreads to its size, all in a sixth of a second.
-    /// Closing, it goes back into it. It stands where the layout puts it, usually beside the
-    /// button, and what is written on it appears once the glass is a third of the way. It answers from the first moment, as far as the glass has come.
+    /// The piece opens like a menu, with [`behind`](Self::behind).
+    ///
+    /// A drop leaves the parent, a button, hangs on it by a neck, lets go and spreads to its size,
+    /// all in a sixth of a second. Closing, it goes back into it. It stands where the layout puts
+    /// it, usually beside the button, and what is written on it appears once the glass is a third
+    /// of the way. It answers from the first moment, as far as the glass has come.
     ///
     /// The parent may be a piece that is never shown, laid over an ordinary button or around the
     /// pointer.
@@ -235,7 +285,8 @@ impl Piece<'_> {
     }
 
     /// Place `index` in a row of `count` that come out one after the other. They go back in the
-    /// opposite order. From the last piece that can be glass on ([`MAX_PIECES`]) they come together.
+    /// opposite order. From the last piece that can be glass on ([`MAX_PIECES`]) they come
+    /// together.
     #[must_use]
     pub fn stagger(mut self, index: usize, count: usize) -> Self {
         self.spec.turn = (index, count);

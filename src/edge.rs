@@ -1,8 +1,9 @@
 //! The end of content that scrolls under a bar: a soft one or a hard one.
 //!
-//! Soft is for glass that floats over a list and brings its own ground. Hard is for text that stands
-//! beside the glass with nothing under it, for the pinned head of a table, and for a bar with many
-//! controls. Use one of them in a list, never both, and none where nothing scrolls under anything
+//! Soft is for glass that floats over a list and brings its own ground. Hard is for text that
+//! stands beside the glass with nothing under it, for the pinned head of a table, and for a bar
+//! with many controls. Use one of them in a list, never both, and none where nothing scrolls under
+//! anything
 //! (<https://developer.apple.com/design/human-interface-guidelines/scroll-views#Scroll-edge-effects>).
 //!
 //! Rune can fade the end of a scrolled list with a mask, which costs a layer the size of the
@@ -43,6 +44,22 @@ pub enum Edge {
 /// Put it over the list and under the bar, pinned to that end. `surface` is the colour of the
 /// page and `beyond` the room between the bar and the end, where nothing shows any more. Let it
 /// start 24 points before the bar. It takes no input.
+///
+/// ```
+/// use rune::{Color, El, el};
+/// use rusty_glass::{Edge, scroll_edge};
+///
+/// /// A bar 56 points high, 16 points above the end of the window.
+/// fn page(list: El, bar: El) -> El {
+///     let fade = scroll_edge(Edge::Bottom, Color::WHITE, 24.0 + 56.0 + 16.0, 16.0);
+///     el().w_full()
+///         .h_full()
+///         .child(list)
+///         .child(fade)
+///         .child(bar.pin(Some(16.0), None, Some(16.0), Some(16.0)))
+/// }
+/// # let _ = page(el(), el());
+/// ```
 pub fn scroll_edge(edge: Edge, surface: Color, height: f32, beyond: f32) -> El {
     let height = height.max(1.0);
     let gone = (height - beyond).clamp(0.0, height);
@@ -71,11 +88,19 @@ pub fn scroll_edge(edge: Edge, surface: Color, height: f32, beyond: f32) -> El {
     strip(edge, height).linear_gradient(angle, &stops)
 }
 
-/// The hard end of a scrolled area, full width and `height` points high: the page's own colour, nearly
-/// opaque and even from the end to a straight boundary.
+/// The hard end of a scrolled area, full width and `height` points high: the page's own colour,
+/// nearly opaque and even from the end to a straight boundary.
 ///
 /// Put it where [`scroll_edge`] would be, and let it end where the bar does. `surface` is the
 /// colour of the page. The page's own ink can be read on it over any content. It takes no input.
+///
+/// ```
+/// use rune::{Color, el};
+/// use rusty_glass::{Edge, hard_scroll_edge};
+///
+/// let head = el().w_full().h_full().child(hard_scroll_edge(Edge::Top, Color::WHITE, 64.0));
+/// # let _ = head;
+/// ```
 pub fn hard_scroll_edge(edge: Edge, surface: Color, height: f32) -> El {
     strip(edge, height.max(1.0)).fill(Color {
         a: surface.a * HARD,

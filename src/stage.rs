@@ -21,16 +21,38 @@ const FIRST_STEP: f32 = 1.0 / 120.0;
 const SWEEP_SLACK: f32 = 4.0;
 /// The fewest groups, or markers, with which a stage looks for some to forget outside of a frame.
 const FEW: usize = 32;
-/// Ids travel through Rune as the bits of an `f32`. Beyond this one, the largest finite number, some
-/// are no numbers, and a copy of those need not have the same bits.
+/// Ids travel through Rune as the bits of an `f32`. Beyond this one, the largest finite number,
+/// some are no numbers, and a copy of those need not have the same bits.
 const LAST_ID: u32 = f32::MAX.to_bits();
 
-/// Holds all motion of the glass in one window. Keep one in the state of the window, and another
-/// one for each further window: a stage moves on with every frame that is drawn from it.
+/// Holds all motion of the glass in one window.
 ///
-/// A clone is another handle to the same stage. Everything runs on the UI thread. What belongs to
-/// a group is dropped after its element is gone, so a stage never holds more than the window
-/// shows.
+/// Keep one in the state of the window, and another one for each further window: a stage moves on
+/// with every frame that is drawn from it. A clone is another handle to the same stage. Everything
+/// runs on the UI thread.
+///
+/// The view says what is there, and the stage finds the way: the app holds one `bool` for a piece
+/// that comes and goes, and no animation. What belongs to a group is dropped after its element is
+/// gone, so a stage never holds more than the window shows.
+///
+/// ```
+/// use rune::{Color, Cx, El, row};
+/// use rusty_glass::{Env, Glass, Stage};
+///
+/// struct App { glass: Stage }
+///
+/// fn view(app: &App, cx: &mut Cx<App>) -> El {
+///     // Once, at the top.
+///     app.glass.set_env(Env::of(cx, Color::BLACK));
+///     let mut group = app.glass.group("bar");
+///     let bar = group
+///         .piece("bar", Glass::regular(Color::WHITE, Color::BLACK))
+///         .size(320.0, 56.0)
+///         .pill()
+///         .el();
+///     group.el(row().child(bar))
+/// }
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct Stage(Rc<RefCell<Inner>>);
 

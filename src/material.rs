@@ -18,10 +18,10 @@
 //!
 //! # What stands on it can always be read
 //!
-//! For regular and icon glass the backdrop passes three steps, all on encoded sRGB values: its colour is
-//! strengthened, its brightness is moved to the side of the tone, and the tone is laid over it.
-//! No colour ends up nearer to the ink than plain black or plain white does, so one of those is
-//! the worst backdrop, and [`Glass::worst_contrast`] is that number. For frosted glass
+//! For regular and icon glass the backdrop passes three steps, all on encoded sRGB values: its
+//! colour is strengthened, its brightness is moved to the side of the tone, and the tone is laid
+//! over it. No colour ends up nearer to the ink than plain black or plain white does, so one of
+//! those is the worst backdrop, and [`Glass::worst_contrast`] is that number. For frosted glass
 //! [`Glass::regular`] raises the density until the worst case reaches [`BODY_CONTRAST`], and
 //! [`Glass::icon`] until it reaches [`SYMBOL_CONTRAST`] outside the pool. For liquid glass the
 //! brightness is moved farther instead: more tone would be a veil.
@@ -30,10 +30,10 @@
 //! nearly as it is, and what is close to it is squeezed together. That also makes detail behind a
 //! line of text quieter without blurring it.
 //!
-//! Where dark glass lies on a white page, or light glass on a black one, there is no picture to show,
-//! and a thin tone over it is a grey that belongs to neither. There the glass takes more of its tone, up
-//! to half of what is left. That can only move it away from the ink. Apple says of tinted glass that
-//! its tones follow the brightness of what is behind it
+//! Where dark glass lies on a white page, or light glass on a black one, there is no picture to
+//! show, and a thin tone over it is a grey that belongs to neither. There the glass takes more of
+//! its tone, up to half of what is left. That can only move it away from the ink. Apple says of
+//! tinted glass that its tones follow the brightness of what is behind it
 //! (<https://developer.apple.com/videos/play/wwdc2025/219/>).
 
 use rune::Color;
@@ -49,9 +49,9 @@ pub const BODY_CONTRAST: f32 = 4.5;
 /// 1.4.11 for graphics (<https://www.w3.org/TR/WCAG22/#non-text-contrast>).
 pub const SYMBOL_CONTRAST: f32 = 3.0;
 
-/// The contrast to aim at, as a share of the promise, so that the promise is kept in the pixels. They
-/// are dithered, rounded to 255 levels, and carry the last of the light from the rim. Together that is
-/// up to two and a half levels, which take 4 percent.
+/// The contrast to aim at, as a share of the promise, so that the promise is kept in the pixels.
+/// They are dithered, rounded to 255 levels, and carry the last of the light from the rim. Together
+/// that is up to two and a half levels, which take 4 percent.
 const SPARE: f32 = 1.04;
 
 /// Density of frosted regular glass. About half of the backdrop is enough to see that something
@@ -503,11 +503,11 @@ impl Glass {
         self
     }
 
-    /// The one of two glasses that suits what is `behind` it: `light` over bright colours and `dark`
-    /// over dark ones.
+    /// The one of two glasses that suits what is `behind` it: `light` over bright colours and
+    /// `dark` over dark ones.
     ///
-    /// Apple's small pieces turn by themselves as the page changes under them, and large ones,
-    /// such as menus, never do (<https://developer.apple.com/videos/play/wwdc2025/219/>). This glass
+    /// Apple's small pieces turn by themselves as the page changes under them, and large ones, such
+    /// as menus, never do (<https://developer.apple.com/videos/play/wwdc2025/219/>). This glass
     /// does not know its backdrop. Where the application does, as with a cover or a page of one
     /// colour, it can choose with this in the view. The change glides, ink and all.
     pub fn suited(light: Self, dark: Self, behind: Color) -> Self {

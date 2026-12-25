@@ -89,12 +89,52 @@ impl<S: 'static> Compositor<S> for GlassCompositor<S> {
     }
 }
 
-/// The same for an app that has a compositor of its own. In its `render`, after
-/// `Frame::prepare_ui`, call [`begin`](Self::begin) once, and [`hook`](Self::hook) in the hook of
-/// `Renderer::draw_with_backdrop`. Its `animating`, `release_gpu` and `trim_caches` pass on to
-/// the methods here. So that the window can open before there is a device, it says yes in
-/// `supports_cpu` and calls [`begin_cpu`](Self::begin_cpu) and [`hook_cpu`](Self::hook_cpu) in
-/// `render_cpu`.
+/// The glass of a window for an app that has a compositor of its own.
+///
+/// In its `render`, after `Frame::prepare_ui`, call [`begin`](Self::begin) once, and
+/// [`hook`](Self::hook) in the hook of `Renderer::draw_with_backdrop`. Its `animating`,
+/// `release_gpu` and `trim_caches` pass on to the methods here.
+///
+/// So that the window can open before there is a device, it says yes in `supports_cpu` and calls
+/// [`begin_cpu`](Self::begin_cpu) and [`hook_cpu`](Self::hook_cpu) in `render_cpu`.
+///
+/// ```no_run
+/// use rune::compose::{CacheTrim, Compositor, Frame};
+/// use rusty_glass::{GlassPass, Stage};
+///
+/// struct App { glass: Stage }
+///
+/// #[derive(Default)]
+/// struct Mine { glass: GlassPass }
+///
+/// impl Compositor<App> for Mine {
+///     fn render(&mut self, frame: &mut Frame<'_, App>) {
+///         let clear = frame.rt.clear_color();
+///         let (device, queue) = (frame.device, frame.queue);
+///         frame.prepare_ui();
+///         let stage = frame.rt.state.glass.clone();
+///         self.glass.begin(&stage, frame);
+///         let glass = &mut self.glass;
+///         frame.ui.draw_with_backdrop(frame.encoder, frame.target, clear, &mut |phase, site| {
+///             if !glass.hook(device, queue, phase, site) {
+///                 // A slot of the app's own.
+///             }
+///         });
+///     }
+///
+///     fn animating(&self) -> bool {
+///         self.glass.animating()
+///     }
+///
+///     fn release_gpu(&mut self) {
+///         self.glass.release_gpu();
+///     }
+///
+///     fn trim_caches(&mut self, trim: CacheTrim) -> bool {
+///         self.glass.trim_caches(trim)
+///     }
+/// }
+/// ```
 #[derive(Default)]
 pub struct GlassPass {
     painter: Painter,
@@ -213,8 +253,9 @@ impl GlassPass {
     }
 }
 
-/// What [`warm`] started. Keep it until the window is closed. The first one that is dropped ends the
-/// work of all, and a later [`warm`] starts none.
+/// What [`warm`] started. Keep it until the window is closed.
+///
+/// The first one that is dropped ends the work of all, and a later [`warm`] starts none.
 #[derive(Debug)]
 #[must_use = "dropped at once, it waits for the work it should have started early"]
 pub struct Warming(());
@@ -228,9 +269,19 @@ impl Drop for Warming {
     }
 }
 
-/// Starts a thread that makes the graphics device and every pipeline of the glass, for the window
-/// to take. Call it first in `main`: while the program reads its files the driver can already
-/// work, and no frame has to wait for a pipeline.
+/// Starts a thread that makes the graphics device and every pipeline of the glass.
+///
+/// The window takes both when it opens. Call it first in `main`: while the program reads its files
+/// the driver can already work, and no frame has to wait for a pipeline.
+///
+/// ```no_run
+/// # fn read_settings() {}
+/// # fn run() {}
+/// // Kept to the end of `main`.
+/// let _warming = rusty_glass::warm();
+/// read_settings();
+/// run();
+/// ```
 ///
 /// The driver keeps what it built on disk, by the text of the shaders. A cold start is one after
 /// an update of the driver or of the glass, not after every new build of the program.

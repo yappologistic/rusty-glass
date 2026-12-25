@@ -30,8 +30,9 @@ pub const fn full(height: f32) -> f32 {
     height * 0.5
 }
 
-/// The radius for something `gap` points inside a box with corners of `outer`, so that both turn
-/// around the same centre. Apple calls such corners concentric
+/// The radius for something `gap` points inside a box with corners of `outer`.
+///
+/// Both then turn around the same centre. Apple calls such corners concentric
 /// (<https://developer.apple.com/documentation/swiftui/geometryproxy/concentriccornerradii>).
 ///
 /// ```

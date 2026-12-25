@@ -12,8 +12,25 @@ pub(crate) const TUNED: f32 = 0.5;
 /// The strength at which glass is frosted: a dense tone over a blurred picture.
 pub(crate) const FROSTED: f32 = 0.25;
 
-/// Conditions the material answers to. Read it in the view with [`Env::of`] and hand it to
-/// [`Stage::set_env`](crate::Stage::set_env).
+/// Conditions the material answers to: what the person asked of the system, and how much glass the
+/// app wants.
+///
+/// Read it in the view with [`Env::of`] and hand it to [`Stage::set_env`](crate::Stage::set_env).
+///
+/// ```
+/// use rune::{Color, Cx};
+/// use rusty_glass::{Env, Stage};
+///
+/// struct App { glass: Stage, amount_of_glass: f32 }
+///
+/// fn set(app: &App, cx: &Cx<App>) {
+///     app.glass.set_env(Env {
+///         // From a slider in the settings. The system's wishes win over it.
+///         strength: app.amount_of_glass,
+///         ..Env::of(cx, Color::BLACK)
+///     });
+/// }
+/// ```
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent answers of the system"
@@ -29,15 +46,16 @@ pub struct Env {
     /// Every piece has a thin outline in its ink and stays the glass it is, for people who want to
     /// see where a control ends. macOS 27 has this as a setting of its own, Show Borders
     /// (<https://developer.apple.com/documentation/swiftui/environmentvalues/accessibilityshowborders>).
-    /// Rune does not ask the system for it, so [`Env::of`] says no and the application may offer it.
+    /// Rune does not ask the system for it, so [`Env::of`] says no and the application may offer
+    /// it.
     pub show_borders: bool,
     /// Glass recedes in a window that is not in use.
     pub focused: bool,
     /// How much glass, from 0 to 1. At 0 it is as solid as with
-    /// [`reduced_transparency`](Self::reduced_transparency). At 0.25 it is frosted: a dense tone over a
-    /// blurred picture. At 0.5 it is liquid, as it was designed: the picture stays sharp, and a
-    /// thick rim bends it and catches light. At 1 it is as clear and bends as much as it can while
-    /// everything on it can still be read. A change glides, and may come with every frame.
+    /// [`reduced_transparency`](Self::reduced_transparency). At 0.25 it is frosted: a dense tone
+    /// over a blurred picture. At 0.5 it is liquid, as it was designed: the picture stays sharp,
+    /// and a thick rim bends it and catches light. At 1 it is as clear and bends as much as it can
+    /// while everything on it can still be read. A change glides, and may come with every frame.
     pub strength: f32,
     /// Colour of the keyboard focus ring. It lies on the page, 2 points outside the glass, so it
     /// is the page's ink and not the glass's. A thin stroke in black or white, whichever is its

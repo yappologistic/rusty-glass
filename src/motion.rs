@@ -78,8 +78,8 @@ impl Value {
     }
 
     /// Advances by `dt` seconds along the exact solution of the damped oscillator, so the result
-    /// does not depend on the frame rate. Within `near` of the target and slow, it lands. Far from 0
-    /// there may be no number that near to the target, and the nearest few will do.
+    /// does not depend on the frame rate. Within `near` of the target and slow, it lands. Far from
+    /// 0 there may be no number that near to the target, and the nearest few will do.
     pub(crate) fn step(&mut self, spring: Spring, dt: f32, near: f32) {
         if self.rests() || dt <= 0.0 {
             return;

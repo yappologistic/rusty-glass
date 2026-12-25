@@ -33,9 +33,10 @@ pub struct Body {
     pub reach: f32,
 }
 
-/// Radius for a corner inside of another one, `gap` from its sides, so that both are drawn round one
-/// centre and the room between them is the same all the way: `outer - gap`. It is never less than
-/// `least`, which keeps a corner far inside from being square.
+/// Radius for a corner inside of another one, `gap` from its sides: `outer - gap`.
+///
+/// Both are then drawn round one centre, and the room between them is the same all the way. It is
+/// never less than `least`, which keeps a corner far inside from being square.
 ///
 /// Glass near the corner of a window or a card should have it
 /// (<https://developer.apple.com/documentation/swiftui/concentricrectangle>), and so should what
@@ -184,6 +185,22 @@ fn hull(p: [f32; 2], a: &Body, b: &Body, normals: [[f32; 2]; 3]) -> Field {
 }
 
 /// The outline of all `bodies` together. `None` when there are none.
+///
+/// ```
+/// use rusty_glass::shape::{Body, union};
+///
+/// let drop = |x: f32| Body {
+///     centre: [x, 0.0],
+///     half: [20.0, 20.0],
+///     radii: [20.0; 4],
+///     reach: 12.0,
+/// };
+/// // Between two drops with 4 points of room between them there is glass: the neck that joins them.
+/// let between = [22.0, 0.0];
+/// assert!(drop(0.0).field(between).distance > 0.0);
+/// let joined = union(between, &[drop(0.0), drop(44.0)]);
+/// assert!(joined.is_some_and(|field| field.distance < 0.0));
+/// ```
 ///
 /// Every pair is joined on its own. What the pairs fill is added with the power 4, which is close
 /// to taking the deepest, without the ridge where one fill ends on a shape and the next begins.
