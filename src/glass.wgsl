@@ -141,58 +141,73 @@ fn field(p: vec2<f32>) -> Field {
     return joined(p, nearest(p));
 }
 
-// Every pair is joined on its own, and what the pairs fill is added with the power 4: where one
-// fill ends on a piece and the next begins, the outline has no ridge. Pairs out of reach, or
-// that cannot come below the nearest piece, are left out early.
+// Every pair is joined on its own. One pair that fills something is all there is to know. What
+// several fill is added with the power 4, so that the outline has no ridge where one fill ends on a
+// piece and the next begins. It is measured from the outline in which every pair is joined over
+// half its reach already: measured from the nearest piece, a crease would stay where two are
+// equally near. Pairs out of reach, or that cannot come below the nearest piece, are left out early.
 fn joined(p: vec2<f32>, first: Field) -> Field {
     let count = min(u32(g.count), MAX);
     if (count < 2u) { return first; }
-    let best = vec3(first.d, first.n);
-    let lead = first.lead;
     var longest = 0.0;
     for (var i = 0u; i < count; i++) { longest = max(longest, g.shapes[i].fx.x); }
     if (longest < 0.5) { return first; }
-    var sum = 0.0;
-    var weight = 0.0;
-    var turn = vec2(0.0);
-    for (var i = 0u; i < count; i++) {
-        // This far from the nearest piece it neither joins it nor comes below it with another.
-        if (each[i].x >= best.x + longest) { continue; }
-        for (var j = i + 1u; j < count; j++) {
-            let reach = max(g.shapes[i].fx.x, g.shapes[j].fx.x);
-            let gap = abs(each[i].x - each[j].x);
-            let swap = each[j].x < each[i].x;
-            let near_d = min(each[i].x, each[j].x);
-            // The deepest fill is a third of the reach.
-            if (reach < 0.5 || gap >= reach || near_d - reach / 3.0 >= best.x) { continue; }
-            let pair = join(p, select(i, j, swap), select(j, i, swap),
-                select(each[i], each[j], swap), select(each[j], each[i], swap), reach);
-            let fill = best.x - pair.x;
-            if (fill > 0.0) {
-                let cube = fill * fill * fill;
-                sum += cube * fill;
+    var from = first.d;
+    var slope = first.n;
+    // First over half the reach, then, if there are several, over all of it.
+    for (var round = 0u; round < 2u; round++) {
+        var sum = 0.0;
+        var weight = 0.0;
+        var turn = vec2(0.0);
+        var found = 0u;
+        var only = 0.0;
+        for (var i = 0u; i < count; i++) {
+            // This far from the nearest piece it neither joins it nor comes below it with another.
+            if (each[i].x >= first.d + longest) { continue; }
+            for (var j = i + 1u; j < count; j++) {
+                let reach = max(g.shapes[i].fx.x, g.shapes[j].fx.x);
+                let gap = abs(each[i].x - each[j].x);
+                let near_d = min(each[i].x, each[j].x);
+                // The deepest fill is a third of the reach.
+                if (reach < 0.5 || gap >= reach || near_d - reach / 3.0 >= first.d) { continue; }
+                let swap = each[j].x < each[i].x;
+                let pair = join(p, select(i, j, swap), select(j, i, swap),
+                    select(each[i], each[j], swap), select(each[j], each[i], swap), reach);
+                let whole = first.d - pair.whole;
+                if (whole <= 0.0) { continue; }
+                found += 1u;
+                only = pair.whole;
+                let fill = max(from - select(pair.eased, pair.whole, round == 1u), 0.0);
+                sum += fill * fill * fill * fill;
+                let cube = whole * whole * whole;
                 weight += cube;
-                turn += cube * (pair.yz - best.yz);
+                turn += cube * (pair.slope - first.n);
             }
         }
+        if (found == 0u) { return first; }
+        // The mean of what the pairs say, where the exact gradient of the sum would add them up:
+        // along an edge that three pieces share it would lean to one side, and then at once to the
+        // other.
+        slope = first.n + turn / max(weight, 1e-12);
+        if (found == 1u) { return Field(only, slope, first.lead); }
+        from -= sqrt(sqrt(sum));
     }
-    if (sum <= 0.0) { return Field(best.x, best.yz, lead); }
-    // The mean of what the pairs say, where the exact gradient of the sum would add them up: along
-    // an edge that three pieces share it would lean to one side, and then at once to the other.
-    return Field(best.x - sqrt(sqrt(sum)), best.yz + turn / max(weight, 1e-12), lead);
+    return Field(from, slope, first.lead);
 }
 
-// Joins piece `ia`, which is the nearer one, with `ib`: distance, then gradient.
-fn join(p: vec2<f32>, ia: u32, ib: u32, da: vec3<f32>, db: vec3<f32>, reach: f32) -> vec3<f32> {
+struct Pair {
+    eased: f32,              // distance, joined over half the reach
+    whole: f32,              // and over all of it
+    slope: vec2<f32>,        // about the gradient of that
+}
+
+// Joins piece `ia`, which is the nearer one, with `ib`.
+fn join(p: vec2<f32>, ia: u32, ib: u32, da: vec3<f32>, db: vec3<f32>, reach: f32) -> Pair {
     let a = g.shapes[ia];
     let b = g.shapes[ib];
     let near = 1.0 - (db.x - da.x) / reach;
-    // Close to the gradient of the filled field. The exact one goes with the root of `near`: it
-    // turns so fast where the fill begins that the lens would fold the picture there.
-    let slope = mix(da.yz, db.yz, 0.5 * near);
     // A direction to look for the hull in.
     let across = unit(mix(da.yz, db.yz, 0.5 * sqrt(near)));
-    let filled = da.x - near * sqrt(near) * reach / 3.0;
     // The convex hull of the pair holds the fill back. Its distance is the largest over all lines
     // that have both on one side. On a flat side `across` does not say which corners the common
     // tangent touches, so the corners mirrored on either axis are tried as well.
@@ -205,17 +220,29 @@ fn join(p: vec2<f32>, ia: u32, ib: u32, da: vec3<f32>, db: vec3<f32>, reach: f32
         tangent(corner_of(a, tall), corner_of(b, tall), tall),
         vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
     );
-    var hull = -1e6;
-    var hull_n = da.yz;
+    var hull = vec3(-1e6, da.yz);
     for (var t = 0u; t < 10u; t++) {
         let v = lines[t];
         let far = dot(p, v) - max(reach_along(a, v), reach_along(b, v));
-        if (far > hull) { hull = far; hull_n = v; }
+        if (far > hull.x) { hull = vec3(far, v); }
     }
+    // Close to the gradient of the filled field. The exact one goes with the root of `near`: it
+    // turns so fast where the fill begins that the lens would fold the picture there.
+    let slope = mix(da.yz, db.yz, 0.5 * near);
+    let filled = da.x - near * sqrt(near) * reach / 3.0;
+    let half = max(1.0 - (db.x - da.x) / (EASED * reach), 0.0);
+    let eased = da.x - half * sqrt(half) * EASED * reach / 3.0;
     // Where fill and hull take over from each other the lens turns over a few points.
     let ease = 4.0 * g.scale;
-    return vec3(min(max(filled, hull), da.x), mix(slope, hull_n, smoothstep(-ease, ease, hull - filled)));
+    return Pair(
+        min(max(eased, hull.x), da.x),
+        min(max(filled, hull.x), da.x),
+        mix(slope, hull.yz, smoothstep(-ease, ease, hull.x - filled)),
+    );
 }
+
+// Share of the reach over which pairs are joined before the fills of several are added up.
+const EASED: f32 = 0.5;
 
 // ---- Material ----
 

@@ -17,8 +17,14 @@
 //! With the tangent the held field is continuous and has slope 1, so it can be antialiased and
 //! shaded as it is.
 //!
-//! Pairs are joined one at a time. The outline of three is unbroken, but where they meet in one
-//! place a fine crease can stay in it.
+//! # More than two
+//!
+//! Pairs are joined one at a time, and what they fill is added up. What it is added to matters: the
+//! distance to the nearest shape has a crease wherever two are equally near. One pair alone fills
+//! it exactly. Two pairs that meet there would fill it a little too far, and a fine line would stay
+//! in the outline. So the fills are measured from an outline in which every pair is joined over
+//! half its reach already. Between two shapes that has no crease, and for one pair it changes
+//! nothing.
 
 /// An axis-aligned box with four corner radii.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -206,12 +212,30 @@ fn hull(p: [f32; 2], a: &Body, b: &Body, normals: [[f32; 2]; 3]) -> Field {
 /// Every pair is joined on its own. What the pairs fill is added with the power 4, which is close
 /// to taking the deepest, without the ridge where one fill ends on a shape and the next begins.
 /// Two shapes join when either of them reaches. The order of `bodies` does not matter.
+///
+/// In the very middle between two shapes the distance is level and grows in no direction. The
+/// normal there is that of the nearest shape.
 pub fn union(p: [f32; 2], bodies: &[Body]) -> Option<Field> {
+    let joined = joined(p, bodies)?;
+    let [x, y] = joined.normal;
+    let length = x.hypot(y);
+    if length > 1e-4 {
+        return Some(Field {
+            normal: [x / length, y / length],
+            ..joined
+        });
+    }
+    let least = |a: Field, b: Field| if b.distance < a.distance { b } else { a };
+    let normal = bodies.iter().map(|b| b.field(p)).reduce(least)?.normal;
+    Some(Field { normal, ..joined })
+}
+
+/// The same with the gradient for a normal: shorter than 1 where the distance is nearly level.
+pub(crate) fn joined(p: [f32; 2], bodies: &[Body]) -> Option<Field> {
     let fields: Vec<(&Body, Field)> = bodies.iter().map(|b| (b, b.field(p))).collect();
     let least = |a: Field, b: Field| if b.distance < a.distance { b } else { a };
     let alone = fields.iter().map(|(_, field)| *field).reduce(least)?;
-    let mut sum = 0.0;
-    let mut turn = [0.0; 2];
+    let mut pairs = Vec::new();
     for (index, first) in fields.iter().enumerate() {
         for second in fields.iter().skip(index + 1) {
             let (near, far) = if first.1.distance <= second.1.distance {
@@ -219,53 +243,87 @@ pub fn union(p: [f32; 2], bodies: &[Body]) -> Option<Field> {
             } else {
                 (second, first)
             };
-            let Some(pair) = join(p, near, far) else {
-                continue;
-            };
-            let fill = (alone.distance - pair.distance).max(0.0);
-            sum += fill.powi(4);
-            turn[0] += fill.powi(3) * (pair.normal[0] - alone.normal[0]);
-            turn[1] += fill.powi(3) * (pair.normal[1] - alone.normal[1]);
+            let pair = join(p, near, far);
+            pairs.extend(pair.filter(|[_, whole]| whole.distance < alone.distance));
         }
     }
-    if sum <= 0.0 {
-        return Some(alone);
-    }
-    let fill = sum.sqrt().sqrt();
-    Some(Field {
-        distance: alone.distance - fill,
-        normal: [
-            alone.normal[0] + turn[0] / fill.powi(3),
-            alone.normal[1] + turn[1] / fill.powi(3),
-        ],
+    Some(match pairs.as_slice() {
+        [] => alone,
+        [[_, whole]] => *whole,
+        _ => {
+            let eased = fill(alone, pairs.iter().map(|[eased, _]| *eased));
+            fill(eased, pairs.iter().map(|[_, whole]| *whole))
+        }
     })
 }
 
-/// The field of two shapes that reach each other.
-fn join(p: [f32; 2], (a, first): &(&Body, Field), (b, second): &(&Body, Field)) -> Option<Field> {
+/// Adds up what `pairs` fill below `from`. The normal is the gradient, whatever its length.
+fn fill(from: Field, pairs: impl Iterator<Item = Field>) -> Field {
+    let mut sum = 0.0;
+    let mut turn = [0.0; 2];
+    for pair in pairs {
+        let fill = (from.distance - pair.distance).max(0.0);
+        let cube = fill * fill * fill;
+        sum += cube * fill;
+        turn[0] += cube * (pair.normal[0] - from.normal[0]);
+        turn[1] += cube * (pair.normal[1] - from.normal[1]);
+    }
+    let fill = sum.sqrt().sqrt();
+    let cube = fill * fill * fill;
+    // Less than any pixel shows.
+    if cube <= 1e-12 {
+        return from;
+    }
+    Field {
+        distance: from.distance - fill,
+        normal: [
+            from.normal[0] + turn[0] / cube,
+            from.normal[1] + turn[1] / cube,
+        ],
+    }
+}
+
+/// The fields of two shapes that reach each other, joined over half the reach and over all of it.
+/// The normals are gradients: short where the distance is nearly level.
+fn join(
+    p: [f32; 2],
+    (a, first): &(&Body, Field),
+    (b, second): &(&Body, Field),
+) -> Option<[Field; 2]> {
     let reach = a.reach.max(b.reach);
     let gap = second.distance - first.distance;
     if reach < 0.5 || gap >= reach {
         return None;
     }
-    let near = 1.0 - gap / reach;
     // The gradient of the filled field, exactly.
-    let share = 0.5 * near.sqrt();
-    let across = unit([
-        first.normal[0] * (1.0 - share) + second.normal[0] * share,
-        first.normal[1] * (1.0 - share) + second.normal[1] * share,
-    ]);
-    let filled = first.distance - near * near.sqrt() * reach * FILL;
-    let hull = hull(p, a, b, [first.normal, second.normal, across]);
-    Some(Field {
-        distance: filled.max(hull.distance).min(first.distance),
-        normal: if hull.distance > filled {
-            hull.normal
+    let slope = |near: f32| {
+        let share = 0.5 * near.sqrt();
+        [
+            first.normal[0] * (1.0 - share) + second.normal[0] * share,
+            first.normal[1] * (1.0 - share) + second.normal[1] * share,
+        ]
+    };
+    let whole = slope(1.0 - gap / reach);
+    let hull = hull(p, a, b, [first.normal, second.normal, unit(whole)]);
+    Some([EASED * reach, reach].map(|reach| {
+        let near = (1.0 - gap / reach).max(0.0);
+        let filled = first.distance - near * near.sqrt() * reach * FILL;
+        if filled < hull.distance {
+            Field {
+                distance: hull.distance.min(first.distance),
+                normal: hull.normal,
+            }
         } else {
-            across
-        },
-    })
+            Field {
+                distance: filled,
+                normal: slope(near),
+            }
+        }
+    }))
 }
+
+/// Share of the reach over which pairs are joined before the fills of several are added up.
+const EASED: f32 = 0.5;
 
 /// Deepest fill of a notch, as a share of the reach, for a fill that goes with the power 1.5 of
 /// nearness. A third is the one value for which the two sides meet without a corner, since the

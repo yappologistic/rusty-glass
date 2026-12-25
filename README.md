@@ -337,7 +337,6 @@ its numbers only with others from the same computer.
 - A group shows at most 16 pieces as glass. Any more are painted opaque.
 - `NavigationBar` and `Segments` cannot see that a window is read from right to left. Tell them with
   `right_to_left`. All other components turn by themselves.
-- Where three pieces join in one place, a crease one pixel wide can stay in the outline.
 - Light glass stays light and dark glass dark, whatever is behind them. On a page that is its
   opposite it takes more of its tone. Where the app knows the colour behind, `Glass::suited`
   chooses.

@@ -195,7 +195,7 @@ fn nearest<'a>(
     let (first, shape) = found?;
     let joins = bounds.reach >= 0.5 && second - first.distance < bounds.reach;
     let field = if joins {
-        shape::union(p, near.get(..count)?)?
+        shape::joined(p, near.get(..count)?)?
     } else {
         first
     };
