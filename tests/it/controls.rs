@@ -1,6 +1,6 @@
 //! What each component looks like and does in the states that `components.rs` does not go through.
 
-use rune::{Color, Direction, El, ElementInfo, Key, KeyEvent, Mods, TouchPhase};
+use rune::{Color, Cx, Direction, El, ElementInfo, Key, KeyEvent, Mods, TouchPhase};
 use rusty_glass::components::{
     Button, ButtonGroup, Fab, IconButton, Menu, MenuItem, SearchBar, Segments, Size, Slider,
     SplitButton, Switch, Toolbar, Width, tooltip,
@@ -8,6 +8,7 @@ use rusty_glass::components::{
 use rusty_glass::material3::{Role, Seed};
 
 use crate::components::{SIGN, click, click_at, focused, key, log, note, page, rect, rig, scheme};
+use crate::history::Bare;
 use crate::rig::{Rig, State, contrast};
 
 /// How much more blue than green there is: the scheme of these tests is violet.
@@ -297,25 +298,29 @@ fn a_long_menu_scrolls_to_what_the_keys_reach() {
 fn every_line_of_a_menu_can_be_reached_in_any_room() {
     const ROOMS: [f32; 8] = [f32::NAN, -9.0, 0.0, 60.0, 90.0, 137.0, 400.0, f32::INFINITY];
     for (index, room) in ROOMS.into_iter().enumerate() {
-        let view = |state: &State| chapters_in(state, ROOMS[state.page]);
-        let Some(mut rig) = rig(view, |state| state.page = index) else {
-            return;
+        let state = State {
+            page: index,
+            ..State::default()
         };
-        key(&mut rig, Key::Tab);
-        key(&mut rig, Key::Enter);
-        rig.settle();
-        let high = panel(&rig)[3];
-        assert!(high >= 48.0 && (high <= room.max(48.0)), "{high} in {room}");
-        key(&mut rig, Key::Home);
+        let view = |state: &State, _: &mut Cx<State>| chapters_in(state, ROOMS[state.page]);
+        let mut rig = Bare::new(state, view, |state| &state.glass);
+        rig.rest();
+        for pressed in [Key::Tab, Key::Enter] {
+            rig.key(pressed);
+            rig.rest();
+        }
+        let all = rig.runtime.elements();
+        let panel = all.iter().find(|el| el.path.ends_with("/menu")).unwrap();
+        let [_, top, _, high] = panel.rect;
+        assert!(high >= 48.0 && high <= room.max(48.0), "{high} in {room}");
+        rig.key(Key::Home);
         for name in CHAPTERS {
-            rig.frames(40);
-            assert_eq!(focused(&rig).as_deref(), Some(name));
-            let seen = in_sight(&rig);
-            assert!(
-                seen.iter().any(|seen| seen == name),
-                "{name} in {room}: {seen:?}"
-            );
-            key(&mut rig, Key::Down);
+            rig.rest();
+            assert_eq!(crate::audit::focused(&rig).as_deref(), Some(name));
+            let [_, y, _, h] = crate::audit::rect(&rig, "menuitemradio", name);
+            let whole = y >= top - 0.1 && y + h <= top + high + 0.1;
+            assert!(whole, "{name} in {room}: {y} {h} in {top} {high}");
+            rig.key(Key::Down);
         }
     }
 }
