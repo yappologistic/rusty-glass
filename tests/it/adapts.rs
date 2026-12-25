@@ -194,17 +194,18 @@ fn one_that_was_away_comes_back_in_the_glass_of_the_new_page() {
         settle(&mut rig);
         rig.stepper
             .update(move |s, _| (s.out, s.page) = (true, new));
-        let mut frames = 0;
-        for frame in 0..60 {
+        // Dark glass darkens a white page and light glass lights a black one, each more than the
+        // right one does.
+        let mut film = vec![];
+        for _ in 0..60 {
             rig.frames(1);
-            // Dark glass darkens a white page and light glass lights a black one.
             let level = rig.picture().level(120.0, 48.0);
-            let off = if new == 0 { 255.0 - level } else { level };
-            assert!(off < 90.0, "from {old}, frame {frame}: {level}");
-            frames += usize::from(rig.moving());
+            film.push(if new == 0 { 255.0 - level } else { level });
         }
+        assert!(!rig.moving(), "it still moves after {} frames", film.len());
+        let most = film.iter().copied().fold(0.0, f32::max);
+        assert!(most <= film[59] + 3.0, "from {old}: {film:?}");
         assert_eq!(dark(ink(&rig)), new == 0);
-        assert!(frames < 60, "it still moves after {frames} frames");
     }
 }
 
