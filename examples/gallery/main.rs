@@ -13,12 +13,14 @@ mod covers;
 mod icons;
 mod leaves;
 mod parts;
+mod sheets;
 mod wall;
 
 use rune::{App, AppSpec, Color, Cx, Direction, El, Key, KeyEvent, Tx};
 use rusty_glass::material3::{Scheme, Seed, WindowClass};
 use rusty_glass::{Edge, Env, GlassCompositor, Stage, scroll_edge};
 
+use sheets::Sheet;
 use wall::{Pictures, Wall};
 
 /// Between the edge of the window and what floats at it.
@@ -38,6 +40,7 @@ enum Page {
     App,
     Banner,
     Sizes,
+    Sheet(Sheet),
 }
 
 #[expect(
@@ -70,7 +73,31 @@ struct State {
 }
 
 impl Default for State {
+    /// Words behind the arguments change the look of any scene: `dark`, `white`, `black`,
+    /// `leaves`, `solid`, `clear`, `contrast`, `borders`, `still` and `backward`.
     fn default() -> Self {
+        let mut state = Self::fresh();
+        for word in rune::tooling::extra_args() {
+            match word.as_str() {
+                "dark" => state.dark = true,
+                "white" => state.wall = Wall::Plain(1.0),
+                "black" => state.wall = Wall::Plain(0.0),
+                "leaves" => state.wall = Wall::Leaves,
+                "solid" => state.strength = 0.0,
+                "clear" => state.strength = 1.0,
+                "contrast" => state.contrast = true,
+                "borders" => state.borders = true,
+                "still" => state.still = true,
+                "backward" => state.backward = true,
+                _ => {}
+            }
+        }
+        state
+    }
+}
+
+impl State {
+    fn fresh() -> Self {
         Self {
             glass: Stage::new(),
             pictures: Pictures::new(),
@@ -130,6 +157,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         }
         Page::App => wide(window, state, &scheme),
         Page::Banner => banner(window, state, &scheme),
+        Page::Sheet(sheet) => window.child(sheets::sheet(sheet, state, &scheme)),
         Page::Sizes => window.child(middle(parts::sizes(state, &scheme))),
     }
 }
@@ -204,10 +232,6 @@ fn banner(window: El, state: &State, scheme: &Scheme) -> El {
 }
 
 fn key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
-    if event.key == Key::Escape && state.panel {
-        state.panel = false;
-        return true;
-    }
     let Key::Text(text) = &event.key else {
         return false;
     };
@@ -277,6 +301,17 @@ fn main() {
                 s.page = Page::Sizes;
                 s.wall = Wall::Leaves;
                 s.dark = true;
+            }),
+            ("buttons", |s| s.page = Page::Sheet(Sheet::Buttons)),
+            ("controls", |s| s.page = Page::Sheet(Sheet::Controls)),
+            ("places", |s| s.page = Page::Sheet(Sheet::Places)),
+            ("menus", |s| {
+                s.page = Page::Sheet(Sheet::Menus);
+                s.more = true;
+            }),
+            ("messages", |s| {
+                s.page = Page::Sheet(Sheet::Messages);
+                s.create = true;
             }),
             ("right-to-left", |s| {
                 hero(s);

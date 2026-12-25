@@ -291,7 +291,14 @@ fn appearance(state: &State, scheme: &Scheme, group: &mut Group) -> El {
         .child(line("Less motion", still.on(&ground)))
         .child(line("Glass", amount.on(&ground)))
         .child(seeds);
-    piece.child(content).el()
+    let panel = piece.child(content).el();
+    if !state.panel {
+        return panel;
+    }
+    panel
+        .role("dialog")
+        .label("Appearance")
+        .modal(true, |state: &mut State| state.panel = false)
 }
 
 /// Every size of the buttons, and a toolbar that stands.

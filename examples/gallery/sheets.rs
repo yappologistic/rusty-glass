@@ -1,0 +1,343 @@
+//! One sheet for each family of components, with every state that needs no pointer and the odd
+//! cases beside the usual ones: long words, one choice and many, little room.
+
+use rune::El;
+use rusty_glass::components::{
+    Button, Fab, IconButton, Menu, MenuItem, NavigationBar, NavigationRail, Segments, Size, Slider,
+    Snackbar, Switch, Toolbar, Width,
+};
+use rusty_glass::material3::{Role, Scheme};
+
+use crate::{State, icons, parts};
+
+/// What a sheet shows.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Sheet {
+    Buttons,
+    Controls,
+    Places,
+    Menus,
+    Messages,
+}
+
+const LONG: &str = "Benachrichtigungseinstellungen";
+
+pub(crate) fn sheet(sheet: Sheet, state: &State, scheme: &Scheme) -> El {
+    let lines = match sheet {
+        Sheet::Buttons => buttons(state, scheme),
+        Sheet::Controls => controls(state, scheme),
+        Sheet::Places => places(state, scheme),
+        Sheet::Menus => menus(state, scheme),
+        Sheet::Messages => messages(state, scheme),
+    };
+    rune::col()
+        .absolute(40.0, 40.0)
+        .gap(24.0)
+        .items_start()
+        .children(lines)
+}
+
+fn nothing(_: &mut State) {}
+
+fn line() -> El {
+    rune::row().gap(16.0).items_center()
+}
+
+/// The states of a button that a view decides: a function of its number.
+fn states() -> [&'static str; 6] {
+    ["rest", "off", "on", "square", "square on", "disabled"]
+}
+
+fn icon_button<'a>(scheme: &'a Scheme, key: &str, state: &str) -> IconButton<'a> {
+    let button = IconButton::new(
+        scheme,
+        &format!("{key} {state}"),
+        &icons::HEART_LINE,
+        "Like",
+    )
+    .icon_checked(&icons::HEART)
+    .on_press(nothing);
+    match state {
+        "off" => button.checked(false),
+        "on" => button.checked(true),
+        "square" => button.square(),
+        "square on" => button.square().checked(true),
+        "disabled" => button.disabled(true),
+        _ => button,
+    }
+}
+
+fn button<'a>(scheme: &'a Scheme, key: &str, state: &str) -> Button<'a> {
+    let button = Button::new(scheme, &format!("{key} {state}"), "Follow")
+        .icon(&icons::PLUS)
+        .on_press(nothing);
+    match state {
+        "off" => button.checked(false),
+        "on" => button.checked(true),
+        "square" => button.square(),
+        "square on" => button.square().checked(true),
+        "disabled" => button.disabled(true),
+        _ => button,
+    }
+}
+
+const ROLES: [(&str, Role); 5] = [
+    ("surface", Role::Surface),
+    ("primary", Role::Primary),
+    ("tonal", Role::SecondaryContainer),
+    ("tertiary", Role::TertiaryContainer),
+    ("error", Role::Error),
+];
+
+fn buttons(state: &State, scheme: &Scheme) -> Vec<El> {
+    let mut lines = vec![];
+    for (name, role) in ROLES {
+        let mut group = state.glass.group(name);
+        let mut content = line();
+        for each in states() {
+            content = content.child(
+                icon_button(scheme, name, each)
+                    .color(role)
+                    .size(Size::Medium)
+                    .el(&mut group),
+            );
+        }
+        for each in ["rest", "off", "on", "disabled"] {
+            content = content.child(
+                button(scheme, &format!("{name} words"), each)
+                    .color(role)
+                    .el(&mut group),
+            );
+        }
+        lines.push(group.el(content));
+    }
+    let mut group = state.glass.group("odd");
+    let content = line()
+        .child(
+            Button::new(scheme, "long", LONG)
+                .size(Size::Medium)
+                .on_press(nothing)
+                .el(&mut group),
+        )
+        .child(
+            Button::new(scheme, "short", "OK")
+                .size(Size::ExtraSmall)
+                .on_press(nothing)
+                .el(&mut group),
+        )
+        .child(
+            rune::row().w(160.0).child(
+                Button::new(scheme, "tight", LONG)
+                    .icon(&icons::PLUS)
+                    .on_press(nothing)
+                    .el(&mut group),
+            ),
+        )
+        .children([Width::Narrow, Width::Uniform, Width::Wide].map(|width| {
+            IconButton::new(scheme, &format!("{width:?}"), &icons::PLAY, "Play")
+                .size(Size::Large)
+                .width(width)
+                .on_press(nothing)
+                .el(&mut group)
+        }));
+    lines.push(group.el(content));
+    lines
+}
+
+fn controls(state: &State, scheme: &Scheme) -> Vec<El> {
+    let mut lines = vec![];
+    for (name, role) in ROLES {
+        let mut group = state.glass.group(name);
+        let mut bar = Toolbar::new(scheme, name, name);
+        for each in states() {
+            bar = bar.item(icon_button(scheme, name, each).color(role));
+        }
+        for each in ["rest", "on", "disabled"] {
+            let words = button(scheme, &format!("{name} words"), each).color(role);
+            bar = bar.child(|ground| words.on(ground));
+        }
+        let bar = bar.el(&mut group);
+        lines.push(group.el(rune::row().child(bar)));
+    }
+    for (key, value, step, disabled) in [
+        ("slider", state.volume, None, false),
+        (
+            "steps",
+            (state.volume * 5.0).round() / 5.0,
+            Some(0.2),
+            false,
+        ),
+        ("ends", 0.0, None, false),
+        ("full", 1.0, Some(0.25), false),
+        ("greyed", 0.4, Some(0.2), true),
+    ] {
+        let mut group = state.glass.group(key);
+        let mut slider = Slider::new(key, key, value)
+            .width(280.0)
+            .disabled(disabled)
+            .on_change(|state: &mut State, volume, _| state.volume = volume);
+        if let Some(step) = step {
+            slider = slider.step(step);
+        }
+        let switches = [true, false].map(|on| {
+            Switch::new(&format!("{key} {on}"), "Switch", on == state.liked)
+                .disabled(disabled)
+                .on_press(|state: &mut State| state.liked = !state.liked)
+        });
+        let mut bar = Toolbar::new(scheme, key, key)
+            .child(|ground| rune::row().px(8.0).child(slider.on(ground)));
+        for switch in switches {
+            bar = bar.child(|ground| switch.on(ground));
+        }
+        let bar = bar.el(&mut group);
+        lines.push(group.el(rune::row().child(bar)));
+    }
+    lines
+}
+
+fn places(state: &State, scheme: &Scheme) -> Vec<El> {
+    let mut lines = vec![];
+    let names = ["Home", "Search", "Albums", LONG, "You", "Radio", "More"];
+    let signs = [
+        &icons::HOME_LINE,
+        &icons::SEARCH,
+        &icons::DISC_LINE,
+        &icons::HEART_LINE,
+        &icons::PERSON_LINE,
+        &icons::SOUND,
+        &icons::MORE,
+    ];
+    let mut content = line();
+    for count in [1, 3, 5] {
+        let mut group = state.glass.group(&format!("bar {count}"));
+        let mut bar =
+            NavigationBar::new(scheme, "bar", "Places", state.place).right_to_left(state.backward);
+        for (name, icon) in names.into_iter().zip(signs).take(count) {
+            bar = bar.item(icon, icon, name);
+        }
+        let bar = bar.on_choose(&mut group, |state: &mut State, place, _| {
+            state.place = place;
+        });
+        content = content.child(group.el(rune::row().child(bar)));
+    }
+    lines.push(content);
+    for (key, names, width) in [
+        ("two", &["Day", "Week"][..], 96.0),
+        ("five", &["New", "Played", "Liked", "Mine", "All"][..], 72.0),
+        ("long", &[LONG, "Kurz", LONG][..], 140.0),
+        ("one", &["Alone"][..], 96.0),
+    ] {
+        let mut group = state.glass.group(key);
+        let mut spans = Segments::new(scheme, key, key, state.span)
+            .item_width(width)
+            .right_to_left(state.backward);
+        for (index, name) in names.iter().enumerate() {
+            spans = if index == 1 {
+                spans.icon_item(&icons::LIST, *name)
+            } else {
+                spans.item(*name)
+            };
+        }
+        let spans = spans.on_choose(&mut group, |state: &mut State, span, _| state.span = span);
+        lines.push(group.el(rune::row().child(spans)));
+    }
+    let mut group = state.glass.group("rail");
+    let mut rail = NavigationRail::new(scheme, "rail", "Places", state.place);
+    for (name, icon) in names.into_iter().zip(signs).take(4) {
+        rail = rail.item(icon, icon, name);
+    }
+    let rail = rail.on_choose(&mut group, |state: &mut State, place, _| {
+        state.place = place;
+    });
+    lines.push(group.el(rune::row().child(rail)));
+    lines
+}
+
+fn menus(state: &State, scheme: &Scheme) -> Vec<El> {
+    let mut group = state.glass.group("menus");
+    let button = |key: &str| {
+        IconButton::new(scheme, key, &icons::MORE, "More")
+            .size(Size::Medium)
+            .on_press(|state: &mut State| state.more = !state.more)
+    };
+    let menu = |key: &str| {
+        Menu::new(
+            scheme,
+            &format!("{key} menu"),
+            button(key),
+            state.more && !state.panel,
+        )
+        .at_start()
+        .on_choose(|state: &mut State, place, _| state.place = place)
+        .on_dismiss(|state: &mut State| state.more = false)
+    };
+    let plain = menu("plain")
+        .item(MenuItem::new("Rename").hint("F2"))
+        .item(MenuItem::new("Move").disabled(true))
+        .item(MenuItem::new(LONG).hint("Ctrl+Shift+B"))
+        .item(MenuItem::new("Delete").apart())
+        .el(&mut group);
+    let icons = menu("icons")
+        .item(
+            MenuItem::new("Albums")
+                .icon(&icons::DISC)
+                .checked(state.place == 0),
+        )
+        .item(MenuItem::new("Songs").checked(state.place == 1).hint("S"))
+        .item(
+            MenuItem::new("Lists")
+                .icon(&icons::LIST)
+                .checked(state.place == 2)
+                .disabled(true),
+        )
+        .item(MenuItem::new("Refresh").apart().hint("R"))
+        .el(&mut group);
+    let mut long = menu("long").max_height(264.0);
+    for index in 0..9 {
+        let name = format!("Chapter {}", index + 1);
+        long = long.item(MenuItem::new(name).checked(state.place == index));
+    }
+    let long = long.el(&mut group);
+    let mut up = menu("up").above();
+    for (icon, name) in [(&icons::LIST, "Queue"), (&icons::DISC, "Album")] {
+        up = up.item(MenuItem::new(name).icon(icon));
+    }
+    let up = up.el(&mut group);
+    let row = || line().items_start();
+    let all = rune::col()
+        .gap(32.0)
+        .child(row().child(plain).child(icons))
+        .child(row().child(long).child(up));
+    vec![group.el(all)]
+}
+
+fn messages(state: &State, scheme: &Scheme) -> Vec<El> {
+    let mut lines = vec![];
+    let long = "The conversation was moved to the archive, and can be found there for thirty days";
+    for (key, words, action, close, width) in [
+        ("plain", "Saved", None, false, 344.0),
+        ("answer", "Added to the queue", Some("Undo"), true, 344.0),
+        ("long", long, Some("Undo"), true, 344.0),
+        ("german", long, Some("Rückgängig machen"), false, 344.0),
+        ("narrow", long, Some("Undo"), true, 240.0),
+    ] {
+        let mut group = state.glass.group(key);
+        let mut message = Snackbar::new(scheme, key, words, true).width(width);
+        if let Some(action) = action {
+            message = message.action(action, nothing);
+        }
+        if close {
+            message = message.dismiss("Dismiss", nothing);
+        }
+        let message = message.el(&mut group);
+        lines.push(group.el(rune::row().child(message)));
+    }
+    let mut group = state.glass.group("fabs");
+    let fab = Fab::new(scheme, "fab", &icons::EDIT, LONG)
+        .extended()
+        .on_press(nothing)
+        .el(&mut group);
+    lines.push(group.el(rune::row().child(fab)));
+    lines.push(parts::create(state, scheme));
+    lines
+}
