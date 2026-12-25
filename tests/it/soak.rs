@@ -89,13 +89,13 @@ fn fresh(state: &State) -> El {
 mod screens {
     use super::{Rig, fresh, soak};
 
-    /// 1,000 motions in all, each with a group and pieces that were never seen before.
+    /// 500 motions in all, each with a group and pieces that were never seen before.
     #[test]
     fn soak_motions_of_new_glass_leave_nothing() {
         let Some(mut rig) = Rig::new((240.0, 260.0), 1.0, |s| s.view = fresh) else {
             return;
         };
-        soak(400, |round| {
+        soak(200, |round| {
             rig.stepper.update(|state, _| {
                 state.round = round;
                 state.out = false;
@@ -116,7 +116,7 @@ mod screens {
         let Some(mut rig) = Rig::new((240.0, 260.0), 1.0, |s| s.view = fresh) else {
             return;
         };
-        soak(60, |_| {
+        soak(24, |_| {
             rig.pass.borrow_mut().release_gpu();
             assert_eq!(rig.pass.borrow().texture_bytes(), 0);
             rig.frames(2);

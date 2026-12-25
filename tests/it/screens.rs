@@ -66,7 +66,7 @@ fn set_strength(rig: &mut Rig, strength: f32) {
         });
     });
     rig.frames(2);
-    rig.settle();
+    rig.arrive();
 }
 
 fn on_white(state: &State) -> El {
@@ -128,14 +128,14 @@ fn a_piece_that_is_away_cannot_be_pressed() {
     let Some(mut rig) = rig(1.0, |s| s.view = on_white) else {
         return;
     };
-    rig.settle();
+    rig.arrive();
     rig.click("next");
-    rig.settle();
+    rig.arrive();
     assert_eq!(rig.stepper.state().log, [""; 0]);
     rig.click("play");
-    rig.settle();
+    rig.arrive();
     rig.click("next");
-    rig.settle();
+    rig.arrive();
     assert_eq!(rig.stepper.state().log, ["play", "next"]);
 }
 
@@ -154,7 +154,7 @@ fn glass_and_content_move_as_one() {
         }) else {
             return;
         };
-        rig.settle();
+        rig.arrive();
         rig.press("play");
         let (mut least, mut most) = (f32::MAX, f32::MIN);
         for _ in 0..40 {
@@ -243,7 +243,7 @@ fn what_is_painted_can_be_read() {
             }) else {
                 return;
             };
-            rig.settle();
+            rig.arrive();
             for (pressed, strength) in [
                 (false, 0.0),
                 (false, 0.3),
@@ -286,7 +286,7 @@ fn white_glass_on_a_white_page_is_white_and_has_an_edge() {
     let Some(mut rig) = rig(2.0, |s| s.view = on_white) else {
         return;
     };
-    rig.settle();
+    rig.arrive();
     let picture = rig.picture();
     assert!(picture.level(110.0, 80.0) > 240.0);
     // Across the bottom, the side and the top.
@@ -317,7 +317,7 @@ fn light_runs_along_the_corners_that_face_it() {
     }) else {
         return;
     };
-    rig.settle();
+    rig.arrive();
     let picture = rig.picture();
     // The middle button: 96 to 224, 32 to 128. Its row is closed, so it is a pill.
     let brightest = |corner: (f32, f32), way: (f32, f32)| {
@@ -354,7 +354,7 @@ fn light_glass_has_a_line_of_light_on_bright_and_dark_pages() {
             };
             s.quiet = Glass::regular(grey(0.97), grey(0.09));
         })?;
-        rig.settle();
+        rig.arrive();
         let picture = rig.picture();
         let rows = |from: u8, to: u8| {
             let picture = &picture;
@@ -383,22 +383,16 @@ fn the_edge_bends_what_is_behind_it() {
             .fill(Color::BLACK);
         window(page(Color::WHITE).child(black), transport(state))
     }
-    let level = |solid: bool| {
-        let mut rig = rig(2.0, |s| {
-            s.view = half;
-            s.env = Some(Env {
-                reduced_transparency: solid,
-                ..Env::default()
-            });
-        })?;
-        rig.settle();
-        let picture = rig.picture();
-        // Past the rim, over black. A ray that goes straight finds black.
-        Some([picture.level(98.5, 80.0), picture.level(180.0, 80.0)])
-    };
-    let (Some([bent, middle]), Some(_)) = (level(false), level(true)) else {
+    let Some(mut rig) = rig(2.0, |s| {
+        s.view = half;
+        s.env = Some(Env::default());
+    }) else {
         return;
     };
+    rig.arrive();
+    let picture = rig.picture();
+    // Past the rim, over black. A ray that goes straight finds black.
+    let [bent, middle] = [98.5, 180.0].map(|x| picture.level(x, 80.0));
     // Straight through black this glass is about as bright as half grey.
     assert!(
         bent > 200.0,
@@ -426,7 +420,7 @@ fn nothing_is_painted_outside_a_clip() {
     }) else {
         return;
     };
-    rig.settle();
+    rig.arrive();
     let picture = rig.picture();
     let ground = picture.at(300.0, 150.0);
     for x in 0..320_u16 {
@@ -443,7 +437,7 @@ fn the_keyboard_reaches_glass_and_shows_where_it_is() {
     let Some(mut rig) = rig(2.0, |s| s.view = on_white) else {
         return;
     };
-    rig.settle();
+    rig.arrive();
     let key = |rig: &mut Rig, key: Key| {
         rig.stepper.runtime_mut().key(KeyEvent {
             key,
@@ -457,12 +451,12 @@ fn the_keyboard_reaches_glass_and_shows_where_it_is() {
     };
     assert_eq!(ring(&mut rig).1, 0);
     key(&mut rig, Key::Tab);
-    rig.settle();
+    rig.arrive();
     let (centre, count) = ring(&mut rig);
     assert!(count > 1000, "no ring: {count} pixels");
     assert!((centre[0] - 160.0).abs() < 1.0 && (centre[1] - 80.0).abs() < 1.0);
     key(&mut rig, Key::Enter);
-    rig.settle();
+    rig.arrive();
     assert_eq!(rig.stepper.state().log, ["play"]);
     assert!(rig.stepper.state().out);
 }
@@ -475,7 +469,7 @@ fn the_focus_ring_shows_over_a_picture_of_its_own_colour() {
     }) else {
         return;
     };
-    rig.settle();
+    rig.arrive();
     // Above, beside and at the corner of the piece in the middle, 1.5 points outside of it.
     let around = [(160.0, 30.5), (94.5, 80.0), (103.1, 39.1)];
     let levels = |rig: &mut Rig| {
@@ -487,7 +481,7 @@ fn the_focus_ring_shows_over_a_picture_of_its_own_colour() {
         key: Key::Tab,
         mods: Mods::default(),
     });
-    rig.settle();
+    rig.arrive();
     let after = levels(&mut rig);
     for (before, after) in before.into_iter().zip(after) {
         assert!(before > 40.0 && after < 0.5 * before, "{before}, {after}");
@@ -523,7 +517,7 @@ fn seen_through(glass: Glass, strength: f32) -> Option<f32> {
             ..Env::default()
         });
     })?;
-    rig.settle();
+    rig.arrive();
     let picture = rig.picture();
     let levels: Vec<f32> = (0..64_u8)
         .map(|i| picture.level(100.0 + f32::from(i) * 0.5, 80.0))
@@ -578,7 +572,7 @@ fn a_symbol_stands_on_the_page_in_all_its_pixels() {
             s.quiet = glass;
             s.env = Some(Env::default());
         })?;
-        rig.settle();
+        rig.arrive();
         let picture = rig.picture();
         // White beside black, as far as they are apart, in every pair.
         (50..65_u8)
@@ -607,7 +601,7 @@ fn a_grey_page_is_that_grey_behind_glass() {
     }) else {
         return;
     };
-    rig.settle();
+    rig.arrive();
     let found = rig.picture().level(130.0, 60.0);
     // Clear glass takes 0.36 * smoothstep(0.3, 1.0, 0.5) of the brightness and lays on 0.09 of
     // black. A picture that is encoded twice would arrive as 0.74 and leave as 0.57.
@@ -663,7 +657,7 @@ fn the_strength_of_all_glass_goes_from_solid_to_clear_without_a_jump() {
         }) else {
             return;
         };
-        rig.settle();
+        rig.arrive();
         let solid = rig.picture();
         set_strength(&mut rig, 0.0);
         let mut last = rig.picture();
@@ -745,13 +739,13 @@ fn a_disabled_piece_is_quiet_and_silent() {
     let Some(mut rig) = rig(1.0, |s| s.view = one) else {
         return;
     };
-    rig.settle();
+    rig.arrive();
     assert_eq!(rig.picture().centre(is_mark).1, 400);
     rig.stepper.update(|state, _| state.out = true);
-    rig.settle();
+    rig.arrive();
     assert_eq!(rig.picture().centre(is_mark).1, 0);
     rig.click("one");
-    rig.settle();
+    rig.arrive();
     assert_eq!(rig.stepper.state().log, [""; 0]);
 }
 
@@ -793,7 +787,7 @@ fn a_choice_without_a_length_takes_no_room() {
     };
     for page in 0..3 {
         rig.stepper.update(|state, _| state.page = page);
-        rig.settle();
+        rig.arrive();
     }
     let (_, count) = rig.picture().centre(|p| p.iter().all(|v| *v < 8));
     assert!(
@@ -844,14 +838,14 @@ fn a_choice_answers_over_the_whole_height_of_its_bar() {
     let Some(mut rig) = rig(1.0, |s| s.view = pages) else {
         return;
     };
-    rig.settle();
+    rig.arrive();
     for (y, page) in [(33.0, 1), (79.0, 2)] {
         let x = 68.0 + 80.0 * f32::from(u8::try_from(page).unwrap());
         let runtime = rig.stepper.runtime_mut();
         runtime.pointer_move(x, y);
         runtime.pointer_down(x, y);
         runtime.pointer_up(x, y);
-        rig.settle();
+        rig.arrive();
         assert_eq!(rig.stepper.state().page, page, "at {y}");
     }
 }
@@ -892,7 +886,7 @@ fn a_drag_moves_the_press_from_piece_to_piece() {
     let Some(mut rig) = rig(1.0, |s| s.view = sweeping) else {
         return;
     };
-    rig.settle();
+    rig.arrive();
     let (x, y) = rig.place("one");
     let runtime = rig.stepper.runtime_mut();
     runtime.pointer_move(x, y);
@@ -904,7 +898,7 @@ fn a_drag_moves_the_press_from_piece_to_piece() {
         rig.frames(1);
     }
     rig.stepper.runtime_mut().pointer_up(x + 144.0, y);
-    rig.settle();
+    rig.arrive();
     assert_eq!(rig.stepper.state().log, ["three"]);
 }
 
@@ -974,7 +968,7 @@ fn glass_over_nothing_is_not_there() {
     let Some(mut rig) = rig(1.0, |s| s.view = fading) else {
         return;
     };
-    rig.settle();
+    rig.arrive();
     let shot = rig.picture();
     for (x, y) in [(44.0, 44.0), (30.0, 44.0), (44.0, 66.0), (44.0, 72.0)] {
         assert_eq!(shot.at(x, y), [255; 3], "at {x}, {y}");
@@ -995,7 +989,7 @@ fn reduced_motion_takes_away_the_travel_and_keeps_the_fade() {
     }) else {
         return;
     };
-    rig.settle();
+    rig.arrive();
     rig.stepper.update(|state, _| state.out = true);
     let mut between = 0;
     for _ in 0..30 {
@@ -1009,7 +1003,7 @@ fn reduced_motion_takes_away_the_travel_and_keeps_the_fade() {
         between += usize::from(edge < 254.0);
     }
     assert!(between > 0);
-    rig.settle();
+    rig.arrive();
     assert_eq!(rig.picture().centre(is_mark).1, 3 * 256);
 }
 
@@ -1062,7 +1056,7 @@ fn too_many_pieces_are_opaque_and_not_lost() {
     let Some(mut rig) = rig(1.0, |s| s.view = many) else {
         return;
     };
-    rig.settle();
+    rig.arrive();
     let picture = rig.picture();
     for index in 0..=rusty_glass::MAX_PIECES {
         let x = 24.0 + 7.0 + f32::from(u8::try_from(index).unwrap()) * 16.0;

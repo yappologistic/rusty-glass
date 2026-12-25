@@ -1,13 +1,16 @@
+experimental = ["setup-scripts"]
+
 [profile.default]
 test-threads = 4
 slow-timeout = { period = "30s", terminate-after = 4 }
 retries = 0
 fail-fast = false
 
-[test-groups]
-# Headless GPU renders: one at a time, they share the adapter.
-gpu = { max-threads = 1 }
+# A software renderer splits each of these small pictures over all processors, and then waits longer
+# than it paints. On the thread that asked, it takes a third of the time, and tests run side by side.
+[scripts.setup.one-thread]
+command = "sh .config/one-thread.sh"
 
-[[profile.default.overrides]]
-filter = 'test(/screens::/)'
-test-group = 'gpu'
+[[profile.default.scripts]]
+filter = "all()"
+setup = "one-thread"

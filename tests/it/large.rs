@@ -47,7 +47,7 @@ fn rig(view: View, page: usize, glass: Glass) -> Option<Rig> {
         s.page = page;
         s.quiet = glass;
     })?;
-    rig.settle();
+    rig.arrive();
     Some(rig)
 }
 

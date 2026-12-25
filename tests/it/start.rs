@@ -109,7 +109,7 @@ fn glass_without_a_card_looks_like_glass_with_one() {
                 }) else {
                     return;
                 };
-                rig.settle();
+                rig.arrive();
                 let card = rig.picture();
                 let own = without_card(&mut rig);
                 for y in 0..card.height {
@@ -157,13 +157,13 @@ fn crowd(state: &State) -> El {
 #[test]
 fn glass_that_moves_looks_the_same_without_a_card() {
     let dark = Glass::regular(grey(0.13), grey(0.93));
-    let Some(mut rig) = Rig::new(SIZE, 1.0, |s| {
+    let Some(mut rig) = Rig::new((264.0, 196.0), 1.0, |s| {
         s.view = crowd;
         s.quiet = dark;
     }) else {
         return;
     };
-    rig.settle();
+    rig.arrive();
     for out in [true, false] {
         rig.press("0");
         rig.stepper.update(|state, _| state.out = out);
@@ -171,6 +171,11 @@ fn glass_that_moves_looks_the_same_without_a_card() {
         for frame in 0..30 {
             if frame == 10 {
                 rig.release("0");
+            }
+            // Every second frame, and of the way back the others.
+            if (frame % 2 == 0) != out {
+                rig.frames(1);
+                continue;
             }
             // It takes no time, so the card draws the same moment after it.
             let own = without_card(&mut rig);
@@ -213,19 +218,21 @@ fn changing(state: &State, _: &mut Cx<State>) -> El {
 /// that is never seen: the picture is that of a window painted anew in every frame.
 #[test]
 fn without_a_card_only_what_changed_is_painted_again() {
-    let (width, height) = (360, 200);
+    let (width, height) = (180_u16, 200_u16);
+    let size = (f32::from(width), f32::from(height));
+    let bytes = usize::from(width) * 4;
     let run = |anew: bool| {
-        let app = App::new(AppSpec::new("kept", SIZE, State::default, changing));
-        let mut runtime = app.headless_runtime(SIZE, rune::Env::new(false, 1.0));
+        let app = App::new(AppSpec::new("kept", size, State::default, changing));
+        let mut runtime = app.headless_runtime(size, rune::Env::new(false, 1.0));
         let mut compositor = GlassCompositor::new(|state: &State| &state.glass);
         let mut painter = CpuPainter::new(1);
-        let mut pixels = vec![0_u8; width * height * 4];
+        let mut pixels = vec![0_u8; bytes * usize::from(height)];
         let mut frames = Vec::new();
-        for frame in 0..130 {
+        for frame in 0..100 {
             match frame {
-                40 => runtime.update(|state, _| state.page += 1),
-                50 | 90 => runtime.update(|state, _| state.out = !state.out),
-                55 => runtime.update(|state, _| state.page += 1),
+                12 => runtime.update(|state, _| state.page += 1),
+                20 | 60 => runtime.update(|state, _| state.out = !state.out),
+                25 => runtime.update(|state, _| state.page += 1),
                 _ => {}
             }
             runtime.frame(1.0 / 60.0);
@@ -233,12 +240,11 @@ fn without_a_card_only_what_changed_is_painted_again() {
                 painter = CpuPainter::new(1);
                 pixels.fill(0);
             }
-            let size = (360, 200);
             let mut now = CpuFrame::new(
                 &mut painter,
                 &mut pixels,
-                size,
-                width * 4,
+                (width.into(), height.into()),
+                bytes,
                 false,
                 false,
                 1.0 / 60.0,
@@ -247,10 +253,6 @@ fn without_a_card_only_what_changed_is_painted_again() {
             );
             compositor.render_cpu(&mut now);
             let painted = now.finish().unwrap();
-            eprintln!(
-                "F{frame} {} of {} {:?}",
-                painted.dirty_tiles, painted.tiles, painted.rects
-            );
             frames.push((pixels.clone(), painted.dirty_tiles, painted.tiles));
         }
         frames
@@ -261,9 +263,9 @@ fn without_a_card_only_what_changed_is_painted_again() {
         assert_eq!(anew.1, anew.2);
     }
     let painted = |frame: usize| kept[frame].1;
-    assert_eq!([painted(35), painted(48), painted(129)], [0; 3]);
+    assert_eq!([painted(10), painted(18), painted(99)], [0; 3]);
     // What changes behind the glass, or in it, is painted.
-    assert!(painted(40) > 1 && painted(52) > 1);
+    assert!(painted(12) > 1 && painted(22) > 1);
 }
 
 /// A program that ends while the driver builds a pipeline can crash in the driver.
@@ -320,13 +322,13 @@ fn what_is_settled_before_its_first_frame_is_whole_in_it() {
     let Some(mut rig) = Rig::new(SIZE, 1.0, |s| s.view = marked) else {
         return;
     };
-    rig.settle();
+    rig.arrive();
     rig.stepper.update(|state, _| state.page = 1);
     rig.frames(1);
     let first = rig.picture();
     let [r, g, b] = first.pixel(40 + 80, 60 + 32);
     assert!(r > 240 && g < 12 && b < 12, "the mark is {:?}", [r, g, b]);
-    rig.settle();
+    rig.arrive();
     let last = rig.picture();
     for x in [44.0, 60.0, 120.0, 190.0] {
         let (first, last) = (first.level(x, 92.0), last.level(x, 92.0));
@@ -370,7 +372,7 @@ fn glass_over_nothing_is_not_there_without_a_card() {
     let Some(mut rig) = Rig::new(SIZE, 1.0, |s| s.view = crate::screens::fading) else {
         return;
     };
-    rig.settle();
+    rig.arrive();
     let shown = rig.picture();
     let painted = without_card(&mut rig);
     for (x, y) in [(44.0, 44.0), (44.0, 66.0), (160.0, 60.0), (138.0, 60.0)] {

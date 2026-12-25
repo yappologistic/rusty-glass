@@ -60,8 +60,12 @@ fn a_corner_answers_in_the_second_frame_and_rings_once() {
         // Once there and back, so that the pace of the display is known, and then a rest.
         for out in [true, false] {
             rig.stepper.update(|state, _| state.out = out);
+            rig.stepper.step_by(pace).unwrap();
+            assert!(rig.moving());
             for _ in 0..(1.0 / pace) as usize {
-                rig.stepper.step_by(pace).unwrap();
+                if rig.moving() {
+                    rig.stepper.step_by(pace).unwrap();
+                }
             }
             assert!(!rig.moving());
         }
