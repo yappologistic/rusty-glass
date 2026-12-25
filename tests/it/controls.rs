@@ -331,7 +331,7 @@ const SIZES: [(Size, f32); 5] = [
 ];
 
 /// Three buttons of the size number `page`.
-fn grouped(state: &State) -> El {
+pub(crate) fn grouped(state: &State) -> El {
     let scheme = scheme(state);
     let mut group = state.glass.group("grouped");
     let button = |name: &str| IconButton::new(&scheme, name, &SIGN, name);
@@ -366,7 +366,7 @@ fn grouped_buttons_keep_the_distance_of_their_size() {
 }
 
 /// A button with a second part and its menu, of the size number `page`.
-fn split(state: &State) -> El {
+pub(crate) fn split(state: &State) -> El {
     let scheme = scheme(state);
     let mut group = state.glass.group("split");
     let button = SplitButton::new(&scheme, "send", "Send", "More ways to send")
@@ -453,7 +453,7 @@ fn the_parts_of_a_split_button_stay_two() {
     }
 }
 
-fn search(state: &State) -> El {
+pub(crate) fn search(state: &State) -> El {
     let scheme = scheme(state);
     let mut group = state.glass.group("search");
     let bar = SearchBar::new(&scheme, "search", "Search in mail", &state.words)

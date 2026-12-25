@@ -8,6 +8,7 @@ use rusty_glass::components::{
 };
 use rusty_glass::material3::{Role, Scheme, Seed};
 
+use crate::controls::{grouped, search, split};
 use crate::rig::{Picture, Rig, State, contrast, grey};
 
 pub(crate) static SIGN: Icon = Icon {
@@ -661,10 +662,19 @@ fn places(rig: &Rig) -> Vec<(String, String, [f32; 4])> {
 
 #[test]
 fn every_component_turns_with_the_direction_of_the_view() {
-    for out in [false, true] {
-        let turned = |state: &State| everything(state).dir(Direction::Rtl);
+    type View = fn(&State) -> El;
+    let turned: [(View, View); 4] = [
+        (everything, |state| everything(state).dir(Direction::Rtl)),
+        (grouped, |state| grouped(state).dir(Direction::Rtl)),
+        (split, |state| split(state).dir(Direction::Rtl)),
+        (search, |state| search(state).dir(Direction::Rtl)),
+    ];
+    for ((view, turned), out) in turned
+        .into_iter()
+        .flat_map(|two| [(two, false), (two, true)])
+    {
         let (Some(one), Some(other)) = (
-            rig(everything, |state| state.out = out),
+            rig(view, |state| state.out = out),
             rig(turned, |state| state.out = out),
         ) else {
             return;

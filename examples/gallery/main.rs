@@ -145,6 +145,8 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     state.glass.set_env(env);
 
     cx.help_look(tooltip(&scheme));
+    // Larger text of the system makes the whole page larger, so that no label is cut for it.
+    cx.zoom(cx.system_text_scale());
 
     let direction = if state.backward {
         Direction::Rtl

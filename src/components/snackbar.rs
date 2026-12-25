@@ -23,8 +23,11 @@ const ABOVE: f32 = 14.0;
 /// glass that grey looks like something disabled.
 ///
 /// When it is to go, write it with `shown` false and the same words until it has gone. Whoever
-/// shows it decides for how long: Material says 4 to 10 seconds, and until it is answered if it has
-/// an action.
+/// shows it decides for how long. Compose has 4 seconds for a short message, 10 for a long one, and
+/// no end for one with an action, which waits for its answer (`SnackbarHost.kt`, `toMillis`).
+///
+/// There is one at a time. If a second message comes while one is there, let the first go and give
+/// the second its own `key`: it is another drop, not the old one with other words.
 ///
 /// ```
 /// use rune::{Color, El, col};

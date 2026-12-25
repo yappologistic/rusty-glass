@@ -62,6 +62,10 @@
 //! [`El::dir`](rune::El::dir). Those with a marker that glides have to be told: see
 //! [`NavigationBar::right_to_left`].
 //!
+//! Heights are Material's and do not grow with the words in them. An app that follows the text size
+//! of the system hands it to [`Cx::zoom`](rune::Cx::zoom), which enlarges glass, icons and targets
+//! along with the type: `cx.zoom(cx.system_text_scale())`.
+//!
 //! # Numbers
 //!
 //! Sizes, spaces, corners and colour roles are the tokens of `androidx.compose.material3`
