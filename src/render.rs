@@ -61,6 +61,8 @@
 //! material strengthens colour up to 2.8 times after that: flat pages would show bands. Packed
 //! floats without alpha cannot tell where nothing lies behind the glass.
 
+use std::sync::{MutexGuard, PoisonError};
+
 use rune::compose::DeviceKey;
 use rune::render::{EffectPhase, EffectSite};
 use rune::wgpu;
@@ -157,12 +159,29 @@ struct Pipelines {
     sampler: wgpu::Sampler,
 }
 
-/// Makes the pipelines once, for the format windows have, so that the driver has them when the first
-/// frame asks for them. That is all: a pipeline of the driver's own memory costs a fraction of a
-/// millisecond, and handing these over would need the window's device before there is a window.
+/// What [`warm`] made, and the device it is for. It waits here for the first window, which takes it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "taken once by a window, and held only to move what lies in it"
+)]
+static READY: std::sync::Mutex<Option<(u64, Pipelines)>> = std::sync::Mutex::new(None);
+
+/// Makes the pipelines before there is a window, for the format windows have. The last one costs
+/// nearly all of the first frame, on some drivers even when they built the same one before.
 pub(crate) fn warm(device: &wgpu::Device) {
     let mut pipelines = Pipelines::new(device);
     pipelines.need(device, wgpu::TextureFormat::Bgra8Unorm);
+    *ready() = Some((device.key().as_u64(), pipelines));
+}
+
+/// Drops what no window took. It keeps its device alive.
+pub(crate) fn cool() {
+    ready().take();
+}
+
+fn ready() -> MutexGuard<'static, Option<(u64, Pipelines)>> {
+    // It is only ever taken out or put in whole.
+    READY.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// One of the textures of a set: a chain and a level.
@@ -342,7 +361,7 @@ impl Painter {
         let levels = if shows_frost(draw) { levels } else { 1 };
         let deepest = levels.max(far);
         let (region, valid) = region(site, draw, float(1_u32 << deepest))?;
-        let pipelines = self.pipelines.get_or_insert_with(|| Pipelines::new(device));
+        let pipelines = self.pipelines.get_or_insert_with(|| Pipelines::of(device));
         pipelines.need(device, site.format);
         let half = |length: u32| (length / 2).next_multiple_of(ROOM);
         let size = [region[2], region[3]].map(|v| half(pixels(v)));
@@ -782,6 +801,15 @@ impl Textures {
 }
 
 impl Pipelines {
+    /// Those that [`warm`] made, if they are for this device, and new ones if not. Whatever was
+    /// made for a device that no window took is dropped.
+    fn of(device: &wgpu::Device) -> Self {
+        match ready().take() {
+            Some((key, made)) if key == device.key().as_u64() => made,
+            _ => Self::new(device),
+        }
+    }
+
     fn new(device: &wgpu::Device) -> Self {
         rune::gpu::register_wgsl_compiler();
         let block = |size: u64| wgpu::BindGroupLayoutEntry {
@@ -1136,6 +1164,24 @@ pub(crate) mod screens {
             out[17] = 1.0;
         }
         out
+    }
+
+    #[test]
+    fn the_first_window_takes_what_was_made_before_it() {
+        let [Some(gpu), Some(other)] = [Gpu::test_headless(), Gpu::test_headless()] else {
+            return;
+        };
+        let window = wgpu::TextureFormat::Bgra8Unorm;
+        warm(&gpu.device);
+        assert!(Pipelines::of(&gpu.device).glass(window).is_some());
+        assert!(ready().is_none(), "it is kept alive for nobody");
+        // On another device it is of no use, and must not wait for one that never comes.
+        warm(&gpu.device);
+        assert!(Pipelines::of(&other.device).glass(window).is_none());
+        assert!(ready().is_none());
+        warm(&gpu.device);
+        cool();
+        assert!(ready().is_none());
     }
 
     #[test]

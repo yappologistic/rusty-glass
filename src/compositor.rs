@@ -271,6 +271,7 @@ impl Drop for Warming {
     fn drop(&mut self) {
         // It says whether everything ended in time. Nothing more can be done if not.
         let _ = rune::shutdown_gpu();
+        render::cool();
     }
 }
 
