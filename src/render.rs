@@ -82,7 +82,6 @@ use rune::render::{EffectPhase, EffectSite};
 use rune::wgpu;
 
 use crate::adapt::{Ask, Meter};
-use crate::cpu::shoulder;
 use crate::motion::interpolate;
 
 /// Most pieces in one group. The uniform block has room for as many.
@@ -607,9 +606,8 @@ fn region(site: &EffectSite<'_>, draw: &Draw, grid: f32) -> Option<(Area, Area)>
     let mut hi = [f32::MIN; 2];
     for shape in &draw.shapes {
         let [x, y, w, h] = shape.rect;
-        let around = bleed.max(beyond(shape, draw.style, site.scale));
-        lo = [lo[0].min(x - w - around), lo[1].min(y - h - around)];
-        hi = [hi[0].max(x + w + around), hi[1].max(y + h + around)];
+        lo = [lo[0].min(x - w - bleed), lo[1].min(y - h - bleed)];
+        hi = [hi[0].max(x + w + bleed), hi[1].max(y + h + bleed)];
     }
     // The copy covers the slot's clipped rectangle with its bleed, and nothing past the target.
     let [x, y, w, h] = site.scissor.map(float);
@@ -625,18 +623,6 @@ fn region(site: &EffectSite<'_>, draw: &Draw, grid: f32) -> Option<(Area, Area)>
     let lo = lo.map(|v| ((v - 2.0) / grid).floor() * grid);
     let hi = hi.map(|v| ((v + 2.0) / grid).ceil() * grid);
     Some(([lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1]], copied))
-}
-
-/// How far outside of a small piece its lens looks: the rim takes the picture from up to 2.4 times its
-/// depth away and more under a press, across the piece and out on the other side. `drop_shift` in the
-/// shader.
-fn beyond(shape: &Shape, style: Style, scale: f32) -> f32 {
-    let half = shape.rect[2].min(shape.rect[3]);
-    let depth = shoulder(half, shape.radii, style.liquid, scale);
-    let pressed = shape.fx[2] / 0.16;
-    let far = 2.4 + 0.6 * (style.liquid - 1.0).max(0.0) + pressed;
-    // The colours lie up to a fourteenth farther apart, and a pixel covers a stretch of the picture.
-    1.2 * depth * far * style.liquid.min(1.0) * style.lens - 2.0 * half
 }
 
 /// Writes the uniforms of a group, up to where its steps begin.
@@ -1710,6 +1696,28 @@ pub(crate) mod screens {
                     v
                 };
                 assert!((to[axis] - expected).abs() < 1e-3, "{from:?} to {to:?}");
+            }
+        }
+    }
+
+    /// The rim takes the picture from across the piece and out on the other side. A group reads no
+    /// farther around its pieces than their bleed. The colours lie up to a fourteenth farther
+    /// apart, and a pixel covers a stretch of the picture.
+    #[test]
+    fn a_lens_looks_no_farther_out_than_the_bleed() {
+        let Some(gpu) = Gpu::test_headless() else {
+            return;
+        };
+        let kernel = kernel(&gpu, "lens");
+        for (scale, liquid) in [(1.0, 0.5), (1.0, 1.0), (1.6, 1.5), (1.0, 2.0), (3.0, 2.0)] {
+            let cells: Vec<[f32; 4]> = (4..=320_u16)
+                .map(|quarters| f32::from(quarters) * 0.25 * scale)
+                .map(|half| [0.0, half, half, 1.0])
+                .collect();
+            let found = compute(&kernel, &uniforms(scale, liquid, &[]), &cells);
+            for ([_, half, ..], [far, ..]) in cells.into_iter().zip(found) {
+                let out = (1.2 * far - 2.0 * half) / scale;
+                assert!(out < BLEED, "{out} at {half}, {scale} and {liquid}");
             }
         }
     }

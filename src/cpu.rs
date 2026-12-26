@@ -851,7 +851,7 @@ impl<'a> Look<'a> {
 }
 
 /// Depth of the rim.
-pub(crate) fn shoulder(half: f32, radii: [f32; 4], liquid: f32, k: f32) -> f32 {
+fn shoulder(half: f32, radii: [f32; 4], liquid: f32, k: f32) -> f32 {
     let round = radii.iter().fold(half, |least, r| least.min(*r));
     let frosted = (half * 0.62).min(30.0 * k).min(round);
     let beyond = (liquid - 1.0).max(0.0);
