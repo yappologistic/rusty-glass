@@ -149,10 +149,13 @@ impl Progress {
                 .child(either([self.size, THICK], [bar(0), bar(1)]))
         };
         let (stage, key) = (ground.stage().clone(), self.key.clone());
-        let mut indicator = face
-            .key(self.key)
-            .role("progressbar")
-            .label(self.label)
+        // Rune says once that something came in sight. Where an app begins with a new stage this is
+        // another element, and hears it again.
+        let watch = rune::el()
+            .key(format!("{:p}", Rc::as_ptr(&alive)))
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .inert()
+            .a11y_hidden()
             // The smallest part of it that shows is enough. It starts as if out of sight.
             .on_intersection_any(IntersectionSpec::default(), move |entry, tx| {
                 // Holds it in the stage for as long as this element is there.
@@ -160,6 +163,11 @@ impl Progress {
                 see(&stage, &key, entry.is_intersecting);
                 tx.live_only();
             });
+        let mut indicator = face
+            .child(watch)
+            .key(self.key)
+            .role("progressbar")
+            .label(self.label);
         if let Some(value) = self.value {
             indicator = indicator.range_value(f64::from(value), 0.0, 1.0);
         }
