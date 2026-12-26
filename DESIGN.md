@@ -73,4 +73,5 @@ nothing is ever behind, glass has nothing to do, and a surface of Material is th
 | **Colour** | many roles side by side | little, on the main action | the page may have many, the glass one |
 | **Dark and light** | the scheme decides | small glass can turn with what is behind it | the scheme decides; `adapts` lets a small piece or a button turn, and `Glass::suited` chooses where the app knows the backdrop |
 | **Dialogs and sheets** | an opaque surface over a scrim | glass, and a sheet at full height more opaque | Material's: words want a quiet ground |
+| **What is chosen** | a container in a quiet tone | the [symbol and label in the accent](https://developer.apple.com/design/human-interface-guidelines/color) | a solid fill of the scheme, moved to another tone of its colour where it would sink into the glass |
 | **Sliders and switches** | opaque | glass while they are touched | what carries the value is solid; empty tracks and disabled fills are films, so the glass goes on under them |

@@ -251,7 +251,7 @@ let scheme = seed.scheme(true); // dark
 
 let card = scheme.surface_container_low; // on the page
 let bar = scheme.glass(); // over it
-let button = scheme.glass_icon_prominent(); // the accent, for one symbol
+let button = scheme.glass_prominent(); // the accent, for the main action
 let delete = scheme.fill(Role::Error).glass().prominent();
 ```
 
@@ -283,8 +283,8 @@ way, and carries its speed over.
 - `behind` with `unrolls` and `stagger` sends out rows one after the other.
 - `quick` is for titles and messages, which must not be a scene of their own.
 
-Pressed glass grows and lights up from under the finger, its neighbours give way, and the light goes
-on into them.
+Pressed glass grows, lights up from under the finger and leans after it. Its neighbours give way, and
+the light goes on into them. The marker of a row of choices can be taken along by hand.
 
 ## Accessibility
 
