@@ -35,6 +35,7 @@ struct Group {
     clip: vec4<f32>,
     fade: vec4<u32>,
     copied: vec4<f32>,       // part of the window that was copied: two corners
+    frosted: vec4<f32>,      // size of the frost texture, as a share of the region; the rest is not used
     shapes: array<Shape, 16>,
 }
 
@@ -409,12 +410,12 @@ fn colour_of(s: vec4<f32>) -> vec3<f32> {
 
 // The page: `fine` of it in all its pixels and the rest in half of them, and `softness` of frost.
 fn behind(p: vec2<f32>, softness: f32, fine: f32) -> vec4<f32> {
-    if (softness >= 0.999) { return look_up(frost, p, 0.5); }
+    if (softness >= 0.999) { return look_up(frost, p, g.frosted.x); }
     var s = vec4(0.0);
     if (fine < 0.999) { s = look_up(sharp, p, 0.5); }
     if (fine > 0.001) { s = mix(s, exactly(p), fine); }
     if (softness <= 0.001) { return s; }
-    return mix(s, look_up(frost, p, 0.5), softness);
+    return mix(s, look_up(frost, p, g.frosted.x), softness);
 }
 
 // How far toward the middle frosted glass takes the picture from, `inside` pixels from the edge.
@@ -619,7 +620,7 @@ fn noise(p: vec2<f32>) -> f32 {
     let line = exp(-inside / (mix(0.9, 1.0, liquid) * k)) * mix(0.66, mix(0.5, 1.25, pale), liquid)
         + exp(-inside / (mix(4.0, mix(1.8, 3.0, pale), liquid) * k)) * mix(0.15, 0.30, liquid);
     var beside = around;
-    if (inside < 14.0 * k) { beside = colour_of(look_up(frost, p + f.n * (inside + 6.0 * k), 0.5)); }
+    if (inside < 14.0 * k) { beside = colour_of(look_up(frost, p + f.n * (inside + 6.0 * k), g.frosted.x)); }
     let hue = encode(beside);
     let caught = mix(mix(0.55, 0.95, liquid), 1.3, clamp(dot(hue, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
     let tint = mix(vec3(1.0), hue / max(max(hue.r, hue.g), max(hue.b, 0.2)), 0.3);

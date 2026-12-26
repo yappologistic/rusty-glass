@@ -122,6 +122,17 @@ fn shifted(state: &State) -> El {
     striped(vec![piece], group)
 }
 
+/// A large panel over a page that is black on the left and white on the right.
+fn halves(state: &State) -> El {
+    let mut group = state.glass.group("halves");
+    let panel = group.piece("panel", state.quiet).size(380.0, 260.0);
+    let panel = panel.radius(24.0).el();
+    let page = rune::el().w_full().h_full().fill(Color::WHITE);
+    let dark = rune::el().size(210.0, SIZE.1).fill(Color::BLACK);
+    page.child(dark.absolute(0.0, 0.0))
+        .child(group.el(panel).absolute(20.0, 20.0))
+}
+
 const SIZE: (f32, f32) = (420.0, 300.0);
 
 mod screens {
@@ -178,6 +189,41 @@ mod screens {
                 let (a, b) = (first.pixel(x, 140), next.pixel(x, 140));
                 assert_eq!(a, b, "at {x} after {round}");
             }
+        }
+    }
+
+    /// The number of steps follows the scale, and a wide blur leaves out some of them. None of that
+    /// may show: an edge behind the glass is as soft in points on every screen.
+    #[test]
+    fn frost_is_as_wide_at_every_scale() {
+        let slope = |scale: u8| {
+            let mut rig = Rig::new(SIZE, f32::from(scale), |s| {
+                s.view = halves;
+                s.env = Some(Env {
+                    strength: 0.25,
+                    ..Env::default()
+                });
+            })?;
+            rig.settle();
+            let picture = rig.picture();
+            let pixels = usize::from(scale);
+            // The mean of the pixels that make up a point.
+            let at = |point: usize| {
+                let all = (point * pixels..).take(pixels);
+                let sum: u16 = all
+                    .map(|x| u16::from(picture.pixel(x, 150 * pixels)[1]))
+                    .sum();
+                f32::from(sum) / f32::from(scale)
+            };
+            Some((60..360).map(at).collect::<Vec<_>>())
+        };
+        let Some(first) = slope(1) else { return };
+        for scale in [2, 3] {
+            let next = slope(scale).unwrap();
+            let apart = first.iter().zip(&next).map(|(a, b)| (a - b).abs());
+            let most = apart.fold(0.0, f32::max);
+            println!("{scale}: {most}");
+            assert!(most <= 5.0, "{most} levels at {scale}");
         }
     }
 

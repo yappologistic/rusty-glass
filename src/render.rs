@@ -51,8 +51,9 @@
 //!
 //! For each group: `n` steps down and `n - 1` up in half floats, over the group's own region of
 //! the window, then one instanced draw into the window. The blur keeps its width in points at
-//! any scale because `n` follows the scale and the deepest step mixes two levels. Where no pixel
-//! would show the blurred picture, the steps up are left out.
+//! any scale because `n` follows the scale and the deepest step mixes two levels. Of the steps up a
+//! wide blur leaves out the last one or two, which cost the most, and where no pixel would show the
+//! blurred picture all are left out.
 //!
 //! The first step down reads and writes three quarters of all that the blur does, so what counts
 //! is the size of the region, not `n`. A pass clears and stores its whole target, also what lies
@@ -84,13 +85,17 @@ const LEVELS: usize = 6;
 /// Width of the blur after this many steps down and back, in pixels: the standard deviation of a
 /// Gaussian with the same second moment, measured by blurring a point.
 const WIDTHS: [f32; LEVELS] = [1.7, 3.8, 7.7, 15.5, 31.1, 62.2];
+/// The steps up end at the level that is this many above the deepest, or at the first one. The texels
+/// there are a quarter of the blur's width at most, and pictures made of them are at most one level
+/// away from those of all steps. With 3 it is two.
+const FINE: usize = 4;
 const HALF_FLOAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// The largest alignment wgpu asks of a dynamic uniform offset.
 const ALIGN: u64 = 256;
 const ALIGN_BYTES: usize = 256;
 /// Eight floats.
 const STEP_BYTES: u64 = 32;
-const HEAD_FLOATS: usize = 32;
+const HEAD_FLOATS: usize = 36;
 const SHAPE_FLOATS: usize = 32;
 const GROUP_BYTES: u64 = ((HEAD_FLOATS + SHAPE_FLOATS * MAX_PIECES) * 4) as u64;
 /// Where the steps of a group begin, after its shapes.
@@ -206,7 +211,9 @@ struct Reads {
 struct Textures {
     size: [u32; 2],
     down: Vec<wgpu::TextureView>,
-    up: Vec<wgpu::TextureView>,
+    /// Made when a step first ends in one: the largest are half of all, and a wide blur has no use
+    /// for them.
+    up: Vec<Option<wgpu::TextureView>>,
     /// One for each way they have been read. There are 14.
     groups: Vec<(Reads, wgpu::BindGroup)>,
     /// Frames since a group used them. 0 in the frame that does.
@@ -243,18 +250,30 @@ struct Bound {
     offset: u32,
 }
 
-/// Blur of a given width: steps down, and the share of the deepest against the one before.
-fn plan(width: f32) -> (usize, f32) {
-    let mut before = 0.0;
-    for (index, &reached) in WIDTHS.iter().enumerate() {
-        if width <= reached {
-            // Variances add, so the mix is in squares.
-            let share = (width * width - before * before) / (reached * reached - before * before);
-            return (index + 1, share.clamp(0.0, 1.0));
-        }
-        before = reached;
+/// How a blur of a given width is made.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Plan {
+    /// Steps down.
+    down: usize,
+    /// The level at which the steps up end.
+    end: usize,
+    /// The share of the deepest step against the one before.
+    share: f32,
+}
+
+fn plan(width: f32) -> Plan {
+    let found = WIDTHS.iter().position(|reached| width <= *reached);
+    let down = found.map_or(LEVELS, |index| index + 1);
+    let end = down.saturating_sub(FINE);
+    // Variances add, so the mix is in squares.
+    let after = |steps: usize| steps.checked_sub(1).and_then(|index| WIDTHS.get(index));
+    let [before, reached] = [down - 1, down].map(|steps| after(steps).map_or(0.0, |w| w * w));
+    let share = (width * width - before) / (reached - before);
+    Plan {
+        down,
+        end,
+        share: share.clamp(0.0, 1.0),
     }
-    (LEVELS, 1.0)
 }
 
 /// Pixels of a source that may be read: corner, size.
@@ -360,10 +379,15 @@ impl Painter {
         (index, draw): (usize, &Draw),
     ) -> Option<Bound> {
         let backdrop = site.backdrop?;
-        let (levels, share) = plan(draw.style.frost * site.scale);
-        let (far, _) = plan(draw.style.around * site.scale);
-        let levels = if shows_frost(draw) { levels } else { 1 };
-        let deepest = levels.max(far);
+        let far = plan(draw.style.around * site.scale).down;
+        // Where no frost is seen one step will do.
+        let seen = if shows_frost(draw) {
+            draw.style.frost
+        } else {
+            0.0
+        };
+        let Plan { down, end, share } = plan(seen * site.scale);
+        let deepest = down.max(far);
         let (region, valid) = region(site, draw, float(1_u32 << deepest))?;
         let pipelines = self.pipelines.get_or_insert_with(|| Pipelines::of(device));
         pipelines.need(device, site.format);
@@ -375,13 +399,9 @@ impl Painter {
         let (uniforms, _) = self.uniforms.as_ref()?;
         let start = STRIDE * index as u64;
         self.block.clear();
-        pack(
-            &mut self.block,
-            site,
-            draw,
-            (region, valid),
-            1.0 / float(1_u32 << far),
-        );
+        // The sizes of the textures that are shown, as shares of the region.
+        let shares = [far, end + 1].map(|steps| 1.0 / float(1_u32 << steps));
+        pack(&mut self.block, site, draw, (region, valid), shares);
 
         let mut steps = Steps {
             encoder,
@@ -417,8 +437,8 @@ impl Painter {
             let target = (textures.down.get(level)?, part(level));
             steps.run(&pipelines.down, &group, from, target, 1.0);
         }
-        let mut frost = Level::Down(levels - 1);
-        for level in (0..levels - 1).rev() {
+        let mut frost = Level::Down(down - 1);
+        for level in (end..down - 1).rev() {
             let base = Level::Down(level);
             let reads = Reads {
                 source: frost,
@@ -426,9 +446,9 @@ impl Painter {
             };
             let group = textures.group(device, pipelines, uniforms, reads)?;
             let from = (part(level + 1), [0.0; 2]);
-            let target = (textures.up.get(level)?, part(level));
+            let target = (textures.target(device, level)?, part(level));
             // Only the deepest step up mixes two levels.
-            let share = if level + 2 == levels { share } else { 1.0 };
+            let share = if level + 2 == down { share } else { 1.0 };
             steps.run(&pipelines.up, &group, from, target, share);
             frost = Level::Up(level);
         }
@@ -588,7 +608,7 @@ fn pack(
     site: &EffectSite<'_>,
     draw: &Draw,
     (region, copied): (Area, Area),
-    ambient: f32,
+    [ambient, frost]: [f32; 2],
 ) {
     let style = draw.style;
     let count = draw.shapes.len().min(MAX_PIECES);
@@ -615,6 +635,7 @@ fn pack(
     let corner = [x + site.origin[0], y + site.origin[1]];
     write(out, &corner);
     write(out, &[corner[0] + w, corner[1] + h]);
+    write(out, &[frost, 0.0, 0.0, 0.0]);
     for shape in draw.shapes.iter().take(MAX_PIECES) {
         for part in [
             shape.rect,
@@ -740,50 +761,67 @@ fn sampler(binding: u32, sampler: &wgpu::Sampler) -> wgpu::BindGroupEntry<'_> {
     }
 }
 
+/// A texture of a chain whose first level has this `size`.
+fn blank(device: &wgpu::Device, size: [u32; 2], index: usize) -> wgpu::TextureView {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("glass blur"),
+        size: wgpu::Extent3d {
+            width: (size[0] >> index).max(1),
+            height: (size[1] >> index).max(1),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: HALF_FLOAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
 impl Textures {
     fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
-        let level = |index: usize| {
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("glass blur"),
-                size: wgpu::Extent3d {
-                    width: (size[0] >> index).max(1),
-                    height: (size[1] >> index).max(1),
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: HALF_FLOAT,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
-            });
-            texture.create_view(&wgpu::TextureViewDescriptor::default())
-        };
         Self {
             size,
-            down: (0..LEVELS).map(level).collect(),
-            up: (0..LEVELS - 1).map(level).collect(),
+            down: (0..LEVELS)
+                .map(|index| blank(device, size, index))
+                .collect(),
+            up: vec![None; LEVELS - 1],
             groups: Vec::new(),
             idle: 0,
             loose: 0,
         }
     }
 
-    /// Eight bytes a texel, in every level of both chains.
+    /// Eight bytes a texel, in every level that was made.
     fn bytes(&self) -> u64 {
         let level = |index: usize| -> u64 {
             let sides = self.size.map(|v| u64::from((v >> index).max(1)));
             sides.iter().product::<u64>() * 8
         };
-        (0..self.down.len()).map(level).sum::<u64>() + (0..self.up.len()).map(level).sum::<u64>()
+        let up = self
+            .up
+            .iter()
+            .enumerate()
+            .filter(|(_, made)| made.is_some());
+        (0..self.down.len()).map(level).sum::<u64>()
+            + up.map(|(index, _)| level(index)).sum::<u64>()
+    }
+
+    /// The texture that a step up ends in.
+    fn target(&mut self, device: &wgpu::Device, index: usize) -> Option<&wgpu::TextureView> {
+        let size = self.size;
+        let made = self.up.get_mut(index)?;
+        Some(made.get_or_insert_with(|| blank(device, size, index)))
     }
 
     fn view(&self, level: Level) -> Option<&wgpu::TextureView> {
         match level {
             Level::Down(index) => self.down.get(index),
-            Level::Up(index) => self.up.get(index),
+            Level::Up(index) => self.up.get(index)?.as_ref(),
         }
     }
 
