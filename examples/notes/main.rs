@@ -107,16 +107,16 @@ impl Default for Notebook {
                     paint(&[(4, [1440, 640])]),
                 ),
                 Note::new(
-                    "Groceries",
-                    "Rye bread, lemons, oat milk, a bunch of dill, coffee.",
-                    2,
-                    Vec::new(),
-                ),
-                Note::new(
                     "Poster for the summer party",
                     "Rays from a corner and one hot dot. Ask Ines about the printer.",
                     3,
                     paint(&[(11, [1440, 640])]),
+                ),
+                Note::new(
+                    "Groceries",
+                    "Rye bread, lemons, oat milk, a bunch of dill, coffee.",
+                    2,
+                    Vec::new(),
                 ),
                 Note::new(
                     "Books to give back",
