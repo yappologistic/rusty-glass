@@ -232,8 +232,7 @@ pub(crate) struct Painter {
     device: Option<DeviceKey>,
     pipelines: Option<Pipelines>,
     textures: Vec<Textures>,
-    /// And for how many groups there is room.
-    uniforms: Option<(wgpu::Buffer, usize)>,
+    uniforms: Option<Uniforms>,
     /// Frames for which there was room for twice the groups or more.
     spare: u32,
     /// For glass that turns light and dark.
@@ -241,6 +240,40 @@ pub(crate) struct Painter {
     bound: Option<Bound>,
     /// Kept for its memory: the uniforms of one group.
     block: Vec<u8>,
+}
+
+/// The uniforms of all groups, each at its own place in one buffer.
+struct Uniforms {
+    buffer: wgpu::Buffer,
+    /// What lies there now, for each group there is room for. Glass that stands still over a page
+    /// that moves has nothing new to say.
+    held: Vec<Vec<u8>>,
+}
+
+impl Uniforms {
+    fn new(device: &wgpu::Device, room: usize) -> Self {
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("glass uniforms"),
+            size: STRIDE * room as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self {
+            buffer,
+            held: vec![Vec::new(); room],
+        }
+    }
+
+    /// Sends the `block` of a group if it is not there already. Returns whether it was sent, and
+    /// leaves some memory for the next one in `block`.
+    fn put(&mut self, queue: &wgpu::Queue, index: usize, block: &mut Vec<u8>) -> bool {
+        let Some(held) = self.held.get_mut(index).filter(|held| *held != block) else {
+            return false;
+        };
+        queue.write_buffer(&self.buffer, STRIDE * index as u64, block);
+        std::mem::swap(held, block);
+        true
+    }
 }
 
 /// What the second half of painting a slot takes from the first.
@@ -292,7 +325,7 @@ impl Painter {
     pub(crate) fn begin(&mut self, device: &wgpu::Device, groups: usize) {
         self.bound = None;
         age(&mut self.textures);
-        let has = self.uniforms.as_ref().map_or(0, |(_, room)| *room);
+        let has = self.uniforms.as_ref().map_or(0, |all| all.held.len());
         let room = if groups == 0 {
             0
         } else {
@@ -308,13 +341,7 @@ impl Painter {
             }
         }
         if room > 0 && self.uniforms.is_none() {
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("glass uniforms"),
-                size: STRIDE * room as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.uniforms = Some((buffer, room));
+            self.uniforms = Some(Uniforms::new(device, room));
         }
     }
 
@@ -396,7 +423,8 @@ impl Painter {
         let [_, _, w, h] = site.scissor;
         let most = [w, h].map(|v| half(v.saturating_add(2 << deepest)));
         let textures = fitting(&mut self.textures, device, size, most)?;
-        let (uniforms, _) = self.uniforms.as_ref()?;
+        let all = self.uniforms.as_mut()?;
+        let uniforms = &all.buffer;
         let start = STRIDE * index as u64;
         self.block.clear();
         // The sizes of the textures that are shown, as shares of the region.
@@ -452,7 +480,6 @@ impl Painter {
             steps.run(&pipelines.up, &group, from, target, share);
             frost = Level::Up(level);
         }
-        queue.write_buffer(uniforms, start, &self.block);
         let texel = float(1_u32 << far);
         let place = |ask: &Ask| {
             let [x, y, w, h] = ask.rect;
@@ -476,11 +503,13 @@ impl Painter {
             textures.view(ambient)?,
             backdrop,
         ];
-        Some(Bound {
+        let bound = Bound {
             slot: site.index,
             group: pipelines.shows(device, uniforms, views),
             offset: u32::try_from(start).ok()?,
-        })
+        };
+        all.put(queue, index, &mut self.block);
+        Some(bound)
     }
 }
 
@@ -1320,7 +1349,7 @@ pub(crate) mod screens {
         let renderer = rune::render::Renderer::new(&gpu.device, wgpu::TextureFormat::Bgra8Unorm);
         let key = renderer.device_key();
         let mut painter = Painter::default();
-        let room = |painter: &Painter| painter.uniforms.as_ref().map_or(0, |(_, room)| *room);
+        let room = |painter: &Painter| painter.uniforms.as_ref().map_or(0, |all| all.held.len());
         for (groups, wanted) in [(9, 16), (3, 4), (0, 0), (1, 1)] {
             for _ in 0..=IDLE_FRAMES {
                 painter.meet(key);
@@ -1329,6 +1358,27 @@ pub(crate) mod screens {
             }
             assert_eq!(room(&painter), wanted);
         }
+    }
+
+    #[test]
+    fn what_the_card_has_is_not_sent_again() {
+        let Some(gpu) = Gpu::test_headless() else {
+            return;
+        };
+        let mut all = Uniforms::new(&gpu.device, 2);
+        let mut put = |index: usize, value: f32| {
+            let mut block = bytes(&[value; 4]);
+            all.put(&gpu.queue, index, &mut block)
+        };
+        assert!(put(0, 1.0) && put(1, 1.0));
+        assert!(!put(0, 1.0) && !put(1, 1.0));
+        // One group that moves says nothing about the other.
+        assert!(put(0, 2.0) && !put(1, 1.0) && !put(0, 2.0));
+        assert!(
+            put(0, 1.0),
+            "it is what it was once, and not what lies there"
+        );
+        assert!(!put(2, 1.0), "there is no room for it");
     }
 
     #[test]
