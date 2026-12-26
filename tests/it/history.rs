@@ -555,7 +555,10 @@ fn a_button_that_can_be_used_again_knows_where_the_pointer_is() {
         rig.runtime.pointer_move(to.0, to.1);
         rig.runtime.update(|state, _| state.1 = false);
         rig.rest();
-        assert!(rig.paint(0.0, true) == *expected, "the pointer is at {to:?}");
+        assert!(
+            rig.paint(0.0, true) == *expected,
+            "the pointer is at {to:?}"
+        );
     }
 }
 
