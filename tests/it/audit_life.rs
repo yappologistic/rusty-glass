@@ -400,7 +400,6 @@ fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
                 .size(SIZES[part.size])
                 .color(part.role)
                 .disabled(part.disabled)
-                .right_to_left(state.mirrored)
                 .on_press(note(id, "one"))
                 .on_more(flip(id, "one"));
             let mut menu = Menu::new(scheme, "menu", split, part.out);

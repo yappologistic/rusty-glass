@@ -137,8 +137,9 @@ impl<'a> SplitButton<'a> {
         self
     }
 
-    /// Nothing any more: both parts turn with the [`El::dir`] they are laid out in, and once had to
-    /// be told.
+    /// Nothing any more: both parts turn with the [`El::dir`](rune::El::dir) they are laid out in,
+    /// and once had to be told.
+    #[deprecated(note = "both parts turn with the direction they are laid out in")]
     #[must_use]
     pub fn right_to_left(self, _backward: bool) -> Self {
         self
