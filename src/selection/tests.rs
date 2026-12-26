@@ -159,9 +159,14 @@ fn a_marker_never_jumps_and_always_comes_home() {
     assert_eq!(ends(&marker), row.span(home).unwrap());
 }
 
-/// Without motion it is where the hand is and then where the view wants it, at once and no larger.
+fn near(a: [f32; 2], b: [f32; 2]) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01)
+}
+
+/// Without motion it is where the hand is, at once and no larger. To another choice it does not go:
+/// it fades and comes back there, and nobody sees it in between.
 #[test]
-fn a_marker_without_motion_does_not_swing() {
+fn a_marker_without_motion_fades_and_does_not_travel() {
     let env = Env {
         reduced_motion: true,
         ..Env::default()
@@ -179,10 +184,35 @@ fn a_marker_without_motion_does_not_swing() {
         let now = ends(&marker);
         assert!((now[0] - to[0]).abs() + (now[1] - to[1]).abs() < 0.02);
     }
+    let mut left = ends(&marker);
     marker.let_go(row.span(1), 400.0);
-    aim(&mut marker, 1, &env);
-    marker.press(None);
+    for on in [1, 0, 2] {
+        aim(&mut marker, on, &env);
+        marker.press(None);
+        let there = row.span(on).unwrap();
+        let (mut last, mut least, mut frames) = (1.0, 1.0_f32, 0);
+        while marker.step(FRAME) {
+            frames += 1;
+            let (now, seen) = (ends(&marker), marker.lives.opacity.get());
+            assert!(
+                [left, there].iter().any(|at| near(now, *at)),
+                "{now:?} of {left:?}, {there:?}"
+            );
+            assert!((0.0..=1.0).contains(&seen), "{seen}");
+            assert!((seen - last).abs() < 0.6, "{last} to {seen}");
+            (last, least) = (seen, least.min(seen));
+        }
+        assert_eq!(ends(&marker), there);
+        assert!(least < FADED && last > 0.99, "{least} to {last}");
+        assert!((6..20).contains(&frames), "{frames} frames");
+        left = there;
+    }
+    // Asked for again before it has left, it stays.
+    aim(&mut marker, 0, &env);
     marker.step(FRAME);
-    assert_eq!(ends(&marker), [40.0, 130.0]);
-    assert!(!marker.step(FRAME), "and nothing goes on");
+    aim(&mut marker, 2, &env);
+    while marker.step(FRAME) {
+        assert_eq!(ends(&marker), left);
+    }
+    assert!(marker.lives.opacity.get() > 0.99);
 }

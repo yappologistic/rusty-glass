@@ -38,6 +38,8 @@ const REACH: f32 = 4.0;
 /// The most speed that a hand leaves to it when it lets go, in points a second. With it the marker
 /// swings 8 points past its place, and not into the next choice.
 const THROW: f32 = 500.0;
+/// What is left of it, as a share, when it has faded enough to be somewhere else.
+const FADED: f32 = 0.25;
 
 type Make = Box<dyn Fn(&Live<Color>) -> El>;
 
@@ -743,7 +745,7 @@ impl Marker {
         if self.hand != Hand::Holds {
             self.shown.to = if span.is_some() { 1.0 } else { 0.0 };
             if let Some(span) = span {
-                self.send(span, first || self.calm);
+                self.send(span, first);
             }
         }
         if first {
@@ -853,7 +855,7 @@ impl Marker {
             &mut self.low
         };
         front.speed += speed.clamp(-THROW, THROW);
-        self.send(span, self.calm);
+        self.send(span, false);
     }
 
     fn rests(&self) -> bool {
@@ -875,13 +877,32 @@ impl Marker {
         } else {
             (LEAD, TRAIL)
         };
-        self.low.step(low, dt, 0.02);
-        self.high.step(high, dt, 0.02);
-        self.shown.step(motion::EFFECT, dt, 0.002);
+        // A hand has it at its place already.
+        if self.calm && !(self.low.rests() && self.high.rests()) {
+            self.dissolve(dt);
+        } else {
+            self.low.step(low, dt, 0.02);
+            self.high.step(high, dt, 0.02);
+            self.shown.step(motion::EFFECT, dt, 0.002);
+        }
         self.lift.step(motion::GROW, dt, 0.01);
         self.toward.step(motion::GROW, dt, 0.01);
         self.publish();
         true
+    }
+
+    /// With reduced motion it does not go to another choice: it fades where it is and comes back
+    /// there, "replacing transitions in x-, y-, and z-axes with fades"
+    /// (<https://developer.apple.com/design/human-interface-guidelines/accessibility>).
+    fn dissolve(&mut self, dt: f32) {
+        let to = std::mem::replace(&mut self.shown.to, 0.0);
+        self.shown.step(motion::APPEAR, dt, 0.002);
+        self.shown.to = to;
+        if self.shown.at < FADED {
+            self.low.snap();
+            self.high.snap();
+            self.shown.speed = 0.0;
+        }
     }
 
     fn publish(&self) {
