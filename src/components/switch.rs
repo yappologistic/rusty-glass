@@ -89,7 +89,12 @@ impl Switch {
         let [small, large] = HANDLE;
         let quiet = ground.quiet();
         let (track, outline, side) = if self.on {
-            let track = ground.accent(scheme.primary);
+            // `DisabledSelectedTrackColor`: one that cannot be used has no colour.
+            let track = if self.disabled {
+                ground.line()
+            } else {
+                ground.accent(scheme.primary)
+            };
             (track, track, large)
         } else {
             (ground.hovered(), quiet, small)

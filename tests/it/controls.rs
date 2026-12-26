@@ -3,7 +3,7 @@
 use rune::{Color, Cx, Direction, El, ElementInfo, Key, KeyEvent, Mods, TouchPhase};
 use rusty_glass::components::{
     Button, ButtonGroup, Fab, IconButton, Menu, MenuItem, SearchBar, Segments, Size, Slider,
-    SplitButton, Switch, Toolbar, Width, tooltip,
+    Snackbar, SplitButton, Switch, Toolbar, Width, tooltip,
 };
 use rusty_glass::material3::{Role, Seed};
 
@@ -813,5 +813,83 @@ fn a_finger_scrolls_past_a_slider_and_moves_it_only_along() {
                 "standing {stands}, along {along}: {heard:?} {now:?}"
             );
         }
+    }
+}
+
+#[test]
+fn a_slider_and_a_switch_that_cannot_be_used_have_no_colour() {
+    let view = |state: &State| {
+        let scheme = scheme(state);
+        let mut group = state.glass.group("controls");
+        let slider = Slider::new("level", "Volume", 1.0)
+            .width(204.0)
+            .disabled(state.out)
+            .on_change(|_: &mut State, _, _| {});
+        let switch = Switch::new("grid", "Grid", true)
+            .disabled(state.out)
+            .on_press(|_: &mut State| {});
+        let bar = Toolbar::new(&scheme, "bar", "Bar")
+            .child(|ground| slider.on(ground))
+            .child(|ground| switch.on(ground))
+            .el(&mut group);
+        page(group.el(rune::row().child(bar)))
+    };
+    for round in [0, 1] {
+        for out in [false, true] {
+            let Some(mut rig) = rig(view, |state| {
+                state.out = out;
+                state.round = round;
+            }) else {
+                return;
+            };
+            let picture = rig.picture();
+            let [x, y, w, h] = rect(&rig, "slider", "Volume");
+            let track = picture.at(x + w * 0.5, y + h * 0.5);
+            let [x, y, _, h] = rect(&rig, "switch", "Grid");
+            let on = picture.at(x + 10.0, y + h * 0.5);
+            for colour in [track, on] {
+                assert_eq!(violet(colour) < 18, out, "{colour:?}, {round}");
+            }
+        }
+    }
+}
+
+/// A line that is in force and cannot be chosen is fainter than one that can, words and fill.
+#[test]
+fn a_line_in_force_that_cannot_be_chosen_is_faint() {
+    let view = |state: &State| {
+        let scheme = scheme(state);
+        let mut group = state.glass.group("lines");
+        let button = IconButton::new(&scheme, "button", &SIGN, "Lines");
+        let menu = Menu::new(&scheme, "menu", button, true)
+            .item(MenuItem::new("One").checked(true).disabled(state.out))
+            .item(MenuItem::new("Two").checked(false))
+            .on_choose(|_: &mut State, _, _| {})
+            .on_dismiss(|_: &mut State| {})
+            .el(&mut group);
+        page(group.el(rune::row().child(menu)))
+    };
+    for round in [0, 1] {
+        let fill = |out: bool| {
+            let mut rig = rig(view, |state| {
+                state.out = out;
+                state.round = round;
+            })?;
+            rig.settle();
+            let picture = rig.picture();
+            let [own, other] = ["One", "Two"].map(|name| {
+                let [x, y, w, h] = rect(&rig, "menuitemradio", name);
+                picture.at(x + w * 0.8, y + h * 0.5)
+            });
+            Some(
+                (0..3)
+                    .map(|c| u32::from(own[c].abs_diff(other[c])))
+                    .sum::<u32>(),
+            )
+        };
+        let (Some(usable), Some(greyed)) = (fill(false), fill(true)) else {
+            return;
+        };
+        assert!(greyed > 0 && greyed * 2 < usable, "{greyed} of {usable}");
     }
 }

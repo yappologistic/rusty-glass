@@ -490,7 +490,12 @@ fn line(
         .px(ENDS)
         .items_center()
         .radius(shape::inside(shape::LARGE, AROUND))
-        .fill(chosen.map_or(Color::TRANSPARENT, |(fill, _)| fill))
+        .fill(match chosen {
+            // `ItemSelectedDisabledContainerOpacity` of `StandardMenuTokens.kt`.
+            Some((fill, _)) if item.disabled => fill.alpha(state::DISABLED),
+            Some((fill, _)) => fill,
+            None => Color::TRANSPARENT,
+        })
         .role(if item.checked.is_some() {
             "menuitemradio"
         } else {

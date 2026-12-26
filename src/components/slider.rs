@@ -250,7 +250,12 @@ impl Slider {
             })
         };
         let share = self.scale.share(self.value);
-        let accent = ground.accent(ground.scheme().primary);
+        // `DisabledActiveTrackColor`: one that cannot be used has no colour.
+        let accent = if self.disabled {
+            ground.line()
+        } else {
+            ground.accent(ground.scheme().primary)
+        };
         let (round, low_edge) = (TRACK * 0.5, (TRACK - STOP) * 0.5);
         let ticks: Vec<f32> = self.scale.ticks(self.width).collect();
         let dot = |color: Color| {
