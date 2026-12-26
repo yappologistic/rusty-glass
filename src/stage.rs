@@ -3,14 +3,15 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 
-use rune::Live;
+use rune::{Color, Live};
 
 use crate::adapt::{Ask, Reading};
 use crate::env::{Air, Env, Weather};
 use crate::grip::Grip;
 use crate::group::Group;
-use crate::material::Glass;
+use crate::material::{Glass, Look};
 use crate::piece::{Area, Body, Lives, Piece, Place, Pull, Spec, point};
 use crate::progress::Progress;
 use crate::render::{Draw, MAX_PIECES, frost};
@@ -224,6 +225,22 @@ impl Stage {
         let state = inner.groups.iter().find(|g| g.id == group)?;
         let piece = state.pieces.iter().find(|p| &*p.key == key)?;
         Some(piece.lives.clone())
+    }
+
+    /// `color` as it can be seen in every frame, with a contrast of `floor`, on the piece whose ink
+    /// is `ink`, or on a thing there that is `on`. `None` if that wears `look` already, for which the colour was chosen.
+    pub(crate) fn tint(
+        &self,
+        ink: &Live<Color>,
+        look: &Look,
+        color: Color,
+        on: Option<Color>,
+        floor: f32,
+    ) -> Option<Live<Color>> {
+        let mut inner = self.0.borrow_mut();
+        let mut pieces = inner.groups.iter_mut().flat_map(|g| &mut g.pieces);
+        let piece = pieces.find(|p| Arc::ptr_eq(&ink.source, &p.lives.ink.source))?;
+        piece.tint(look, color, on, floor)
     }
 
     /// Whether glass of the piece can be seen in the next frame.
@@ -666,7 +683,7 @@ impl GroupState {
 }
 
 /// The material a group's own element falls back to when it has too many pieces.
-pub(crate) fn flat(glass: &Glass) -> rune::Color {
+pub(crate) fn flat(glass: &Glass) -> Color {
     crate::colour::decode(glass.look.flat())
 }
 

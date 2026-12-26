@@ -264,7 +264,7 @@ impl<'a> Common<'a> {
         // The ring lies over the border, where it changes little. It is as much wider.
         let border = if ground.env().show_borders { 1.0 } else { 0.0 };
         if border > 0.0 {
-            face = face.border(border, ground.quiet());
+            face = ground.edged(face, border, ground.quiet());
         }
         face = face.focus_ring(RING[0] + border, RING[1] - border, line);
         if !self.disabled {
@@ -284,11 +284,11 @@ impl<'a> Common<'a> {
                         .press_fill(pressed),
                 );
         }
-        let content = content(
-            own.map(|(_, ink)| ink)
-                .or(self.words)
-                .map_or(Ink::Live(ground), Ink::Fixed),
-        );
+        let content = content(match (own, self.words) {
+            (Some((_, ink)), _) => Ink::Filled(ink),
+            (None, Some(words)) => Ink::Bare(ground, words),
+            (None, None) => Ink::Glass(ground),
+        });
         let content = if self.disabled {
             content.opacity(state::DISABLED)
         } else {
@@ -329,15 +329,18 @@ impl<'a> Common<'a> {
 /// The ink on a button that lies on glass: that of the glass, which can change, or of its fill.
 #[derive(Clone, Copy)]
 enum Ink<'a> {
-    Live(&'a Ground<'a>),
-    Fixed(Color),
+    Glass(&'a Ground<'a>),
+    /// Another colour on the bare glass.
+    Bare(&'a Ground<'a>, Color),
+    Filled(Color),
 }
 
 impl Ink<'_> {
     fn paint(self, el: El) -> El {
         match self {
-            Self::Live(ground) => el.live_text_color(ground.ink()),
-            Self::Fixed(ink) => el.color(ink),
+            Self::Glass(ground) => el.live_text_color(ground.ink()),
+            Self::Bare(ground, ink) => ground.written(el, ink),
+            Self::Filled(ink) => el.color(ink),
         }
     }
 }

@@ -245,6 +245,56 @@ impl<'a> Ground<'a> {
 
 /// For the parts of a control that lie on one another.
 impl Ground<'_> {
+    /// `color` as it can be seen in every frame while the glass is on its way from another look, on
+    /// the glass or on a thing there in the colour `under`, or `None` where the glass rests. What
+    /// was chosen for the glass it will be can be lost on the one it still is.
+    pub(super) fn on_its_way(&self, color: Color, under: Option<Color>) -> Option<Live<Color>> {
+        if self.page.is_some() {
+            return None;
+        }
+        // It keeps as much as it will have, up to what is asked of words with a colour.
+        let look = self.look();
+        let will = look.worst(colour::encode(under.unwrap_or(color)));
+        let floor = will.clamp(SYMBOL_CONTRAST * LIGHT, BODY_CONTRAST * READ_WELL);
+        self.stage.tint(&self.ink, &look, color, under, floor)
+    }
+
+    /// Words or a symbol in `color` on the bare glass.
+    pub(super) fn written(&self, el: El, color: Color) -> El {
+        let el = el.color(color);
+        match self.on_its_way(color, None) {
+            Some(live) => el.live_text_color(&live),
+            None => el,
+        }
+    }
+
+    /// A part of a control on the bare glass, filled with `color`.
+    pub(super) fn filled(&self, el: El, color: Color) -> El {
+        let el = el.fill(color);
+        match self.on_its_way(color, None) {
+            Some(live) => el.live_fill(&live),
+            None => el,
+        }
+    }
+
+    /// The same for a thing that lies on a part of a control in the colour `under`.
+    pub(super) fn filled_over(&self, el: El, color: Color, under: Color) -> El {
+        let el = el.fill(color);
+        match self.on_its_way(color, Some(under)) {
+            Some(live) => el.live_fill(&live),
+            None => el,
+        }
+    }
+
+    /// The same for a border of this width.
+    pub(super) fn edged(&self, el: El, width: f32, color: Color) -> El {
+        let el = el.border(width, color);
+        match self.on_its_way(color, None) {
+            Some(live) => el.live_border(&live),
+            None => el,
+        }
+    }
+
     /// The stage that moves what is on it.
     pub(super) fn stage(&self) -> &Stage {
         &self.stage

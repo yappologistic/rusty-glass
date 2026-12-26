@@ -3,7 +3,7 @@
 use std::fmt;
 use std::rc::Rc;
 
-use rune::{El, Icon, InputMode, IntoPressHandler, TextEdit, Tx, TxHandler, edit_access};
+use rune::{Color, El, Icon, InputMode, IntoPressHandler, TextEdit, Tx, TxHandler, edit_access};
 
 use super::fab::CLOSE;
 use super::{Ground, IconButton, TARGET};
@@ -184,13 +184,43 @@ impl<'a> SearchBar<'a> {
         let piece = (group.piece(&self.key, glass).pill()).size(width, HEIGHT);
         let piece = piece.yields(false, least);
         let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
+        // Rune takes one colour for the prompt of a field. While the glass changes under it, it is
+        // words of their own in the same place, which can follow.
+        let quiet = ground.quiet();
+        let asks = self.words.text.is_empty() && !self.words.is_composing();
+        let prompt = asks.then(|| ground.on_its_way(quiet, None)).flatten();
+        let prompt = prompt.map(|ink| {
+            let left = BESIDE + first + BESIDE;
+            // There is no cross while there are no words.
+            let right = if self.trailing.is_some() {
+                last + BESIDE
+            } else {
+                END
+            };
+            rune::row()
+                .pin(Some(left), Some(0.0), Some(right), Some(0.0))
+                .items_center()
+                .inert()
+                .a11y_hidden()
+                .child(
+                    rune::text(self.label.clone())
+                        .font(type_scale::BODY_LARGE)
+                        .live_text_color(&ink)
+                        .truncate(),
+                )
+        });
+        let shown = if prompt.is_some() {
+            Color::TRANSPARENT
+        } else {
+            quiet
+        };
         let mut field = rune::text_input(self.words, type_scale::BODY_LARGE)
             .key(&*field_key)
             .single_line()
             .role("searchbox")
             .label(&*self.label)
             .input_mode(InputMode::Search)
-            .placeholder(self.label, ground.quiet())
+            .placeholder(self.label, shown)
             .live_text_color(ground.ink())
             .caret(ground.accent(self.scheme.primary), ground.film(SELECTED))
             .no_focus_ring()
@@ -242,6 +272,7 @@ impl<'a> SearchBar<'a> {
             .pr(end)
             .child(first)
             .child(rune::el().size(BESIDE, 0.0))
+            .children(prompt)
             .child(field)
             .children(clear)
             .children(last);

@@ -456,7 +456,7 @@ fn line(
     let chosen = (item.checked == Some(true)).then(|| ground.chosen(Role::TertiaryContainer));
     let paint = |el: El, quiet: bool| match (chosen, quiet) {
         (Some((_, ink)), _) => el.color(ink),
-        (None, true) => el.color(ground.quiet()),
+        (None, true) => ground.written(el, ground.quiet()),
         (None, false) => el.live_text_color(ground.ink()),
     };
     let [hover, pressed] = match chosen {
