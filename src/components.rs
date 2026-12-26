@@ -15,7 +15,7 @@
 //! | [`IconButton`], [`Button`], [`Fab`] | [`IconButton`], [`Button`] in a [`Toolbar`] |
 //! | [`ButtonGroup`], [`SplitButton`], [`SearchBar`] | [`Slider`], [`Switch`] |
 //! | [`Toolbar`], [`NavigationBar`], [`NavigationRail`], [`Segments`] | [`Progress`] |
-//! | [`Menu`], [`FabMenu`], [`Snackbar`] | [`tooltip`] |
+//! | [`Menu`], [`FabMenu`], [`Snackbar`] | [`tooltip`], [`Badge`] |
 //!
 //! # Using them
 //!
@@ -72,6 +72,7 @@
 //! (<https://github.com/androidx/androidx/tree/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens>),
 //! and each type names its file. Where glass asks for something else the type says so and why.
 
+mod badge;
 mod button;
 mod button_group;
 mod fab;
@@ -92,6 +93,7 @@ use rune::{El, TxHandler};
 
 use crate::Piece;
 
+pub use badge::Badge;
 pub use button::{Button, IconButton, Size, Width};
 pub use button_group::ButtonGroup;
 pub use fab::{Fab, FabMenu, FabSize};

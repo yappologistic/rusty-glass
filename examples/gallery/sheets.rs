@@ -1,10 +1,11 @@
 //! One sheet for each family of components, with every state that needs no pointer and the odd
 //! cases beside the usual ones: long words, one choice and many, little room.
 
-use rune::{El, TextEdit};
+use rune::{Direction, El, TextEdit};
 use rusty_glass::components::{
-    Button, ButtonGroup, Fab, Ground, IconButton, Menu, MenuItem, NavigationBar, NavigationRail,
-    Progress, SearchBar, Segments, Size, Slider, Snackbar, SplitButton, Switch, Toolbar, Width,
+    Badge, Button, ButtonGroup, Fab, Ground, IconButton, Menu, MenuItem, NavigationBar,
+    NavigationRail, Progress, SearchBar, Segments, Size, Slider, Snackbar, SplitButton, Switch,
+    Toolbar, Width,
 };
 use rusty_glass::material3::{Fill, Role, Scheme};
 
@@ -257,6 +258,38 @@ fn progress(state: &State, scheme: &Scheme) -> Vec<El> {
     vec![line().child(group.el(rune::row().child(glass))).child(card)]
 }
 
+/// Badges on buttons of glass and on a bar, chosen or not, small and large, both ways.
+fn badges(state: &State, scheme: &Scheme) -> El {
+    let button = |key: &str, count: u32| {
+        let badge = match count {
+            0 => Badge::dot("New"),
+            count => Badge::count(count, format!("{count} new")),
+        };
+        IconButton::new(scheme, key, &icons::LIST, "Queue")
+            .badge(badge)
+            .on_press(|_: &mut State| {})
+    };
+    let mut content = line();
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let mut group = state.glass.group(&format!("badges {direction:?}"));
+        let bar = Toolbar::new(scheme, "bar", "Queues")
+            .item(button("dot", 0))
+            .item(button("some", 12))
+            .item(button("on", 4).checked(true))
+            .item(button("dot on", 0).checked(true))
+            .item(button("off", 7).disabled(true))
+            .el(&mut group);
+        let row = rune::row().gap(8.0).dir(direction).items_center();
+        let row = row
+            .child(bar)
+            .child(button("glass", 0).el(&mut group))
+            .child(button("large", 100).size(Size::Medium).el(&mut group))
+            .child(button("red", 1).color(Role::Error).el(&mut group));
+        content = content.child(group.el(row));
+    }
+    content
+}
+
 fn places(state: &State, scheme: &Scheme) -> Vec<El> {
     let mut lines = vec![];
     let names = ["Home", "Search", "Albums", LONG, "You", "Radio", "More"];
@@ -275,6 +308,12 @@ fn places(state: &State, scheme: &Scheme) -> Vec<El> {
         let mut bar = NavigationBar::new(scheme, "bar", "Places", state.place);
         for (name, icon) in names.into_iter().zip(signs).take(count) {
             bar = bar.item(icon, icon, name);
+            bar = match name {
+                "Home" => bar.badge(Badge::dot("Something new")),
+                "Search" => bar.badge(Badge::count(3, "3 found")),
+                "Albums" => bar.badge(Badge::count(128, "128 new")),
+                _ => bar.badge(Badge::count(0, "Nothing new")),
+            };
         }
         let bar = bar.on_choose(&mut group, |state: &mut State, place, _| {
             state.place = place;
@@ -282,6 +321,7 @@ fn places(state: &State, scheme: &Scheme) -> Vec<El> {
         content = content.child(group.el(rune::row().child(bar)));
     }
     lines.push(content);
+    lines.push(badges(state, scheme));
     for (key, names, width) in [
         ("two", &["Day", "Week"][..], 96.0),
         ("five", &["New", "Played", "Liked", "Mine", "All"][..], 72.0),
@@ -300,15 +340,22 @@ fn places(state: &State, scheme: &Scheme) -> Vec<El> {
         let spans = spans.on_choose(&mut group, |state: &mut State, span, _| state.span = span);
         lines.push(group.el(rune::row().child(spans)));
     }
-    let mut group = state.glass.group("rail");
-    let mut rail = NavigationRail::new(scheme, "rail", "Places", state.place);
-    for (name, icon) in names.into_iter().zip(signs).take(4) {
-        rail = rail.item(icon, icon, name);
+    let mut content = line();
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let mut group = state.glass.group(&format!("rail {direction:?}"));
+        let mut rail = NavigationRail::new(scheme, "rail", "Places", state.place);
+        for (name, icon) in names.into_iter().zip(signs).take(4) {
+            rail = rail.item(icon, icon, name);
+        }
+        let rail = rail.badge(Badge::count(5, "5 new")).on_choose(
+            &mut group,
+            |state: &mut State, place, _| {
+                state.place = place;
+            },
+        );
+        content = content.child(group.el(rune::row().dir(direction).child(rail)));
     }
-    let rail = rail.on_choose(&mut group, |state: &mut State, place, _| {
-        state.place = place;
-    });
-    lines.push(group.el(rune::row().child(rail)));
+    lines.push(content);
     lines
 }
 

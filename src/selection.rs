@@ -160,7 +160,8 @@ impl Selection {
 
     /// The row begins where a line does: with the first choice at the right where the view is laid
     /// out from right to left ([`El::dir`](rune::El::dir)). The keys turn with it. `make` of a
-    /// [`cell`](Self::cell) is called three times then.
+    /// [`cell`](Self::cell) is called three times then. A column stands as it does, and what `make`
+    /// returns is laid out in that direction.
     #[must_use]
     pub fn follows_direction(mut self) -> Self {
         self.follows = true;
@@ -433,8 +434,12 @@ impl Selection {
         if let Some(label) = self.label {
             keys = keys.label(label);
         }
+        if !follows {
+            // The keys of a column go down it whichever way words run.
+            keys = keys.dir(Direction::Ltr);
+        }
         // The first two are pictures of the third, which has the names and takes the presses.
-        let whole = if follows {
+        let whole = if self.follows {
             line()
         } else {
             // The marker is placed from the left, so nothing here may be mirrored.

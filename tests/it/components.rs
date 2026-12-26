@@ -3,7 +3,7 @@
 use rune::{Color, Direction, El, Icon, Key, KeyEvent, Mods};
 use rusty_glass::Env;
 use rusty_glass::components::{
-    Fab, FabMenu, Ground, IconButton, Menu, MenuItem, NavigationBar, Segments, Size, Slider,
+    Badge, Fab, FabMenu, Ground, IconButton, Menu, MenuItem, NavigationBar, Segments, Size, Slider,
     Snackbar, Switch, TARGET, Toolbar,
 };
 use rusty_glass::material3::{Role, Scheme, Seed};
@@ -865,5 +865,55 @@ fn a_ground_is_solid() {
     let (fill, on) = ground.chosen(Role::Secondary);
     for color in [ground.fill(0.1), ground.quiet(), ground.line(), fill, on] {
         assert!((color.a - 1.0).abs() < 1e-6);
+    }
+}
+
+/// What a badge says is said after the name of what it stands on, once, and its number alone never.
+#[test]
+fn a_badge_is_heard_with_the_name() {
+    fn view(state: &State) -> El {
+        let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+        let mut group = state.glass.group("bar");
+        let button = |key: &str| IconButton::new(&scheme, key, &SIGN, "Queue");
+        let bar = NavigationBar::new(&scheme, "bar", "Places", 0)
+            // There is no place yet that it could be on.
+            .badge(Badge::dot("Nowhere"))
+            .item(&SIGN, &SIGN, "Home")
+            .badge(Badge::count(3, "3 unread"))
+            .item(&SIGN, &SIGN, "Search")
+            .badge(Badge::count(0, "None"))
+            .on_choose(&mut group, |_: &mut State, _, _| {});
+        let glass = button("glass").badge(Badge::dot("New")).el(&mut group);
+        let tools = Toolbar::new(&scheme, "tools", "Tools")
+            .item(button("more").badge(Badge::count(120, "Many")))
+            .item(button("none").badge(Badge::dot("")))
+            .el(&mut group);
+        group.el(rune::row().child(bar).child(glass).child(tools))
+    }
+    let Some(mut rig) = Rig::new((640.0, 100.0), 1.0, |s| s.view = view) else {
+        return;
+    };
+    rig.settle();
+    let runtime = rig.stepper.runtime_mut();
+    let nodes = runtime.accessibility_tree().nodes;
+    let said = nodes.iter().filter_map(|(_, node)| node.label());
+    let mut said: Vec<_> = said.map(str::to_owned).collect();
+    said.sort();
+    let whole = said.join("|");
+    for name in [
+        "Home, 3 unread",
+        "Search",
+        "Queue, New",
+        "Queue, Many",
+        "Queue",
+    ] {
+        let times = said.iter().filter(|heard| *heard == name).count();
+        assert_eq!(times, 1, "{name} in {whole}");
+    }
+    for alone in ["3", "99+", "Nowhere", "None"] {
+        assert!(
+            !said.iter().any(|heard| heard == alone),
+            "{alone} in {whole}"
+        );
     }
 }
