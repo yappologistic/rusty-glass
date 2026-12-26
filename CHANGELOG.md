@@ -12,6 +12,7 @@ Versioning](https://semver.org/spec/v2.0.0.html).
   `Toolbar`, `NavigationBar`, `NavigationRail`, `Segments`, `Menu`, `Snackbar`, `Slider` and
   `Switch`, and `Ground` for controls that an app puts on a piece of its own, or on a solid page
   with `Ground::solid`.
+- `Slider::fills`: a slider that takes the room its parent has.
 - `Badge`, a dot or a count on an icon, with `badge` on `NavigationBar`, `NavigationRail` and
   `IconButton`.
 - `Dialog`: a question or a few settings, solid and over a scrim, as Material has it.
@@ -81,6 +82,14 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - Bars, choices and a search bar become as narrow as their parent, and the tools of a toolbar scroll.
   `item_width` and `SearchBar::width` are now the most they take, and a message is as narrow too.
 - `SearchBar`, `Slider` and `Menu` have a least width.
+- A menu takes only the room of its button. It lies over what is near it, turns to where the window has
+  room, and scrolls in a low window. `Menu::above` and `Menu::max_height` are needed less often.
+- A switch can be dragged and thrown. The handle and the track of a slider move as one, also by key.
+- Buttons and switches that are on have the secondary colour, on glass of their own and on a bar. The
+  accent is for the one main action.
+- With reduced motion a marker fades to its new choice.
+- The rim reads the page less than half as often, and the first frames of a window, before there is a
+  graphics card, are painted on all processors.
 - `scroll_edge` fades the page along one long curve, as Apple's does, and no longer cuts it off before
   the bar. Give it a height of 40 points, the bar and the room behind it, and 0 for `beyond`.
 - `Selection::follows_direction` also lays out what stands in a column in the direction of the window.
@@ -126,6 +135,7 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - A piece without room draws no line of glass.
 - `Progress` goes on when an app begins again with a new `Stage`.
 - The handle of a switch stays round while it shrinks.
+- A message that closes over a picture no longer turns into a flat grey plate on its way.
 - Nearly square corners have no crease.
 
 - A brighter page no longer makes glass darker. Dark glass was darkest over light grey pages, and
