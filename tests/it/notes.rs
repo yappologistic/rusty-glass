@@ -320,3 +320,47 @@ fn notes_shows_where_the_keyboard_is() {
     rig.rest();
     assert_eq!(crate::audit::focused(&rig).as_deref(), Some("More"));
 }
+
+/// Whoever needs larger text gets it, and nothing to press is pushed out of a window for it, however
+/// narrow that is.
+#[test]
+fn notes_keeps_its_controls_in_the_window_at_any_text_size() {
+    let ways: [&[(&str, &str)]; 4] = [
+        &[("button", "Back to the list")],
+        &[("button", "More")],
+        &[("button", "Archive")],
+        &[("button", "More"), ("menuitem", "Settings")],
+    ];
+    let windows = [(340.0, 1.0), (340.0, 1.6), (412.0, 1.3), (412.0, 2.0)];
+    let windows = windows.into_iter().chain([(700.0, 2.0), (1200.0, 1.0)]);
+    let mut seen = Vec::new();
+    for way in ways {
+        let mut rig = open((412.0, 860.0));
+        for (role, name) in way {
+            click(&mut rig, role, name);
+            rig.rest();
+        }
+        for (width, scale) in windows.clone() {
+            rig.runtime.set_viewport((width, 860.0), 1.0);
+            rig.runtime.set_system_text_scale(scale);
+            rig.rest();
+            let room = width / scale;
+            for el in rig.runtime.elements() {
+                let control = ["button", "radio", "switch", "slider", "menuitem"];
+                if !control.contains(&el.role) || el.inert {
+                    continue;
+                }
+                let ([x, _, w, _], about) = (el.rect, el.accessible_name);
+                assert!(
+                    x > -0.1 && x + w < room + 0.1,
+                    "{about:?} from {x} to {} of {room} after {way:?} at {scale}",
+                    x + w
+                );
+                seen.push(el.role);
+            }
+        }
+    }
+    for role in ["radio", "switch", "slider", "menuitem"] {
+        assert!(seen.contains(&role), "no {role}");
+    }
+}

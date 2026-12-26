@@ -177,23 +177,21 @@ pub(crate) fn stage(app: &Notebook) -> &Stage {
 
 pub(crate) fn view(app: &Notebook, cx: &mut Cx<Notebook>) -> El {
     let dark = app.dark.unwrap_or(cx.system_dark());
-    let level = if cx.system_increased_contrast() {
-        1.0
-    } else {
-        0.0
-    };
-    let seed = Seed::new(Color::srgb(0x0067_50a4)).contrast(level);
+    let seed = Seed::new(Color::srgb(0x0067_50a4)).system_contrast(cx);
     let scheme = &seed.scheme(dark);
     app.glass.set_env(Env {
         strength: app.strength,
         ..Env::of(cx, scheme.on_surface)
     });
 
-    let class = WindowClass::of(cx.window_width());
+    // Larger text of the system makes everything larger, and the window has fewer points then.
+    cx.zoom(cx.system_text_scale());
+    let width = cx.window_width();
+    let class = WindowClass::of(width);
     let open = app.open.and_then(|index| app.notes.get(index));
     let page = row().w_full().h_full().fill(scheme.surface_container);
     let page = if class.panes() > 1 {
-        let list = list(app, scheme).w(class.pane());
+        let list = list(app, scheme, class.pane()).w(class.pane());
         let note = row()
             .key("beside")
             .grow(1.0)
@@ -202,17 +200,17 @@ pub(crate) fn view(app: &Notebook, cx: &mut Cx<Notebook>) -> El {
             .py(12.0)
             .pr(12.0);
         page.child(list).child(note.children(
-            open.map(|open| pane(app, scheme, open, false).clip_rounded(shape::EXTRA_LARGE)),
+            open.map(|open| pane(app, scheme, open, width, false).clip_rounded(shape::EXTRA_LARGE)),
         ))
     } else if let Some(open) = open {
-        page.child(pane(app, scheme, open, true))
+        page.child(pane(app, scheme, open, width, true))
     } else {
-        page.child(list(app, scheme).w_full())
+        page.child(list(app, scheme, width).w_full())
     };
     el().w_full()
         .h_full()
         .child(page)
-        .children(app.settings.then(|| settings(app, scheme, dark)))
+        .children(app.settings.then(|| settings(app, scheme, dark, width)))
 }
 
 /// Every note has fields and a page of its own. With one name for all of them the next note would
@@ -230,8 +228,15 @@ const HEAD: f32 = 76.0;
 /// Room at its foot for the glass there.
 const FOOT: f32 = 112.0;
 
-/// The list, Material's cards, and the glass at its foot.
-fn list(app: &Notebook, scheme: &Scheme) -> El {
+/// The list, Material's cards, and the glass at its foot. Its `width` is for the glass.
+fn list(app: &Notebook, scheme: &Scheme, width: f32) -> El {
+    // Where the two pieces of glass have no room beside each other the button stands above.
+    let narrow = width < 340.0;
+    let (line, beside, foot) = if narrow {
+        (col().items_end(), 40.0, FOOT + 64.0)
+    } else {
+        (row().items_center(), 104.0, FOOT)
+    };
     let listed = app
         .notes
         .iter()
@@ -254,7 +259,7 @@ fn list(app: &Notebook, scheme: &Scheme) -> El {
         .w_full()
         .px(12.0)
         .pt(HEAD + 12.0)
-        .pb(FOOT)
+        .pb(foot)
         .gap(12.0)
         .children(cards)
         .children(nothing);
@@ -264,19 +269,24 @@ fn list(app: &Notebook, scheme: &Scheme) -> El {
         .item("All")
         .item("Pinned")
         .item("Archive")
-        .item_width(84.0)
+        .item_width(((width - beside) / 3.0).min(84.0))
         .on_choose(&mut group, |app: &mut Notebook, shown, _| app.shown = shown);
     let new = Fab::new(scheme, "new", &icons::EDIT, "New note")
         .on_press(|app: &mut Notebook, tx: &mut Tx| {
             app.write(Note::new("New note", "", 2, Vec::new()), tx);
         })
         .el(&mut group);
-    let glass = group.el(row().items_center().gap(8.0).child(choices).child(new));
+    let both = if narrow {
+        [new, choices]
+    } else {
+        [choices, new]
+    };
+    let glass = group.el(line.gap(8.0).children(both));
 
     let page = scheme.surface_container;
     el().key("notes")
         .h_full()
-        .child(scrolled("list", cards).scroll_margin(FOOT))
+        .child(scrolled("list", cards).scroll_margin(foot))
         // Words stand on it, so it is the even one.
         .child(hard_scroll_edge(Edge::Top, page, HEAD))
         .child(scroll_edge(Edge::Bottom, page, 88.0, 64.0))
@@ -342,7 +352,7 @@ fn card(scheme: &Scheme, index: usize, note: &Note, open: bool) -> El {
 }
 
 /// The note that is open, with its tools over it. `alone` when there is no list beside it.
-fn pane(app: &Notebook, scheme: &Scheme, note: &Note, alone: bool) -> El {
+fn pane(app: &Notebook, scheme: &Scheme, note: &Note, width: f32, alone: bool) -> El {
     let index = app.open.unwrap_or_default();
     let mut pictures = note.pictures.iter();
     let head = pictures
@@ -401,7 +411,7 @@ fn pane(app: &Notebook, scheme: &Scheme, note: &Note, alone: bool) -> El {
         ))
         .children(alone.then_some(back))
         .child(
-            more(app, scheme)
+            more(app, scheme, width)
                 .key("corner")
                 .pin(None, Some(12.0), Some(12.0), None),
         )
@@ -409,12 +419,13 @@ fn pane(app: &Notebook, scheme: &Scheme, note: &Note, alone: bool) -> El {
 }
 
 /// The button that opens the menu, which is glass because it comes out of glass.
-fn more(app: &Notebook, scheme: &Scheme) -> El {
+fn more(app: &Notebook, scheme: &Scheme, width: f32) -> El {
     let mut group = app.glass.group("more");
     let button = IconButton::new(scheme, "more", &icons::MORE, "More")
         .size(Size::Medium)
         .on_press(|app: &mut Notebook| app.menu = true);
     let menu = Menu::new(scheme, "note menu", button, app.menu)
+        .width((width - 24.0).min(224.0))
         .item(MenuItem::new("Duplicate").icon(&icons::COPY))
         .item(MenuItem::new("Settings").icon(&icons::KNOBS).apart())
         .on_choose(|app: &mut Notebook, line, tx| {
@@ -463,11 +474,13 @@ fn tools(app: &Notebook, scheme: &Scheme, note: &Note) -> El {
         .action("Undo", Notebook::undo)
         .dismiss("Dismiss", |app: &mut Notebook| app.archived = None)
         .el(&mut group);
-    group.el(col().items_center().gap(8.0).child(message).child(bar))
+    let column = col().w_full().items_center().gap(8.0);
+    group.el(column.child(message).child(bar))
 }
 
 /// A dialog asks for attention and is read, so it is solid, over a scrim.
-fn settings(app: &Notebook, scheme: &Scheme, dark: bool) -> El {
+fn settings(app: &Notebook, scheme: &Scheme, dark: bool, width: f32) -> El {
+    let width = (width - 32.0).min(360.0);
     let fill = Fill {
         color: scheme.surface_container_high,
         ink: scheme.on_surface,
@@ -476,16 +489,22 @@ fn settings(app: &Notebook, scheme: &Scheme, dark: bool) -> El {
     let line = |name: &'static str, control: El| {
         row()
             .w_full()
-            .h(56.0)
+            .min_h(56.0)
             .items_center()
-            .justify_between()
-            .child(text(name).font(type_scale::BODY_LARGE).color(fill.ink))
+            .child(
+                text(name)
+                    .font(type_scale::BODY_LARGE)
+                    .color(fill.ink)
+                    .wrap()
+                    .grow(1.0)
+                    .min_w(0.0),
+            )
             .child(control)
     };
     let theme = Switch::new("dark", "Dark theme", dark)
         .on_press(move |app: &mut Notebook| app.dark = Some(!dark));
     let strength = Slider::new("strength", "How much glass", app.strength)
-        .width(176.0)
+        .width(width * 0.45)
         .on_change(|app: &mut Notebook, strength, _| app.strength = strength);
     let done = Button::new(scheme, "done", "Done")
         .color(Role::Primary)
@@ -493,7 +512,7 @@ fn settings(app: &Notebook, scheme: &Scheme, dark: bool) -> El {
     let title = text("Settings").font(type_scale::HEADLINE_SMALL);
     let mut dialog = col()
         .key("settings")
-        .w(360.0)
+        .w(width)
         .padding(24.0)
         .gap(8.0)
         .radius(shape::EXTRA_LARGE)
@@ -533,6 +552,7 @@ fn scrolled(key: &str, content: El) -> El {
 fn at_the_foot(glass: El) -> El {
     row()
         .pin(Some(0.0), None, Some(0.0), Some(24.0))
+        .px(16.0)
         .justify_center()
         .child(glass)
 }

@@ -86,7 +86,8 @@ impl<'a> Snackbar<'a> {
         }
     }
 
-    /// How wide it is, in points: 344 without this. Material goes to 600.
+    /// How wide it is, in points: 344 without this. Material goes to 600. In a parent that has a
+    /// width of its own and less room, it is narrower and its words take a second line.
     #[must_use]
     pub fn width(mut self, points: f32) -> Self {
         self.width = length(points);
@@ -177,6 +178,7 @@ impl<'a> Snackbar<'a> {
             .child(content)
             .el()
             .w(self.width)
+            .max_w_full()
             // Read out when it comes, and after what is being said.
             .role("status")
     }
