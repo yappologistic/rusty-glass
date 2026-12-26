@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use rune::a11y::{Orientation, Role, Toggled};
-use rune::{ElementInfo, Key};
+use rune::{ElementInfo, Key, TextEdit};
 use rusty_glass::Env;
 use rusty_glass::components::TARGET;
 use rusty_glass::material3::Role as Colour;
@@ -268,6 +268,40 @@ fn a_finger_hits_every_control() {
             }
         }
     });
+}
+
+/// A width is often what a window has left, and a window can be small. What is told to be narrower
+/// than a finger is as wide as one, and a field keeps its caret when the first letter brings the
+/// button that empties it.
+#[test]
+fn no_width_takes_a_control_from_the_finger() {
+    let mut seen = BTreeSet::new();
+    every(|about, mut part| {
+        let least = |part: Part| {
+            let mut rig = window(part, false);
+            rig.runtime.update(|state, _| {
+                state.words = std::array::from_fn(|_| TextEdit::new("words"));
+            });
+            rig.rest();
+            let all = rig.runtime.elements().into_iter();
+            let all = all.filter(control);
+            all.map(|el| (el.role, el.rect[2])).collect::<Vec<_>>()
+        };
+        let own = least(part);
+        for width in [0.0, 100.0, f32::NAN] {
+            part.width = Some(width);
+            let told = least(part);
+            assert_eq!(told.len(), own.len(), "{about}");
+            for ((role, told), (_, own)) in told.into_iter().zip(&own) {
+                assert!(
+                    told >= own.min(TARGET) - 0.1,
+                    "a {role} is {told} wide and not {own} in {about}"
+                );
+                seen.insert(role);
+            }
+        }
+    });
+    assert_eq!(seen.len(), CONTROLS.len(), "{seen:?}");
 }
 
 #[test]

@@ -388,7 +388,7 @@ impl Stage {
                 .bodies(&air)
                 .into_iter()
                 .zip(state.pieces.iter().zip(&state.order))
-                .filter(|(_, (_, (_, opaque)))| !opaque)
+                .filter(|(_, (piece, (_, opaque)))| !opaque && piece.has_room())
                 .filter_map(|(body, (piece, _))| Some((piece, piece.shape(&body?, scale))))
                 .collect();
             let asks = shapes

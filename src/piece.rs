@@ -555,6 +555,12 @@ impl Piece {
         self.spec.shown || self.presence.at > 0.0
     }
 
+    /// Whether the layout gave it any room. Without some there is nothing to be glass, as in a bar
+    /// that has no places yet, and a press or a neighbour would still make a line of it.
+    pub(crate) fn has_room(&self) -> bool {
+        self.place.is_some_and(|place| place.short() > 0.0)
+    }
+
     /// How far it has grown under a press, 0 to 1.
     #[cfg(test)]
     pub(crate) fn grown(&self) -> f32 {

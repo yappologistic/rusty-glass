@@ -181,10 +181,11 @@ impl Slider {
         self
     }
 
-    /// How long it is, in points: 200 without this. One that stands is as high.
+    /// How long it is, in points: 200 without this, and [`TARGET`](super::TARGET) at least. One that
+    /// stands is as high.
     #[must_use]
     pub fn width(mut self, points: f32) -> Self {
-        self.width = length(points);
+        self.width = length(points).max(TARGET);
         self
     }
 
