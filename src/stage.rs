@@ -228,7 +228,8 @@ impl Stage {
     }
 
     /// `color` as it can be seen in every frame, with a contrast of `floor`, on the piece whose ink
-    /// is `ink`, or on a thing there that is `on`. `None` if that wears `look` already, for which the colour was chosen.
+    /// is `ink`, or on a thing there that is `on`. `None` if that wears `look` already, for which the
+    /// colour was chosen.
     pub(crate) fn tint(
         &self,
         ink: &Live<Color>,

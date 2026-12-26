@@ -147,17 +147,17 @@ impl RadioGroup {
             let dot = |ink| {
                 let side = if on { DOT } else { 0.0 };
                 let from = (RADIO - side) * 0.5;
-                rune::el()
+                let dot = rune::el()
                     .absolute(from, from)
                     .size(side, side)
                     // Round at every size on the way.
                     .radius(DOT)
-                    .frame_motion(MotionScheme::EXPRESSIVE.fast_spatial)
-                    .fill(ink)
+                    .frame_motion(MotionScheme::EXPRESSIVE.fast_spatial);
+                ground.filled(dot, ink)
             };
             let sign = |ink| {
                 let ring = rune::el().size(RADIO, RADIO).radius(RADIO * 0.5);
-                ring.border(STROKE, ink).child(dot(ink))
+                ground.edged(ring, STROKE, ink).child(dot(ink))
             };
             row.el(ground, "radio", sign).focus_selected(on)
         });
@@ -244,6 +244,8 @@ impl Checkbox {
     pub fn on(self, ground: &Ground<'_>) -> El {
         let on = self.row.on;
         let sign = |ink| {
+            let mark = rune::icon(&CHECK, BOX).shrink_by(0.0);
+            let mark = ground.drawn_over(mark, Ground::over(ink, ground.scheme().on_primary), ink);
             // Drawn from left to right, as a hand does it. The way back is that of the colours.
             let check = rune::el()
                 .absolute(0.0, 0.0)
@@ -251,14 +253,15 @@ impl Checkbox {
                 .size(if on { BOX } else { 0.0 }, BOX)
                 .clip_x()
                 .frame_motion(MotionScheme::EXPRESSIVE.default_spatial)
-                .child(
-                    rune::icon(&CHECK, BOX)
-                        .shrink_by(0.0)
-                        .color(Ground::over(ink, ground.scheme().on_primary)),
-                );
+                .child(mark);
             let square = rune::el().size(BOX, BOX).radius(CORNER);
-            let fill = if on { ink } else { Color::TRANSPARENT };
-            square.border(STROKE, ink).fill(fill).child(check)
+            let square = ground.edged(square, STROKE, ink);
+            let square = if on {
+                ground.filled(square, ink)
+            } else {
+                square.fill(Color::TRANSPARENT)
+            };
+            square.child(check)
         };
         self.row.el(ground, "checkbox", sign)
     }

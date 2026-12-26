@@ -8,7 +8,8 @@
 
 use rune::{Color, Direction, El, Key, KeyEvent, Mods, TouchPhase};
 use rusty_glass::components::{
-    Ground, IconButton, Menu, MenuItem, Progress, SearchBar, Slider, Snackbar, Switch, Toolbar,
+    Checkbox, Ground, IconButton, Menu, MenuItem, Progress, RadioGroup, SearchBar, Slider,
+    Snackbar, Switch, Toolbar,
 };
 use rusty_glass::material3::{Fill, Scheme, Seed};
 
@@ -397,8 +398,22 @@ fn coloured(state: &State) -> El {
     let search = SearchBar::new(&scheme, "search", "Find", &state.words)
         .width(240.0)
         .el(&mut group);
-    let all = rune::col().gap(24.0).child(message).child(bar);
-    let all = all.child(if state.out { menu } else { search });
+    let mut all = rune::col().gap(24.0).child(message).child(bar);
+    if state.out {
+        all = all.child(menu);
+    } else {
+        let card = group.piece("card", scheme.glass()).radius(16.0);
+        let ground = Ground::of(&scheme, &card);
+        let order = RadioGroup::new("order", "Order", 0).item("Up").item("Down");
+        let choices = rune::row()
+            .px(24.0)
+            .gap(24.0)
+            .child(order.on(&ground))
+            .child(Checkbox::new("all", "All", true).on(&ground))
+            .child(Checkbox::new("none", "None", false).on(&ground));
+        let card = card.child(choices).el();
+        all = all.child(search).child(card);
+    }
     rune::el()
         .w_full()
         .h_full()
@@ -439,7 +454,7 @@ fn colours_can_be_seen_in_every_frame_of_a_change_of_theme() {
         (1, 0, true),
         (1, 1, true),
     ] {
-        let Some(mut rig) = Rig::new((400.0, 260.0), 3.0, |s| {
+        let Some(mut rig) = Rig::new((400.0, 390.0), 3.0, |s| {
             s.view = coloured;
             (s.page, s.round, s.out) = (page, dark, out);
         }) else {
@@ -482,6 +497,20 @@ fn colours_can_be_seen_in_every_frame_of_a_change_of_theme() {
             point("off", [x + 26.0, y + 3.0], [x + 16.0, y + h * 0.5]);
             let [x, y, _, h] = find("progressbar", "Copied");
             point("progress", [x + 8.0, y - 6.0], [x + 8.0, y + h * 0.5]);
+            let signs = [
+                ("chosen", "radio", "Up", 10.0),
+                ("ring", "radio", "Down", 1.0),
+                ("box", "checkbox", "All", 3.0),
+                ("empty box", "checkbox", "None", 2.0),
+            ];
+            for (name, role, label, inside) in signs {
+                let [x, y, _, h] = find(role, label);
+                let middle = y + h * 0.5;
+                point(name, [x + 28.0, middle], [x + inside, middle]);
+            }
+            let [x, y, _, h] = find("checkbox", "All");
+            let (from, to) = ([x + 5.0, y + h * 0.5 - 4.0], [x + 15.0, y + h * 0.5 + 4.0]);
+            parts.push(("check", [x + 3.0, y + h * 0.5], from, to, 3.0));
         }
         let mut least = vec![f32::MAX; parts.len()];
         rig.stepper.update(|state, _| state.round += 1);

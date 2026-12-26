@@ -268,6 +268,15 @@ impl Ground<'_> {
         }
     }
 
+    /// A symbol in `color` on a part of a control in the colour `under`.
+    pub(super) fn drawn_over(&self, el: El, color: Color, under: Color) -> El {
+        let el = el.color(color);
+        match self.on_its_way(color, Some(under)) {
+            Some(live) => el.live_text_color(&live),
+            None => el,
+        }
+    }
+
     /// A part of a control on the bare glass, filled with `color`.
     pub(super) fn filled(&self, el: El, color: Color) -> El {
         let el = el.fill(color);
