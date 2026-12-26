@@ -153,6 +153,65 @@ fn the_shadow_over_words_is_as_deep_without_a_card() {
     }
 }
 
+/// Two pieces of a group far from each other, and fine lines: a field of them between the two, which
+/// lies under neither, and a narrow strip across one, in another place on every page.
+fn far_apart(state: &State) -> El {
+    let page = rune::el().w_full().h_full().fill(grey(0.9));
+    let lines = |x: f32, y: f32, count: u8, height: f32| {
+        let line = move |index: u8| {
+            let line = rune::el().absolute(x + f32::from(index) * 4.0, y);
+            line.size(2.0, height).fill(Color::BLACK)
+        };
+        (0..count).map(line)
+    };
+    #[expect(clippy::cast_precision_loss, reason = "a few pages")]
+    let strip = 36.0 + 23.0 * state.page as f32;
+    let mut group = state.glass.group("far");
+    let mut place = |key: &str, x: f32, y: f32| {
+        let piece = group.piece(key, state.quiet).size(80.0, 40.0).pill();
+        piece.el().absolute(x, y)
+    };
+    let pieces = [place("one", 40.0, 40.0), place("two", 380.0, 220.0)];
+    let whole = rune::el().w_full().h_full().children(pieces);
+    let glass = group.el(whole).absolute(0.0, 0.0).w_full().h_full();
+    page.children(lines(170.0, 20.0, 40, 260.0))
+        .children(lines(strip, 36.0, 6, 48.0))
+        .child(glass)
+}
+
+/// What is near no piece counts for nothing, however large the group is, and the rest counts by how
+/// near it is. Both painters add it up in their own way.
+#[test]
+fn only_words_near_a_piece_deepen_the_shadow() {
+    for scale in [1.0, 2.0] {
+        let mut deepest = 0.0_f32;
+        for page in 0..3 {
+            let Some(mut rig) = Rig::new((500.0, 300.0), scale, |s| {
+                (s.view, s.page) = (far_apart, page);
+            }) else {
+                return;
+            };
+            rig.arrive();
+            let card = rig.picture();
+            let own = without_card(&mut rig);
+            // Under the piece that no line comes near. The mean, or the dither would count.
+            let shadow = |picture: &Picture| {
+                let places = (0..40_u8).map(|i| 400.0 + f32::from(i));
+                let row = places.map(|x| picture.level(300.0, 4.0) - picture.level(x, 262.0));
+                row.sum::<f32>() / 40.0
+            };
+            let [card, own] = [shadow(&card), shadow(&own)];
+            assert!(
+                (card - own).abs() < 0.7,
+                "{card} and {own} on page {page} at {scale}"
+            );
+            assert!(card < 17.0, "{card} on page {page} at {scale}");
+            deepest = deepest.max(card);
+        }
+        assert!(deepest > 7.0, "{deepest}: the lines are not seen at all");
+    }
+}
+
 /// Glass over fine lines that lie under its right half alone, on a card. On page 1 the card fades,
 /// so it is painted on a surface of its own that begins inside the window.
 fn card(state: &State) -> El {
