@@ -251,6 +251,13 @@ impl Ground<'_> {
         self
     }
 
+    /// The accent for the words of a text button on a page or a dialog, where Material's own can be
+    /// read. Glass has none.
+    pub(super) fn text_button(&self) -> Option<Color> {
+        let primary = self.scheme.primary;
+        (self.page).map(|_| self.seen(primary, BODY_CONTRAST, SYMBOL_CONTRAST))
+    }
+
     pub(super) fn stands(&self) -> bool {
         self.standing
     }
@@ -329,11 +336,14 @@ mod tests {
             for seed in [0x0067_50a4, 0x00ff_e000, 0x0000_7a3d] {
                 for dark in [false, true] {
                     let scheme = Seed::new(Color::srgb(seed)).style(style).scheme(dark);
-                    for color in [scheme.surface, scheme.surface_container_high] {
+                    let highest = scheme.surface_container_highest;
+                    for color in [scheme.surface, scheme.surface_container_high, highest] {
                         let ink = scheme.on_surface;
                         let ground = Ground::solid(&scheme, &stage, Fill { color, ink });
                         let accent = ground.accent(scheme.primary);
                         assert_eq!(accent.hex(), scheme.primary.hex(), "{style:?} {dark}");
+                        let words = ground.text_button().map(Color::hex);
+                        assert_eq!(words, Some(scheme.primary.hex()), "{style:?} {dark}");
                     }
                 }
             }

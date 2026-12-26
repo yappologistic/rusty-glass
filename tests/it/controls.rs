@@ -1,11 +1,12 @@
 //! What each component looks like and does in the states that `components.rs` does not go through.
 
 use rune::{Color, Cx, Direction, El, ElementInfo, Key, KeyEvent, Mods, TouchPhase};
+use rusty_glass::Stage;
 use rusty_glass::components::{
-    Button, ButtonGroup, Fab, IconButton, Menu, MenuItem, SearchBar, Segments, Size, Slider,
-    SplitButton, Switch, Toolbar, Width, tooltip,
+    Button, ButtonGroup, Fab, Ground, IconButton, Menu, MenuItem, SearchBar, Segments, Size,
+    Slider, SplitButton, Switch, Toolbar, Width, tooltip,
 };
-use rusty_glass::material3::{Role, Seed};
+use rusty_glass::material3::{Fill, Role, Seed};
 
 use crate::components::{SIGN, click, click_at, focused, key, log, note, page, rect, rig, scheme};
 use crate::history::Bare;
@@ -814,4 +815,37 @@ fn a_finger_scrolls_past_a_slider_and_moves_it_only_along() {
             );
         }
     }
+}
+
+/// In a dialog a button without a fill is told from the text around it by its colour, as Material's
+/// is. On glass it has the ink of the glass, which can be read there, and so has one that is greyed.
+#[test]
+fn a_text_button_has_the_accent_on_a_page_alone() {
+    let ink = |solid: bool, disabled: bool| {
+        let mut rig = Bare::new((solid, disabled, Stage::new()), dialog, |app| &app.2);
+        rig.rest();
+        let all = rig.runtime.elements();
+        let words = all.iter().find(|el| el.text.as_deref() == Some("Later"));
+        words.and_then(|el| el.text_color).unwrap().hex()
+    };
+    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+    assert_eq!(ink(true, false), scheme.primary.hex());
+    assert_eq!(ink(true, true), scheme.on_surface.hex());
+    assert_eq!(ink(false, false), scheme.glass().ink().hex());
+}
+
+fn dialog((solid, disabled, stage): &(bool, bool, Stage), _: &mut Cx<(bool, bool, Stage)>) -> El {
+    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+    let later = Button::new(&scheme, "later", "Later").disabled(*disabled);
+    if *solid {
+        let fill = Fill {
+            color: scheme.surface_container_high,
+            ink: scheme.on_surface,
+        };
+        return later.on(&Ground::solid(&scheme, stage, fill));
+    }
+    let mut group = stage.group("bar");
+    let bar = Toolbar::new(&scheme, "bar", "Bar").child(|ground| later.on(ground));
+    let bar = bar.el(&mut group);
+    group.el(rune::row().child(bar))
 }

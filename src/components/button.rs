@@ -687,9 +687,13 @@ impl<'a> Button<'a> {
     }
 
     /// The button on a piece of glass, in the way of an ordinary Material button. Without a
-    /// [`color`](Self::color) it is a text button.
+    /// [`color`](Self::color) it is a text button: on a page or a dialog its words are in the
+    /// accent (`TextButtonTokens.kt`, `DialogTokens.kt`), and on glass in the ink of the glass.
     #[must_use = "an element is there only where the view lays it out"]
-    pub fn on(self, ground: &Ground<'_>) -> El {
+    pub fn on(mut self, ground: &Ground<'_>) -> El {
+        if self.common.checked.is_none() && !self.common.disabled {
+            self.common.words = self.common.words.or_else(|| ground.text_button());
+        }
         let (icon, words, size) = (self.icon, self.common.label.clone(), self.common.size);
         self.common.on(ground, 0.0, move |ink| {
             content(icon, &words, size, |el| ink.paint(el))
