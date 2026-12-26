@@ -196,13 +196,8 @@ impl<'a> Fab<'a> {
     pub fn el(self, group: &mut Group) -> El {
         let numbers = self.size.numbers();
         let fill = self.scheme.fill(self.color);
-        let glass = if self.extended {
-            fill.glass()
-        } else {
-            fill.glass_icon()
-        };
         let mut piece = group
-            .piece(&self.key, glass.prominent())
+            .piece(&self.key, fill.glass().prominent())
             .radius(numbers.corner)
             .label(&*self.label)
             .shown(self.shown);

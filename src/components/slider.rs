@@ -250,7 +250,12 @@ impl Slider {
             })
         };
         let share = self.scale.share(self.value);
-        let accent = ground.accent(ground.scheme().primary);
+        // `DisabledActiveTrackColor`: one that cannot be used has no colour.
+        let accent = if self.disabled {
+            ground.line()
+        } else {
+            ground.accent(ground.scheme().primary)
+        };
         let (round, low_edge) = (TRACK * 0.5, (TRACK - STOP) * 0.5);
         let ticks: Vec<f32> = self.scale.ticks(self.width).collect();
         let dot = |color: Color| {
@@ -278,6 +283,8 @@ impl Slider {
                 let tick = dot(Ground::over(accent, ground.scheme().on_primary));
                 pinned(tick, Some(middle - STOP * 0.5), None, low_edge)
             }));
+        // `SliderTokens` has the dot 4 from the end, and `drawTrack` of `Slider.kt` does not use that:
+        // its middle is that of the round end, as here.
         let from_end = |middle: f32| {
             let away = self.width - middle - STOP * 0.5;
             pinned(dot(ground.line()), None, Some(away), low_edge)

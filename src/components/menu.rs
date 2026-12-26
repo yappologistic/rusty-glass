@@ -447,7 +447,7 @@ fn line(
         (None, false) => el.live_text_color(ground.ink()),
     };
     let [hover, pressed] = match chosen {
-        Some((fill, ink)) => [state::HOVER, state::PRESSED].map(|v| state::layer(fill, ink, v)),
+        Some(chosen) => Ground::answers(chosen),
         None => [ground.hovered(), ground.pressed()],
     };
     let ring = chosen.map_or_else(|| ground.quiet(), |(_, ink)| ink);
@@ -491,7 +491,12 @@ fn line(
         .px(ENDS)
         .items_center()
         .radius(shape::inside(shape::LARGE, AROUND))
-        .fill(chosen.map_or(Color::TRANSPARENT, |(fill, _)| fill))
+        .fill(match chosen {
+            // `ItemSelectedDisabledContainerOpacity` of `StandardMenuTokens.kt`.
+            Some((fill, _)) if item.disabled => fill.alpha(state::DISABLED),
+            Some((fill, _)) => fill,
+            None => Color::TRANSPARENT,
+        })
         .role(if item.checked.is_some() {
             "menuitemradio"
         } else {

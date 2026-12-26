@@ -20,14 +20,15 @@ static DOWN: Icon = Icon {
 };
 
 /// From `SplitButtonSmallTokens.kt` and its four siblings: how wide the second part is with
-/// `TrailingButtonLeadingSpace` and `TrailingButtonTrailingSpace`, its `TrailingIconSize`, and
-/// `InnerCornerSize`.
-const fn numbers(size: Size) -> ([f32; 2], f32) {
+/// `TrailingButtonLeadingSpace` and `TrailingButtonTrailingSpace`, its `TrailingIconSize`,
+/// `InnerCornerSize`, and the `LeadingButtonTrailingSpace` of the first part.
+const fn numbers(size: Size) -> ([f32; 2], f32, f32) {
     match size {
-        Size::ExtraSmall | Size::Small => ([48.0, 22.0], shape::EXTRA_SMALL),
-        Size::Medium => ([56.0, 26.0], shape::EXTRA_SMALL),
-        Size::Large => ([96.0, 38.0], shape::SMALL),
-        Size::ExtraLarge => ([136.0, 50.0], shape::MEDIUM),
+        Size::ExtraSmall => ([48.0, 22.0], shape::EXTRA_SMALL, 10.0),
+        Size::Small => ([48.0, 22.0], shape::EXTRA_SMALL, 12.0),
+        Size::Medium => ([56.0, 26.0], shape::EXTRA_SMALL, 24.0),
+        Size::Large => ([96.0, 38.0], shape::SMALL, 48.0),
+        Size::ExtraLarge => ([136.0, 50.0], shape::MEDIUM, 64.0),
     }
 }
 
@@ -179,14 +180,14 @@ impl<'a> SplitButton<'a> {
     /// Both parts, as pieces of glass in `group`.
     #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, group: &mut Group) -> El {
-        let (part, inner) = numbers(self.size);
+        let (part, inner, end) = numbers(self.size);
         let round = shape::full(self.size.height());
         let more_key = self.more_key();
         let mut first = Button::new(self.scheme, &self.key, self.label)
             .size(self.size)
             .color(self.color)
             .disabled(self.disabled)
-            .part([round, inner]);
+            .part([round, inner], end);
         if let Some(icon) = self.icon {
             first = first.icon(icon);
         }
