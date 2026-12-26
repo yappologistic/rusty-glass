@@ -388,7 +388,9 @@ fn every_line_of_a_menu_can_be_reached_in_any_room() {
 
 #[test]
 fn a_menu_can_open_upward() {
-    let Some(mut rig) = rig(chapters, |state| state.page = 1) else {
+    // Lower than what is over the button, or it would turn to the other side.
+    let low = |state: &State| chapters_in(state, 160.0);
+    let Some(mut rig) = rig(low, |state| state.page = 1) else {
         return;
     };
     let button = rect(&rig, "button", "Chapters");

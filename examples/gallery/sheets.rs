@@ -362,11 +362,15 @@ fn menus(state: &State, scheme: &Scheme) -> Vec<El> {
         up = up.item(MenuItem::new(name).icon(icon));
     }
     let up = up.el(&mut group);
-    let row = || line().items_start();
+    // A menu takes the room of its button alone. All are open here, so each gets room below it.
+    let row = |menus: [El; 2], height: f32| {
+        let places = menus.map(|menu| rune::row().size(224.0, height).items_start().child(menu));
+        line().items_start().children(places)
+    };
     let all = rune::col()
         .gap(32.0)
-        .child(row().child(plain).child(icons))
-        .child(row().child(long).child(up));
+        .child(row([plain, icons], 274.0))
+        .child(row([long, up.pt(112.0)], 292.0));
     vec![group.el(all)]
 }
 
@@ -470,8 +474,7 @@ fn groups(state: &State, scheme: &Scheme) -> Vec<El> {
             .item(MenuItem::new("On Monday"))
             .on_dismiss(|state: &mut State| state.more = false)
             .el(&mut group);
-            // The room below is that of the next line, which is not as wide.
-            content = content.items_start().child(menu);
+            content = content.child(menu);
         }
         lines.push(group.el(content));
     }

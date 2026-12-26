@@ -67,6 +67,10 @@ pub struct Group {
     seen: Vec<u32>,
     /// Whether something in it is as narrow, or as low, as it has to be.
     yields: [bool; 2],
+    /// How far its glass can lie outside of its container, on every side.
+    reach: [f32; 2],
+    /// Whether it lies over what comes after it in its parent.
+    over: bool,
 }
 
 impl Group {
@@ -77,6 +81,8 @@ impl Group {
             alive,
             seen: Vec::new(),
             yields: [false; 2],
+            reach: [0.0; 2],
+            over: false,
         }
     }
 
@@ -116,6 +122,24 @@ impl Group {
     pub(crate) fn yields(&mut self, vertical: bool) {
         let [narrower, lower] = &mut self.yields;
         *(if vertical { lower } else { narrower }) = true;
+    }
+
+    /// Has the group lie over what comes after it in the same parent.
+    pub(crate) fn lies_over(&mut self) {
+        self.over = true;
+    }
+
+    /// Whether glass of the piece `key` can be seen, also while it goes.
+    pub(crate) fn shows(&self, key: &str) -> bool {
+        self.stage.shows(self.id, key)
+    }
+
+    /// Has the surface go on for `points` past the container on every side, for a piece that has no
+    /// place in the layout. What lies past the surface is not drawn.
+    pub(crate) fn reaches(&mut self, points: [f32; 2]) {
+        for (reach, points) in self.reach.iter_mut().zip(points) {
+            *reach = reach.max(points);
+        }
     }
 
     /// The stage this group is drawn on.
@@ -179,11 +203,12 @@ impl Group {
     pub fn el(self, mut container: El) -> El {
         let there = self.stage.commit(self.id, &self.seen);
         let alive = self.alive;
+        let [wide, high] = self.reach;
         let surface = rune::effect(GROUP)
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .pin(Some(-wide), Some(-high), Some(-wide), Some(-high))
             .inert()
             .a11y_hidden()
-            .effect_data([f32::from_bits(self.id), 0.0, 0.0, 0.0])
+            .effect_data([f32::from_bits(self.id), wide, high, 0.0])
             .effect_bleed(BLEED)
             .effect_backdrop(true)
             .effect_backdrop_bounded(true)
@@ -195,6 +220,10 @@ impl Group {
                 tx.live_only();
             });
         container.children.insert(0, surface);
+        if self.over {
+            // Not `raise`: glass is not painted in what Rune has taken out of a rounded clip.
+            container = container.paint_order(1);
+        }
         // What the app says goes.
         let (most, [narrower, lower]) = (container.style.max_size(), self.yields);
         if narrower && most.width.is_auto() {
