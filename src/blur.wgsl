@@ -48,6 +48,8 @@ fn tap(at: vec2<f32>) -> vec4<f32> {
     let near = tap(p + vec2(-0.5, -0.5)) + tap(p + vec2(0.5, -0.5))
         + tap(p + vec2(-0.5, 0.5)) + tap(p + vec2(0.5, 0.5));
     let soft = (far + near * 2.0) / 12.0;
+    // Every step but the deepest: `base` is as large as the target, and would be read for nothing.
+    if (pass_.share >= 1.0) { return soft; }
     let sharp = textureLoad(base, vec2<i32>(pos.xy), 0);
     return mix(sharp, soft, pass_.share);
 }
