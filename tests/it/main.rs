@@ -12,6 +12,7 @@ mod conditions;
 mod controls;
 mod dialog;
 mod every;
+mod feel;
 mod hands;
 mod history;
 mod large;

@@ -12,6 +12,11 @@ Versioning](https://semver.org/spec/v2.0.0.html).
   `Toolbar`, `NavigationBar`, `NavigationRail`, `Segments`, `Menu`, `Snackbar`, `Slider` and
   `Switch`, and `Ground` for controls that an app puts on a piece of its own, or on a solid page
   with `Ground::solid`.
+- `Slider::fills`: a slider that takes the room its parent has.
+- `RadioGroup` and `Checkbox`, on glass and on a page, with their words as a part of the target.
+- `Badge`, a dot or a count on an icon, with `badge` on `NavigationBar`, `NavigationRail` and
+  `IconButton`.
+- `Dialog`: a question or a few settings, solid and over a scrim, as Material has it.
 - `ButtonGroup`, whose buttons give way to the one that is pressed, `SplitButton`, `SearchBar` and
   `tooltip`.
 - Menus with a check at what is chosen, a greatest height, and a way up. Any button can open one.
@@ -37,6 +42,7 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - `Env::show_borders`: a thin line around every piece for people who want to see edges.
 - `Env::reduced_bright_effects`: a press that does not flash, for people whom that disturbs.
 - `shape::concentric`: the radius for a corner inside of another one.
+- `Seed::system_contrast`: the scheme with high contrast where the person asked the system for more.
 - `Glass::suited`: light or dark glass by the colour behind it, where the app knows that colour.
 - Light under a press goes on into the pieces beside it.
 - `scripts/check.sh`, which runs every check in one command, and `scripts/pictures.sh` with the
@@ -54,12 +60,45 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - Glass was measured against Apple's own, from its films and pictures of 2025 and 2026, and follows
   it: how bright it is over every grey, how strong colours come through, how deep the rim is and how
   far it bends, where light runs along the edge, a dark line at the sides, and a fainter shadow.
+- The shadow follows the page: faint on a plain one, deeper over words, without rings, and calm while
+  the page scrolls.
+- The light on a rim has the colour of its glass, and dark glass has a clean edge on bright pages.
 - Liquid glass shows a faint sharp picture in a haze, as Apple's does since 2026. At full strength the
   picture is sharp.
 - What Material lays thinly over a surface is now thin on glass too: the row under the pointer, a
   press, empty tracks, switches that are off and buttons that cannot be used. These were opaque plates
   that hid the glass.
-- Regular glass has no coloured fringe in its rim. Clear glass keeps it.
+- Regular glass has no coloured fringe, neither in its rim nor around letters. Clear glass keeps a
+  faint one.
+- A press, a parting and a joining are as quick as in Apple's film. Held glass leans after the finger
+  and springs back once when it is let go. Menus close more softly.
+- Pieces part and join on a neck that is seen, and wear their parent's colour until they part.
+- The marker of a selection can be dragged, answers a finger at once, and shows the pointer.
+- What is chosen can be told from its bar at every strength of the glass, light and dark. On dark
+  glass it is another tone of the scheme's colour, because the scheme's own would be a hole there.
+- Words on tonal glass are as strong as on plain glass, and buttons with a symbol have as much colour
+  as buttons with words.
+- Sliders, switches and checked lines of a menu that cannot be used have no colour of their own.
+- Split buttons, the cross of a message and the ends of a bar with words are centred by eye.
+- Bars, choices and a search bar become as narrow as their parent, and the tools of a toolbar scroll.
+  `item_width` and `SearchBar::width` are now the most they take, and a message is as narrow too.
+- `SearchBar`, `Slider` and `Menu` have a least width.
+- A menu takes only the room of its button. It lies over what is near it, turns to where the window has
+  room, and scrolls in a low window. `Menu::above` and `Menu::max_height` are needed less often.
+- A switch can be dragged and thrown. The handle and the track of a slider move as one, also by key.
+- A `checked` button has the secondary colour, on glass of its own as on a bar. The accent is for the
+  one main action.
+- With reduced motion a marker fades to its new choice.
+- The rim reads the page less than half as often, and the first frames of a window, before there is a
+  graphics card, are painted on all processors.
+- `scroll_edge` fades the page along one long curve, as Apple's does, and no longer cuts it off before
+  the bar. Give it a height of 40 points, the bar and the room behind it, and 0 for `beyond`.
+- `Selection::follows_direction` also lays out what stands in a column in the direction of the window.
+- The places of a `NavigationBar` and a `NavigationRail` are tabs for screen readers, not radio
+  buttons. Tests that look them up by role have to follow. Standing bars and sliders say that they
+  stand.
+- Buttons without a fill have the accent on a page and in a dialog.
+- Large glass on dense screens takes less work and up to 38 % less memory for textures.
 - Frosted glass has an edge line on a light page.
 - Drawing is lighter. Pixels that belong to another piece are left before the joins are worked out,
   each group has textures of about its own size, and the blur is left out where no pixel shows it.
@@ -81,8 +120,25 @@ Versioning](https://semver.org/spec/v2.0.0.html).
   Apache License 2.0. Everything else stays MIT.
 - The first page of the documentation is written for it. It was the README.
 
+### Deprecated
+
+- `SplitButton::right_to_left`, which had no effect: the button follows the direction of its window.
+
 ### Fixed
 
+- Glass on a fading page that does not begin in the corner of the window is no longer cut off or
+  shifted, and glass over a half-transparent page no longer too dark.
+- Pressed glass lets go while the pointer is elsewhere, and a button that was disabled for a moment
+  is lit again under the pointer.
+- A press on glass beside its controls no longer reaches the page behind it. `inert` on what
+  `Piece::el` returns lets it through.
+- A marker is no longer held for good when a dialog takes the press away.
+- A piece without room draws no line of glass.
+- `Progress` goes on when an app begins again with a new `Stage`.
+- The handle of a switch stays round while it shrinks.
+- The ticks of a slider that is shorter than its width are in their places.
+- A message that closes over a picture no longer turns into a flat grey plate on its way.
+- Nearly square corners have no crease.
 - A brighter page no longer makes glass darker. Dark glass was darkest over light grey pages, and
   light glass over dark grey ones, so a picture had its own negative in it.
 - A large panel no longer has streaks in its rim, nor a seam where they ended.

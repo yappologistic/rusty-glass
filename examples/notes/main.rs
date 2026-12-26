@@ -16,8 +16,8 @@ mod covers;
 mod icons;
 
 use rune::{
-    App, AppSpec, Color, Cx, El, Pixels, ScrollSpec, SurfaceFit, TextEdit, Tx, col, el, row, text,
-    text_input,
+    App, AppSpec, Color, Cx, El, Pixels, ScrollPos, ScrollSource, ScrollSpec, Spring, SurfaceFit,
+    TextEdit, Tx, col, el, row, text, text_input,
 };
 use rusty_glass::components::{
     Button, Dialog, Fab, IconButton, Menu, MenuItem, Segments, Size, Slider, Snackbar, Switch,
@@ -74,6 +74,10 @@ pub(crate) struct Notebook {
     archived: Option<usize>,
     menu: bool,
     settings: bool,
+    /// The note whose tools have left, since one reads on in it, and how far it was scrolled where
+    /// one turned round last.
+    reading: Option<usize>,
+    turned: f32,
     /// The system decides until somebody does.
     dark: Option<bool>,
     strength: f32,
@@ -128,6 +132,8 @@ impl Default for Notebook {
             archived: None,
             menu: false,
             settings: false,
+            reading: None,
+            turned: 0.0,
             dark: None,
             strength: 0.5,
         }
@@ -150,6 +156,32 @@ impl Notebook {
         self.shown = 0;
         tx.scroll_into_view(card_key(index));
         tx.focus(title_key(index), false);
+    }
+
+    /// Whether the tools of a note yield. Like Apple's bars they leave when one reads on, and come
+    /// back when one turns round or is at the start.
+    fn read(&mut self, note: usize, at: ScrollPos, tx: &mut Tx) {
+        let away = self.reading == Some(note);
+        // What springs back at an end is no turn.
+        let down = at.offset[1].clamp(0.0, at.max[1].max(0.0));
+        let by_hand = matches!(at.source, ScrollSource::Direct | ScrollSource::Momentum);
+        self.turned = if away {
+            self.turned.max(down)
+        } else {
+            self.turned.min(down)
+        };
+        let far = (down - self.turned).abs() > TURN;
+        if away && (far || down <= 0.0) {
+            self.reading = None;
+        } else if !away && far && by_hand {
+            self.reading = Some(note);
+        } else {
+            tx.live_only();
+            return;
+        }
+        // Rune takes what a scroll changes for a part of it, and would not let it move by itself.
+        tx.animated();
+        self.turned = down;
     }
 
     fn archive(&mut self) {
@@ -221,10 +253,15 @@ fn card_key(index: usize) -> String {
     format!("note {index}")
 }
 
+/// Points that one scrolls the other way before the tools believe it.
+const TURN: f32 = 16.0;
 /// Height of the head over the list, which the cards go under.
 const HEAD: f32 = 76.0;
-/// Room at its foot for the glass there.
-const FOOT: f32 = 112.0;
+/// Room at its foot: the glass there, 56 points high and 24 above the end, and 40 before it, over
+/// which the cards begin to pass away.
+const FOOT: f32 = 120.0;
+/// The same under a note, whose tools are 64 points high.
+const PAGE_FOOT: f32 = 128.0;
 
 /// The list, Material's cards, and the glass at its foot. Its `width` is for the glass.
 fn list(app: &Notebook, scheme: &Scheme, width: f32) -> El {
@@ -280,7 +317,7 @@ fn list(app: &Notebook, scheme: &Scheme, width: f32) -> El {
     } else {
         [choices, new]
     };
-    let glass = group.el(line.gap(8.0).children(both));
+    let glass = over("list", group.el(line.gap(8.0).children(both)));
 
     let page = scheme.surface_container;
     el().key("notes")
@@ -288,7 +325,7 @@ fn list(app: &Notebook, scheme: &Scheme, width: f32) -> El {
         .child(scrolled("list", cards).scroll_margin(foot))
         // Words stand on it, so it is the even one.
         .child(hard_scroll_edge(Edge::Top, page, HEAD))
-        .child(scroll_edge(Edge::Bottom, page, 88.0, 64.0))
+        .child(scroll_edge(Edge::Bottom, page, foot, 0.0))
         .child(
             text("Notes")
                 .font(type_scale::HEADLINE_MEDIUM_EMPHASIZED)
@@ -353,6 +390,7 @@ fn card(scheme: &Scheme, index: usize, note: &Note, open: bool) -> El {
 /// The note that is open, with its tools over it. `alone` when there is no list beside it.
 fn pane(app: &Notebook, scheme: &Scheme, note: &Note, width: f32, alone: bool) -> El {
     let index = app.open.unwrap_or_default();
+    let page = format!("page {index}");
     let mut pictures = note.pictures.iter();
     let head = pictures
         .next()
@@ -385,7 +423,7 @@ fn pane(app: &Notebook, scheme: &Scheme, note: &Note, width: f32, alone: bool) -
         .w_full()
         .px(if alone { 24.0 } else { 40.0 })
         .pt(room)
-        .pb(112.0)
+        .pb(PAGE_FOOT)
         .gap(16.0)
         .child(title)
         .child(body)
@@ -396,25 +434,35 @@ fn pane(app: &Notebook, scheme: &Scheme, note: &Note, width: f32, alone: bool) -
         .size(Size::Medium)
         .on_press(|app: &mut Notebook| app.open = None)
         .el(&mut start);
-    let back = start
-        .el(row().child(back))
+    let back = over(&page, start.el(row().child(back)))
         .key("way back")
         .absolute(12.0, 12.0);
+    let words = col().w_full().children(head).child(words.key("words"));
+    let mut words = scrolled(&page, words);
+    if alone {
+        words = words.on_scroll_offset_state(move |app: &mut Notebook, at, tx| {
+            app.read(index, at, tx);
+        });
+    }
+    // The message comes out of the tools and needs them.
+    let there = !alone || app.reading != Some(index) || app.archived.is_some();
     el().key("note")
         .w_full()
         .h_full()
         .fill(scheme.surface)
-        .child(scrolled(
-            &format!("page {index}"),
-            col().w_full().children(head).child(words.key("words")),
-        ))
+        .child(words)
+        .child(
+            scroll_edge(Edge::Bottom, scheme.surface, PAGE_FOOT, 0.0)
+                .opacity(if there { 1.0 } else { 0.0 })
+                .opacity_motion(Spring::new(0.3, 0.0)),
+        )
         .children(alone.then_some(back))
         .child(
             more(app, scheme, width)
                 .key("corner")
                 .pin(None, Some(12.0), Some(12.0), None),
         )
-        .child(at_the_foot(tools(app, scheme, note)).key("foot"))
+        .child(at_the_foot(over(&page, tools(app, scheme, note, there))).key("foot"))
 }
 
 /// The button that opens the menu, which is glass because it comes out of glass.
@@ -441,7 +489,7 @@ fn more(app: &Notebook, scheme: &Scheme, width: f32) -> El {
 }
 
 /// What can be done with the note, and the message that comes out of these tools.
-fn tools(app: &Notebook, scheme: &Scheme, note: &Note) -> El {
+fn tools(app: &Notebook, scheme: &Scheme, note: &Note, there: bool) -> El {
     let mut group = app.glass.group("tools");
     let pin = IconButton::new(scheme, "pin", &icons::PIN_LINE, "Pin")
         .icon_checked(&icons::PIN)
@@ -463,6 +511,7 @@ fn tools(app: &Notebook, scheme: &Scheme, note: &Note) -> El {
         .checked(note.archived)
         .on_press(Notebook::archive);
     let bar = Toolbar::new(scheme, "tools", "Note")
+        .shown(there)
         .item(pin)
         .item(colour)
         .item(archive)
@@ -518,6 +567,15 @@ fn scrolled(key: &str, content: El) -> El {
         stick_bottom: false,
     };
     col().key(key).w_full().h_full().scroll(spec).child(content)
+}
+
+/// Glass over what scrolls as `key`: whoever turns the wheel there means what is under it.
+fn over(key: &str, glass: El) -> El {
+    let key = key.to_owned();
+    glass.on_wheel(move |_: &mut Notebook, _, tx| {
+        tx.forward_wheel_to(key.as_str());
+        false
+    })
 }
 
 /// Glass in the middle of the foot of a pane, 24 points above its end.

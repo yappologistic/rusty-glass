@@ -3,6 +3,7 @@
 use std::fmt;
 use std::rc::Rc;
 
+use rune::el::PressFn;
 use rune::{Color, El, IntoPressHandler, Live, TextStyle, Tx, TxHandler};
 
 use crate::colour;
@@ -203,6 +204,7 @@ impl Group {
     pub fn el(self, mut container: El) -> El {
         let there = self.stage.commit(self.id, &self.seen);
         let alive = self.alive;
+        leave_to_parent(&mut container, false);
         let [wide, high] = self.reach;
         let surface = rune::effect(GROUP)
             .pin(Some(-wide), Some(-high), Some(-wide), Some(-high))
@@ -483,6 +485,12 @@ impl Piece<'_> {
 
     /// The element. Lay it out like any other. Handlers for hover, press and pointer movement are
     /// taken.
+    ///
+    /// It is a surface: a press on it goes to what stands on it, or to an element of the group
+    /// around it that answers, and never to what lies behind. Only the wheel and a finger that
+    /// scrolls reach that. Rune knows no round corners, so what is cut off there counts as well. One
+    /// that is only an ornament lets everything through with [`inert`](rune::El::inert) on what this
+    /// returns. A piece that is not [`shown`](Self::shown) does so by itself.
     #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self) -> El {
         let (id, lives) = {
@@ -541,7 +549,10 @@ impl Piece<'_> {
             // It may have been a button a moment ago, and held. Nothing would tell the end of that.
             stage.press(group, id, false);
             stage.hover(group, id, false);
-            return root;
+            // Compose does the same, "Blocking touch propagation behind the surface" (`Surface.kt`),
+            // and a screen reader hears of it as little.
+            root.handlers.on_hover = Some(surface());
+            return root.wheel_passes_below();
         };
         let inverse = opposite(env.ring);
         let root = root
@@ -554,6 +565,35 @@ impl Piece<'_> {
             .focus_ring(RING, RING, env.ring);
         feels(root, &stage, (group, id), [0.0; 2])
     }
+}
+
+thread_local! {
+    static SURFACE: PressFn = Rc::new(|_, tx| tx.live_only());
+}
+
+/// The handler that makes a target of a piece and does nothing. For Rune a press belongs to what
+/// listens for the pointer coming over it.
+fn surface() -> PressFn {
+    SURFACE.with(PressFn::clone)
+}
+
+/// Takes the surface from the pieces of an element that answers itself, such as a row that is swept
+/// or a bar that is dragged: a press on them is one on that, and does not get past it either.
+fn leave_to_parent(el: &mut El, answers: bool) {
+    if el.handlers.on_hover.as_ref().is_some_and(is_surface) {
+        if answers {
+            el.handlers.on_hover = None;
+        }
+        return;
+    }
+    let answers = answers || el.handlers.has_primary();
+    for child in &mut el.children {
+        leave_to_parent(child, answers);
+    }
+}
+
+fn is_surface(hover: &PressFn) -> bool {
+    SURFACE.with(|surface| Rc::ptr_eq(hover, surface))
 }
 
 /// Has the element tell a piece of a group what the pointer does. The corner of the piece lies

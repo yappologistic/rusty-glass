@@ -289,6 +289,65 @@ fn a_piece_wears_the_colour_of_its_parent_until_it_parts() {
     }
 }
 
+/// Where a dark piece and a light one are one drop, the glass goes from one colour to the other as
+/// glass: it never closes to a slab of the grey between the two. What is written on it is gone by
+/// then, and its colour does not leap.
+#[test]
+fn a_dark_piece_goes_home_into_light_glass_as_glass() {
+    let env = Air::from(&Env::default());
+    let mut dice = Dice(0x5eed_1e55);
+    let mut between = 0;
+    for _ in 0..200 {
+        let [dark, light] = [(0.0, 0.25), (0.75, 1.0)].map(|(low, high)| {
+            let grey = |t: f32| lerp(low, high, t);
+            colour::decode([grey(dice.next()), grey(dice.next()), grey(dice.next())])
+        });
+        let glasses = [(dark, light), (light, dark)].map(|(tone, ink)| Glass::regular(tone, ink));
+        for [mine, theirs] in [[0, 1], [1, 0]] {
+            let parent = Spec {
+                glass: glasses[theirs],
+                ..spec(None, true)
+            };
+            let parent = piece(0.0, [150.0, 32.0], parent).as_parent(Pull::default());
+            let parent = parent.unwrap();
+            let at = |shown| Spec {
+                glass: glasses[mine],
+                quick: true,
+                ..spec(Some("parent"), shown)
+            };
+            let mut child = piece(0.0, [124.0, 24.0], at(true));
+            child.settle(Some(Area {
+                centre: [0.0, -16.0],
+                half: [124.0, 24.0],
+            }));
+            for shown in [false, true] {
+                child.update(at(shown), &env);
+                for frame in 0..90 {
+                    child.step(&env, FRAME, false, [0.0; 4]);
+                    let Some(body) = child.body(Some(&parent), Pull::default(), &env) else {
+                        continue;
+                    };
+                    let (worn, own) = (child.worn(&body), child.look());
+                    let most = own.density.max(parent.look.density) + 0.001;
+                    assert!(
+                        worn.density <= most,
+                        "{shown}, {frame}: {} of {most}",
+                        worn.density
+                    );
+                    if body
+                        .beside
+                        .is_some_and(|(_, own)| (0.05..0.7).contains(&own))
+                    {
+                        between += 1;
+                        assert!(body.content <= 0.0, "{shown}, {frame}: {}", body.content);
+                    }
+                }
+            }
+        }
+    }
+    assert!(between > 200, "{between} frames between the two");
+}
+
 /// The last of a row waits for its turn, and not when it is called back half way.
 #[test]
 fn a_piece_in_flight_turns_round_at_once() {

@@ -274,10 +274,11 @@ impl<'a> Menu<'a> {
         }
     }
 
-    /// How wide it is, in points. 224 without this. Material goes from 112 to 280.
+    /// How wide it is, in points: 224 without this. Material goes from 112 to 280. Its lines are
+    /// [`TARGET`](super::TARGET) wide at least.
     #[must_use]
     pub fn width(mut self, points: f32) -> Self {
-        self.width = length(points);
+        self.width = length(points).max(super::TARGET + 2.0 * AROUND);
         self
     }
 

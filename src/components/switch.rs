@@ -1,10 +1,13 @@
 //! On or off.
 
 use std::fmt;
+use std::rc::Rc;
 
-use rune::{El, IntoPressHandler, TxHandler};
+use rune::{Direction, Drag, DragHandler, El, IntoPressHandler, Phase, TxHandler};
 
 use super::{Ground, RING, TARGET};
+use crate::Stage;
+use crate::grip::Grip;
 use crate::material3::{MotionScheme, state};
 
 /// `SwitchTokens.kt`.
@@ -12,11 +15,21 @@ const TRACK: [f32; 2] = [52.0, 32.0];
 const OUTLINE: f32 = 2.0;
 const HANDLE: [f32; 2] = [16.0, 24.0];
 const PRESSED: f32 = 28.0;
+/// How far the middle of the handle goes from one side to the other.
+const WAY: f32 = TRACK[0] - TRACK[1];
+/// A hand that lets go faster than this, in points a second, throws the handle to the side it goes
+/// to. A slower one leaves it to the nearer side. `AnchoredDraggableMinFlingVelocity` and
+/// `PositionalThreshold`, which `Switch.kt` uses:
+/// <https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/gestures/AnchoredDraggable.kt>.
+const FLING: f32 = 125.0;
 
 /// A switch that lies on glass (`SwitchTokens.kt`).
 ///
 /// Switched on, its track is opaque. Switched off, it lets the glass through, and its outline is an
 /// ink of the glass. So both can be seen whatever moves behind.
+///
+/// A press turns it over, and a hand can take the handle along to the other side. What it does then
+/// is what a press does, and only where the hand lets go on the other side.
 ///
 /// ```
 /// use rune::{Color, El, row};
@@ -106,21 +119,39 @@ impl Switch {
         } else {
             [quiet, ground.line()]
         };
-        let from = (height - side) * 0.5;
-        let left = if self.on { width - side - from } else { from };
-        let grip = rune::el()
-            .absolute(left, from)
-            .size(side, side)
-            // Round at every size on the way: the radius would be there before the size.
-            .radius(PRESSED)
-            .frame_motion(MotionScheme::EXPRESSIVE.fast_spatial)
-            .fill(handle)
-            .motion(MotionScheme::EXPRESSIVE.fast_effects);
-        let grip = if self.disabled {
-            grip
-        } else {
-            grip.group_fill(met)
+        // It is laid out as large as a hand has it, and drawn as large as it is.
+        let at = if self.on { WAY } else { 0.0 };
+        let calm = ground.env().reduced_motion;
+        let (lives, alive) = ground
+            .stage()
+            .grip(&self.key, |grip| grip.hold(at, [side, PRESSED], calm));
+        let face_of = |color| {
+            rune::el()
+                .fill(color)
+                .radius(PRESSED * 0.5)
+                .motion(MotionScheme::EXPRESSIVE.fast_effects)
         };
+        let grip = face_of(handle)
+            .size(PRESSED, PRESSED)
+            .shrink_by(0.0)
+            .pixel_snap(false)
+            .live_scale(&lives.scale)
+            // A colour of its own under the pointer. As a `group_fill` it would change at once with
+            // the side, and not with the handle.
+            .children((!self.disabled).then(|| {
+                let over = face_of(met).w_full().h_full();
+                over.group_opacity(0.0, 1.0)
+            }));
+        // What is before the handle has a length and not the handle a place, because that turns
+        // with the direction everything is laid out in.
+        let before = rune::el().shrink_by(0.0).live_width(&lives.at);
+        let from = (height - PRESSED) * 0.5;
+        let grip = rune::row()
+            .absolute(from, from)
+            .w(width - 2.0 * from)
+            .instant_changes()
+            .child(before)
+            .child(grip);
         let mut face = rune::el()
             .size(width, height)
             .radius(height * 0.5)
@@ -128,7 +159,7 @@ impl Switch {
             .fill(track)
             .border(OUTLINE, outline)
             .focus_ring(RING[0], RING[0], ground.line())
-            .child(ground.squeezed(grip, [PRESSED / side; 2]));
+            .child(grip);
         if self.disabled {
             face = face.layer_opacity(state::DISABLED);
         }
@@ -144,11 +175,87 @@ impl Switch {
             .press_on_return()
             .no_focus_ring()
             .hover_group()
-            .press_group()
             .child(ground.paced(face));
+        let hand = Hand {
+            stage: ground.stage().clone(),
+            key: self.key,
+            on: self.on,
+        };
+        let holder = hand.clone();
+        let switch = switch
+            .pressing_tracks_bounds()
+            .on_pressing_change_any(move |down, _| {
+                // The stage keeps the handle for as long as somebody has this.
+                let _: &Rc<()> = &alive;
+                holder.grip(|grip| grip.press(down));
+            });
         match self.press {
-            Some(press) if !self.disabled => switch.on_press(press),
+            Some(press) if !self.disabled => hand.on(switch, press),
             _ => switch,
         }
+    }
+}
+
+/// What a hand does with the handle.
+#[derive(Clone)]
+struct Hand {
+    stage: Stage,
+    key: String,
+    on: bool,
+}
+
+impl Hand {
+    fn grip<T>(&self, f: impl FnOnce(&mut Grip) -> T) -> T {
+        self.stage.grip(&self.key, f)
+    }
+
+    fn on(self, switch: El, press: TxHandler) -> El {
+        let (presses, dragged) = (self.clone(), press.clone());
+        switch
+            // A finger that goes across it moves the page.
+            .touch_drag_axis(true)
+            .on_drag_handler(DragHandler::from_erased(move |state, drag, tx| {
+                if self.drag(drag) {
+                    dragged.call(state, tx);
+                }
+            }))
+            // A key, or what reads the window aloud. A hand has had its answer already.
+            .on_press(TxHandler::from_erased(move |state, tx| {
+                if tx.press_clicks() == 0 || !presses.grip(|grip| grip.answered()) {
+                    press.call(state, tx);
+                }
+            }))
+    }
+
+    /// One event of a hand. Returns whether it turned the switch over.
+    fn drag(&self, drag: &mut Drag) -> bool {
+        // Toward the side where it is on.
+        let onward = |points: f32| match drag.direction() {
+            Direction::Rtl => -points,
+            _ => points,
+        };
+        let (x, speed) = (onward(drag.x), onward(drag.velocity()[0]));
+        let inside = (0.0..=drag.w).contains(&drag.x) && (0.0..=drag.h).contains(&drag.y);
+        self.grip(|grip| match drag.phase {
+            Phase::Down => {
+                drag.data = x;
+                grip.take();
+                false
+            }
+            Phase::Move => {
+                grip.lead(x - drag.data, WAY);
+                false
+            }
+            Phase::Up => {
+                let on = match grip.let_go(speed, WAY) {
+                    _ if drag.cancelled() => self.on,
+                    // It stayed where it was, and is a press like any other.
+                    None => self.on != inside,
+                    Some(_) if speed.abs() >= FLING => speed > 0.0,
+                    Some(at) => at > WAY * 0.5,
+                };
+                on != self.on
+            }
+        })
     }
 }

@@ -3,9 +3,9 @@
 
 use rune::{Color, Cx, Direction, El, Icon, Key, ScrollSpec, TextEdit, TouchPhase};
 use rusty_glass::components::{
-    Button, ButtonGroup, Checkbox, Fab, FabMenu, FabSize, Ground, IconButton, Menu, MenuItem,
-    NavigationBar, NavigationRail, Progress, RadioGroup, SearchBar, Segments, Size, Slider,
-    Snackbar, SplitButton, Switch, Toolbar, Width, tooltip,
+    Badge, Button, ButtonGroup, Checkbox, Fab, FabMenu, FabSize, Ground, IconButton, Menu,
+    MenuItem, NavigationBar, NavigationRail, Progress, RadioGroup, SearchBar, Segments, Size,
+    Slider, Snackbar, SplitButton, Switch, Toolbar, Width, tooltip,
 };
 use rusty_glass::material3::{Role, Scheme, Seed, Style};
 use rusty_glass::{Env, Stage};
@@ -230,7 +230,7 @@ fn slider(part: &Part) -> Slider {
 }
 
 /// The component, in a group of its own.
-fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
+pub(crate) fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
     let id = part.id;
     let mut group = state.stage.group(&format!("group {id}"));
     let words = |index: usize| match (part.long, index) {
@@ -245,6 +245,9 @@ fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
             .disabled(part.disabled);
         if let Some(checked) = part.checked {
             button = button.checked(checked).icon_checked(&MARK);
+        }
+        if part.selected == 1 {
+            button = button.badge(Badge::dot("new"));
         }
         button
     };
@@ -311,6 +314,10 @@ fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
             let mut bar = NavigationBar::new(scheme, "bar", "Bar", part.selected);
             for index in 0..part.count {
                 bar = bar.item(&SIGN, &MARK, words(index));
+                if index > 0 {
+                    let many = [0, 7, 100][index % 3];
+                    bar = bar.badge(Badge::count(many, "new"));
+                }
             }
             if let Some(width) = part.width {
                 bar = bar.item_width(width / 3.0);
@@ -327,6 +334,10 @@ fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
             let mut rail = NavigationRail::new(scheme, "bar", "Rail", part.selected);
             for index in 0..part.count {
                 rail = rail.item(&SIGN, &MARK, words(index));
+                if index > 0 {
+                    let many = [0, 7, 100][index % 3];
+                    rail = rail.badge(Badge::count(many, "new"));
+                }
             }
             rail.on_choose(&mut group, move |state: &mut Window, index, _| {
                 state.log.push((id, "item", index));

@@ -544,6 +544,31 @@ fn drawn(window: &Window, stage: &Stage) -> (Vec<El>, Vec<Draw>) {
     (elements, window.frame(stage, FRAME))
 }
 
+/// A bar that has no places yet is laid out without any room. No line of glass stands there, neither
+/// by itself nor under a press or on the way out of another piece, and it is glass once it has some.
+#[test]
+fn what_has_no_room_is_no_glass() {
+    for half in [[0.0, 28.0], [28.0, 0.0], [0.0, f32::NAN]] {
+        for travel in 0..3 {
+            let stage = Stage::new();
+            let mut window = row(vec![plain(0), plain(1)]);
+            let piece = &mut window.groups[0].1[1];
+            (piece.travel, piece.behind) = (travel, Some("p0".to_owned()));
+            (piece.shown, piece.area.as_mut().unwrap().half) = (false, half);
+            let _elements = drawn(&window, &stage);
+            window.groups[0].1[1].shown = true;
+            let (_elements, _) = drawn(&window, &stage);
+            for _ in 0..60 {
+                let shapes = &window.frame(&stage, FRAME)[0].shapes;
+                assert_eq!(shapes.len(), 1, "{half:?}, {travel}");
+            }
+            window.groups[0].1[1].area = plain(1).area;
+            let shapes = &window.frame(&stage, FRAME)[0].shapes;
+            assert_eq!(shapes.len(), 2, "{half:?}, {travel}");
+        }
+    }
+}
+
 #[test]
 fn a_frame_of_no_length_moves_nothing_and_breaks_nothing() {
     let stage = Stage::new();

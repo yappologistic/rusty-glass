@@ -8,6 +8,7 @@ use rune::Live;
 
 use crate::adapt::{Ask, Reading};
 use crate::env::{Air, Env, Weather};
+use crate::grip::Grip;
 use crate::group::Group;
 use crate::material::Glass;
 use crate::piece::{Area, Body, Lives, Piece, Place, Pull, Spec, point};
@@ -70,7 +71,8 @@ struct Inner {
     groups: Vec<GroupState>,
     markers: Vec<Marker>,
     progress: Vec<Progress>,
-    /// With as many groups, markers or indicators it looks which of them are still there: twice
+    grips: Vec<Grip>,
+    /// With as many of one kind it looks which of them are still there: twice
     /// what it found last time, so that it costs nothing in a window that has many.
     room: usize,
     moving: bool,
@@ -355,6 +357,19 @@ impl Stage {
         out
     }
 
+    /// The handle of the control `key`, which is made if there is none.
+    pub(crate) fn grip<T>(&self, key: &str, f: impl FnOnce(&mut Grip) -> T) -> T {
+        let mut inner = self.0.borrow_mut();
+        if let Some(grip) = inner.grips.iter_mut().find(|g| g.is(key)) {
+            return f(grip);
+        }
+        inner.make_room();
+        let mut grip = Grip::new(key);
+        let out = f(&mut grip);
+        inner.grips.push(grip);
+        out
+    }
+
     /// One frame. Returns what to draw, which is what the content on screen was placed by, and
     /// then moves everything on by `dt` seconds for the next frame.
     pub(crate) fn frame(
@@ -396,7 +411,7 @@ impl Stage {
                 .bodies(&air)
                 .into_iter()
                 .zip(state.pieces.iter().zip(&state.order))
-                .filter(|(_, (_, (_, opaque)))| !opaque)
+                .filter(|(_, (piece, (_, opaque)))| !opaque && piece.has_room())
                 .filter_map(|(body, (piece, _))| Some((piece, piece.shape(&body?, scale))))
                 .collect();
             let asks = shapes
@@ -445,6 +460,7 @@ impl Inner {
         self.groups.retain(|g| g.alive.strong_count() > 0);
         self.markers.retain(Marker::alive);
         self.progress.retain(Progress::alive);
+        self.grips.retain(Grip::alive);
     }
 
     /// The same before something is added, for a view that runs and is never drawn.
@@ -458,7 +474,7 @@ impl Inner {
     /// As many as there are of what there is most of.
     fn most(&self) -> usize {
         let most = self.groups.len().max(self.markers.len());
-        most.max(self.progress.len())
+        most.max(self.progress.len()).max(self.grips.len())
     }
 
     /// An id that nothing here has. They start again when all were given once.
@@ -504,6 +520,9 @@ impl Inner {
         }
         for progress in &mut self.progress {
             moving |= progress.step(dt);
+        }
+        for grip in &mut self.grips {
+            moving |= grip.step(dt);
         }
         self.moving = moving;
     }

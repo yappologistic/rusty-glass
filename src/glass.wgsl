@@ -35,8 +35,10 @@ struct Group {
     clip: vec4<f32>,
     fade: vec4<u32>,
     copied: vec4<f32>,       // part of the window that was copied: two corners
-    frosted: vec4<f32>,      // size of the frost texture, as a share of the region; pixels of a texel of
-                             // `detail`, 0 where it was not made; the rest is not used
+    frosted: f32,            // size of the frost texture, as a share of the region
+    every: f32,              // for `detail`: pixels from one place to the next,
+    apart: f32,              // from one end of a pair to the other,
+    cells: f32,              // and cells along the side of a texel, 0 where it was not made
     shapes: array<Shape, 16>,
 }
 
@@ -46,7 +48,7 @@ struct Group {
 @group(0) @binding(3) var ambient: texture_2d<f32>;
 @group(0) @binding(4) var smp: sampler;
 @group(0) @binding(5) var page: texture_2d<f32>;  // what is behind, as it was copied
-@group(0) @binding(6) var detail: texture_2d<f32>;  // how much of it is words and the like
+@group(0) @binding(6) var details: texture_2d<f32>;  // how much of it is words, from `detail`
 
 struct Vertex {
     @builtin(position) pos: vec4<f32>,
@@ -61,6 +63,9 @@ struct Vertex {
     return Vertex(vec4(at.x, -at.y, 0.0, 1.0), piece, busy());
 }
 
+// How much of a colour is brightness.
+const LUMA: vec3<f32> = vec3(0.2126, 0.7152, 0.0722);
+
 fn encode(c: vec3<f32>) -> vec3<f32> {
     let v = max(c, vec3(0.0));
     return select(1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, v * 12.92, v <= vec3(0.0031308));
@@ -73,40 +78,73 @@ fn decode(c: vec3<f32>) -> vec3<f32> {
 
 // ---- What the group lies over ----
 
-// Mean difference of a pair, `detail` in blur.wgsl, under which a page is plain, and from which on it
-// is full of words.
+// Mean difference of a pair of places under which a page is plain, and from which on it is full of
+// words.
 const PLAIN: f32 = 0.01;
 const BUSY: f32 = 0.09;
-// Texels that are read across and down for a piece. Of a larger one several are read as one.
-const ACROSS: f32 = 64.0;
+// Pairs along the side of a cell.
+const PAIRS: u32 = 8u;
 
-// Whether the pieces of a group lie over words and other fine detail, 0 to 1. One answer for the
-// group, or its shadow would have a seam between two pieces. What lies around a piece counts less and
-// less as far as its shadow falls: with a hard edge every line of a text that scrolls in or out would
-// be a jolt. `busy` in cpu.rs is the same.
-fn busy() -> f32 {
-    let texel = g.frosted.y;
-    if (texel <= 0.0) { return 0.0; }
-    let size = vec2<f32>(textureDimensions(detail)) * texel;
-    var sum = vec2(0.0);
+// One triangle over the whole target.
+@vertex fn everywhere(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
+// Encoded brightness of the page.
+fn level_of(p: vec2<f32>) -> f32 {
+    let at = clamp(p, g.copied.xy + 0.5, g.copied.zw - 0.5);
+    let c = textureSampleLevel(page, smp, at / vec2<f32>(textureDimensions(page)), 0.0).rgb;
+    return dot(select(encode(c), c, g.encoded > 0.5), LUMA);
+}
+
+// How much a place counts. What lies around a piece counts less and less as far as its shadow falls:
+// with a hard edge every line of a text that scrolls in or out would be a jolt.
+fn weight_of(p: vec2<f32>) -> f32 {
+    var sum = 0.0;
     for (var i = 0u; i < min(u32(g.count), MAX); i++) {
         let s = g.shapes[i];
-        if (s.fx.y <= 0.0) { continue; }
-        let reach = s.rect.zw + g.bleed;
-        let from = max(s.rect.xy - reach, g.copied.xy) - g.region.xy;
-        let to = min(s.rect.xy + reach, g.copied.zw) - g.region.xy;
-        let step = texel * max(ceil(max(to.x - from.x, to.y - from.y) / (texel * ACROSS)), 1.0);
-        let first = floor(from / step);
-        let last = ceil(to / step);
-        for (var y = first.y; y < last.y; y += 1.0) {
-            for (var x = first.x; x < last.x; x += 1.0) {
-                let p = (vec2(x, y) + 0.5) * step;
-                let near = 1.0 - smoothstep(s.rect.zw, reach, abs(p + g.region.xy - s.rect.xy));
-                sum += s.fx.y * near.x * near.y * textureSampleLevel(detail, smp, p / size, 0.0).rg;
-            }
+        let near = 1.0 - smoothstep(s.rect.zw, s.rect.zw + g.bleed, abs(p - s.rect.xy));
+        sum += max(s.fx.y, 0.0) * near.x * near.y;
+    }
+    return sum;
+}
+
+// How much detail the page has around the pieces: the mean difference of a pair of places, one down
+// and across from the other. They are looked at in cells of 8 by 8 pairs, and a texel stands for one
+// cell, or for several of a large group. No pixel is left out, or a text that scrolls would beat with
+// the places. The second number is the share of the pairs that lie on the page.
+@fragment fn detail(@builtin(position) pos: vec4<f32>) -> @location(0) vec2<f32> {
+    let side = f32(PAIRS) * g.every;
+    let cells = u32(g.cells);
+    var sum = vec2(0.0);
+    for (var c = 0u; c < cells * cells; c++) {
+        let cell = floor(pos.xy) * g.cells + vec2<f32>(f32(c % cells), f32(c / cells));
+        let corner = g.region.xy + cell * side;
+        let weight = weight_of(corner + 0.5 * side);
+        if (weight <= 0.0) { continue; }
+        for (var i = 0u; i < PAIRS * PAIRS; i++) {
+            let p = corner + (vec2<f32>(f32(i % PAIRS), f32(i / PAIRS)) + 0.5) * g.every;
+            if (any(p < g.copied.xy + 0.5) || any(p > g.copied.zw - 0.5)) { continue; }
+            sum += weight * vec2(abs(level_of(p) - level_of(p + g.apart)), 1.0);
         }
     }
-    return smoothstep(PLAIN, BUSY, sum.x / max(sum.y, 1e-3));
+    return sum / (g.cells * g.cells * f32(PAIRS * PAIRS));
+}
+
+// Whether the pieces of a group lie over words and other fine detail, 0 to 1. One answer for the
+// group, or its shadow would have a seam between two pieces. `busy` in cpu.rs is the same.
+fn busy() -> f32 {
+    if (g.cells <= 0.0) { return 0.0; }
+    let texels = ceil(g.region.zw / (g.cells * f32(PAIRS) * g.every));
+    var sum = vec2(0.0);
+    // Read between four texels, it is their mean. Beyond the last there is nothing.
+    for (var y = 1.0; y <= texels.y; y += 2.0) {
+        for (var x = 1.0; x <= texels.x; x += 2.0) {
+            sum += textureSampleLevel(details, smp, vec2(x, y) / vec2<f32>(textureDimensions(details)), 0.0).rg;
+        }
+    }
+    return smoothstep(PLAIN, BUSY, sum.x / max(sum.y, 1e-5));
 }
 
 // ---- Outline: the same distance as in shape.rs, with a smoother normal for the lens ----
@@ -457,14 +495,43 @@ fn colour_of(s: vec4<f32>) -> vec3<f32> {
     return s.rgb / max(s.a, 1e-3);
 }
 
-// The page: `fine` of it in all its pixels and the rest in half of them, and `softness` of frost.
-fn behind(p: vec2<f32>, softness: f32, fine: f32) -> vec4<f32> {
-    if (softness >= 0.999) { return look_up(frost, p, g.frosted.x); }
-    var s = vec4(0.0);
-    if (fine < 0.999) { s = look_up(sharp, p, 0.5); }
-    if (fine > 0.001) { s = mix(s, exactly(p), fine); }
-    if (softness <= 0.001) { return s; }
-    return mix(s, look_up(frost, p, g.frosted.x), softness);
+// The page at a place where `half` is what it looks like in half of its pixels, with `fine` of all.
+fn clearer(half: vec4<f32>, p: vec2<f32>, fine: f32) -> vec4<f32> {
+    if (fine <= 0.001) { return half; }
+    return mix(half, exactly(p), fine);
+}
+
+// Light, and for each colour how much of anything was there.
+struct Light {
+    rgb: vec3<f32>,
+    a: vec3<f32>,
+}
+
+// The mean of the page along the way from `far` before `p` to `far` behind it, or of its frost. Read
+// at `steps` places to each side of the middle. `apart` of it is red before and blue behind.
+fn swept(p: vec2<f32>, far: vec2<f32>, apart: f32, steps: i32, fine: f32, frosted: bool) -> Light {
+    // With few places the outermost would count for too much, so they lie nearer: the picture is as
+    // wide with any number of them.
+    var spread = array(0.0, 0.896, 0.952, 0.98, 1.0);
+    var sum = vec3(0.0);
+    var all = vec3(0.0);
+    var weight = vec3(0.0);
+    for (var i = -steps; i <= steps; i++) {
+        let t = f32(i) / f32(max(steps, 1));
+        let even = 1.0 - 0.75 * abs(t);
+        let w = mix(vec3(even), vec3(max(0.0, 0.62 - t), even, max(0.0, 0.62 + t)), apart);
+        let at = p - far * t * spread[steps];
+        var s = vec4(0.0);
+        if (frosted) {
+            s = look_up(frost, at, g.frosted);
+        } else {
+            s = clearer(look_up(sharp, at, 0.5), at, fine);
+        }
+        sum += s.rgb * w;
+        all += s.a * w;
+        weight += w;
+    }
+    return Light(sum / weight, all / weight);
 }
 
 // How far toward the middle frosted glass takes the picture from, `inside` pixels from the edge.
@@ -515,6 +582,45 @@ fn pull(f: Field, m: Matter) -> vec2<f32> {
     return -f.n * shift_at(max(-f.d, 0.0), m);
 }
 
+// The page as a pixel of the glass shows it: soft, and bent toward the rim. `here` is what lies right
+// behind.
+fn through(p: vec2<f32>, here: vec4<f32>, f: Field, m: Matter) -> vec3<f32> {
+    let inside = max(-f.d, 0.0);
+    let u = clamp(1.0 - inside / shoulder(m), 0.0, 1.0);
+    let bent = u > 0.02 && g.lens > 0.0;
+    let turn = smoothstep(0.0, 0.85, u);
+    // Frosted glass is mostly frost at the rim: the lens stretches the picture there, and fine lines
+    // would streak. Liquid glass squeezes it, and takes the mean over what a pixel covers instead.
+    let softness = mix(m.more.z, mix(0.75, m.more.z, liquid()), turn * g.lens);
+    // Where the lens squeezes the page, half of its pixels are enough.
+    let fine = m.fine * (1.0 - turn);
+    if (!bent) {
+        let clear = clearer(here, p, fine);
+        if (softness <= 0.001) { return colour_of(clear); }
+        return colour_of(mix(clear, look_up(frost, p, g.frosted), softness));
+    }
+    let shift = shift_at(inside, m) * g.lens;
+    // What this pixel covers of the picture, along the bend.
+    let wide = abs(shift_at(inside + 0.5, m) - shift_at(max(inside - 0.5, 0.0), m)) * g.lens;
+    // Red bends least. In Apple's glass that shows on clear pieces only, and there faintly.
+    let fan = shift * mix(0.07, 0.05 * m.fx.w, liquid());
+    // Only what the colours are apart may part them. What a pixel covers it covers in each.
+    let far = fan + wide * 0.6;
+    let apart = fan / max(far, 1e-4);
+    let from = p - f.n * shift;
+    // A read for every pixel that is covered is as good as any more, and of the frost, which has no
+    // detail, three are. In the outermost row, where a pixel covers the most, nine have to do.
+    var light = Light(vec3(0.0), vec3(0.0));
+    if (softness < 0.999) {
+        light = swept(from, f.n * far, apart, clamp(i32(ceil(far - 0.25)), 0, 4), fine, false);
+    }
+    if (softness > 0.001) {
+        let soft = swept(from, f.n * far, apart, clamp(i32(ceil(far - 1.0)), 0, 1), 0.0, true);
+        light = Light(mix(light.rgb, soft.rgb, softness), mix(light.a, soft.a, softness));
+    }
+    return light.rgb / max(light.a, vec3(1e-3));
+}
+
 // Strengthens colour. Cut off at the ends a sky blue would turn into a teal, so liquid glass, which
 // shows the picture as it is, approaches the strongest colour of that hue and brightness instead.
 fn strengthen(e: vec3<f32>, grey: f32, by: f32) -> vec3<f32> {
@@ -544,7 +650,7 @@ fn squeeze(e: vec3<f32>, side: f32, lift: f32, clear: f32) -> vec3<f32> {
     // With all of this, what is farthest from the ink would not move at all.
     let q = SQUEEZE * (1.0 - side) * liquid() * l / (1.0 - l);
     let away = e - side;
-    let most = min(sqrt(dot(away * away, vec3(0.2126, 0.7152, 0.0722))) / (1.0 - 0.36 * clear), 1.0);
+    let most = min(sqrt(dot(away * away, LUMA)) / (1.0 - 0.36 * clear), 1.0);
     let smoke = 4.0 * SMOKE * l * (1.0 - l) * (1.0 - side) * (1.0 - clear) * (1.0 - most);
     return side + (e - side) * (1.0 - l) * (1.0 + q) / (1.0 + q * most) + smoke;
 }
@@ -568,12 +674,120 @@ fn toward_light(n: vec2<f32>) -> f32 {
     return dot(n / max(length(n), 0.5), normalize(vec2(-0.2, -0.98)));
 }
 
+// What lies around a pixel, and how the glass there stands to it.
+struct Air {
+    colour: vec3<f32>,
+    bright: f32,             // luminance of it
+    pale: f32,               // about the luminance of the tone
+    drowned: f32,            // how much of its light the rim loses to the page
+}
+
+fn air_of(colour: vec3<f32>, m: Matter) -> Air {
+    let bright = clamp(dot(colour, LUMA), 0.0, 1.0);
+    let pale = dot(m.tone.rgb, LUMA);
+    // Dark glass on a bright page has its edge from the page. Light there would only blur it.
+    return Air(colour, bright, pale, smoothstep(0.2, 0.8, bright) * (1.0 - pale));
+}
+
+// How much light the group takes from the page beside it: a wide shadow from light above, and a narrow
+// one of contact. The outline blurred by a Gaussian is close to a logistic step across its distance. On
+// a bright page a black film shows more than on a dark one, so it is thinner there. A piece as large as
+// a menu lies higher than a bar: from 80 points to 136, where the middle begins to scatter too, its
+// shadow falls farther and gets softer. Material 3 gives a menu more elevation than what it opens from.
+fn shadow(p: vec2<f32>, f: Field, m: Matter, air: Air, busy: f32) -> f32 {
+    let k = g.scale;
+    let below = field(p - vec2(0.0, mix(5.0, 8.0, m.high) * k)).d;
+    var shade = mix(0.10, 0.16, m.high) / (1.0 + exp(below / (mix(4.6, 7.0, m.high) * k))) + 0.05 * exp(-max(f.d, 0.0) / (1.3 * k));
+    shade *= mix(mix(CALM_FROST, CALM, liquid()), DEEP, busy);
+    // The dark edge: strongest at the sides, where no light runs along the rim. Dark glass on a
+    // bright page needs none: there it would only make the piece wider than it is high.
+    let far = max(f.d, 0.0) / (0.6 * k);
+    shade += 0.26 * liquid() * f.n.x * f.n.x * exp(-far * far) * (1.0 - 0.8 * air.drowned);
+    return shade * m.cast * g.shadow * mix(1.7, 1.0, sqrt(air.bright)) * smoothstep(g.bleed, g.bleed * 0.6, f.d);
+}
+
+// The material over what is seen through it, on encoded values: strengthen colour, move brightness to
+// the tone's side, lay the tone over it. At the shoulder, where nothing is written, more of the picture
+// shows. Less where page and glass are opposites, or the edge would only look smudged.
+fn tinted(seen: vec3<f32>, inside: f32, m: Matter, air: Air) -> vec3<f32> {
+    let liquid = liquid();
+    let depth = shoulder(m);
+    var e = seen;
+    let against = max(air.drowned, (1.0 - air.bright) * air.pale);
+    let brim = clamp(1.0 - inside / (depth * (1.0 - 0.3 * liquid - 0.1 * beyond())), 0.0, 1.0);
+    let open = 1.0 - mix(0.34, 0.5, liquid) * brim * brim * g.lens * (1.0 - m.fx.w) * (1.0 - mix(0.6, 0.92, liquid) * against);
+    let grey = dot(e, LUMA);
+    e = strengthen(e, grey, mix(1.0, m.chroma, m.fx.y));
+    // Clear glass takes brightness from bright content only. `Look::extremes` has the same numbers.
+    e *= 1.0 - 0.36 * m.fx.w * smoothstep(0.3, 1.0, grey);
+    e = amber(squeeze(e, m.more.x, m.ink.a * open * m.fx.y, m.fx.w), e, m.more.x);
+    e = mix(e, m.tone.rgb, m.tone.a * open * m.fx.y);
+    return e;
+}
+
+// Light runs along the edge where it faces the light above and to the left, and once more
+// opposite, where it leaves the glass. A thin bright line, and a wider soft one under it. It
+// is light from around the piece: strong beside something bright, weak beside something dark.
+fn lit(seen: vec3<f32>, p: vec2<f32>, inside: f32, n: vec2<f32>, m: Matter, air: Air) -> vec3<f32> {
+    let k = g.scale;
+    let liquid = liquid();
+    var e = seen;
+    let facing = toward_light(n);
+    // On dark glass the line goes out at the sides, or it would read as an outline.
+    let turned = 1.0 - facing * facing;
+    let floor_light = mix(0.3, 0.1, air.pale);
+    let lobe = floor_light + (1.0 - floor_light) * (1.0 - turned * turned) * select(0.82, 1.0, facing > 0.0);
+    let line = exp(-inside / (mix(0.9, 1.0, liquid) * k)) * mix(0.66, mix(0.5, 1.25, air.pale), liquid)
+        + exp(-inside / (mix(4.0, mix(1.8, 3.0, air.pale), liquid) * k)) * mix(0.15, 0.30, liquid);
+    var beside = air.colour;
+    if (inside < 14.0 * k) { beside = colour_of(look_up(frost, p + n * (inside + 6.0 * k), g.frosted)); }
+    let hue = encode(beside);
+    let caught = mix(mix(0.55, 0.95, liquid), 1.3, clamp(dot(hue, LUMA), 0.0, 1.0));
+    // It has some of the colour of what is beside the glass, and of the glass it runs through. Next to
+    // black there is less of it, and it is no grey.
+    let strongest = max(hue.r, max(hue.g, hue.b));
+    let some = min(strongest / 0.2, 1.0);
+    let own = mix(vec3(1.0), (e + 0.02) / (max(e.r, max(e.g, e.b)) + 0.02), 0.5);
+    let tint = own * mix(vec3(1.0), hue / max(strongest, 1e-3), 0.3 * some);
+    let light = line * lobe * caught * g.rim * m.more.y * m.fx.y * mix(0.7, 1.0, some) * (1.0 - mix(0.75, 0.95, liquid) * air.drowned);
+    // Just inside the line the shoulder turns away from the light. White glass has no room for a
+    // brighter line, so there this shade is what the line stands out from. It goes no deeper than the
+    // corners are round, or they would have a crease along their diagonal, like a picture frame.
+    let under = exp(-inside / (clamp(m.round / k, 1.3, 6.0) * k)) - exp(-inside / (1.2 * k));
+    e -= mix(0.03, 0.13, air.pale) * under * (0.35 + 0.65 * lobe) * caught * g.rim * m.fx.y * (1.0 - 0.6 * liquid);
+    // A drop is a thick lens for the light as well. It enters on the side that faces it, where the
+    // body lies in the shade of its own shoulder, and is gathered on the inside of the other. Both
+    // end half way to the middle, before anything is written, and no deeper than the corners are
+    // round: beyond that the outline faces another way at once, and the light would end in a crease.
+    let dome = clamp(1.0 - inside / min(0.5 * m.half, max(m.round, 1.0)), 0.0, 1.0);
+    let lit_side = facing * dome * liquid * m.fx.y * g.rim;
+    let shade_in = max(lit_side, 0.0) * dome * mix(0.10, 0.05, air.pale);
+    let gather = pow(max(-lit_side, 0.0), mix(3.0, 1.5, air.pale)) * mix(0.13, 0.45, air.pale) * (1.0 - 0.95 * air.drowned);
+    e = max(e - shade_in, vec3(0.0));
+    e = e + (own - e) * gather;
+    // On a page as bright as the glass no light can be seen. What draws a real drop there is the
+    // thin dark line in which it bends the page away.
+    let hairline = exp(-pow((inside - mix(0.4, 0.3, liquid) * k) / (mix(0.7, 0.5, liquid) * k), 2.0)) * air.bright * air.pale * mix(0.6, 1.0, liquid) * g.rim * m.fx.y;
+    e = e + (tint - e) * clamp(light * 1.25, 0.0, 1.0) * (1.0 - hairline);
+    e -= 0.07 * hairline * (1.25 - 0.5 * facing);
+    return e;
+}
+
+// Light under a press. Light glass has little room above it, and takes less.
+fn pressed(e: vec3<f32>, m: Matter) -> vec3<f32> {
+    let more = min(e + (vec3(1.0) - e * 0.85) * m.glow * (1.0 - 0.5 * m.fx.w), vec3(1.0));
+    // Under light ink it goes as far as the ink can still be read. Luminance bends upward
+    // between the two, so this share of the way is never too much.
+    let before = dot(decode(e), LUMA);
+    let after = dot(decode(more), LUMA);
+    return mix(e, more, clamp((m.limit - before) / max(after - before, 1e-5), 0.0, 1.0));
+}
+
 fn noise(p: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
 
 @fragment fn fs(in: Vertex) -> @location(0) vec4<f32> {
-    let k = g.scale;
     let p = in.pos.xy + g.origin;
     // Boxes overlap, and most of what they share belongs to another. That is known before the joins.
     let near = nearest(p);
@@ -584,151 +798,36 @@ fn noise(p: vec2<f32>) -> f32 {
     if (clip <= 0.0) { discard; }
     // Glass shows what is behind it, and where nothing is it is not to be seen, nor its shadow. A
     // window is opaque; the surface a page is painted on while it fades need not be.
-    let there = look_up(sharp, p, 0.5).a;
+    let here = look_up(sharp, p, 0.5);
+    let there = here.a;
     if (there <= 0.0) { discard; }
     let m = matter(p);
-    let presence = m.fx.y;
     let cover = clamp(0.5 - f.d, 0.0, 1.0);
-    let around = colour_of(look_up(ambient, p, g.ambient));
-    let bright = clamp(dot(around, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-    // Dark glass on a bright page has its edge from the page. Light there would only blur it.
-    let pale = dot(m.tone.rgb, vec3(0.2126, 0.7152, 0.0722));
-    let drowned = smoothstep(0.2, 0.8, bright) * (1.0 - pale);
+    let air = air_of(colour_of(look_up(ambient, p, g.ambient)), m);
 
-    // Shadow: a wide one from light above, and a narrow one of contact. The outline blurred by a
-    // Gaussian is close to a logistic step across its distance. On a bright page a black film
-    // shows more than on a dark one, so it is thinner there. A piece as large as a menu lies higher
-    // than a bar: from 80 points to 136, where the middle begins to scatter too, its shadow falls
-    // farther and gets softer. Material 3 gives a menu more elevation than what it opens from.
     var shade = 0.0;
-    if (cover < 1.0) {
-        let below = field(p - vec2(0.0, mix(5.0, 8.0, m.high) * k)).d;
-        shade = mix(0.10, 0.16, m.high) / (1.0 + exp(below / (mix(4.6, 7.0, m.high) * k))) + 0.05 * exp(-max(f.d, 0.0) / (1.3 * k));
-        shade *= mix(mix(CALM_FROST, CALM, liquid()), DEEP, in.busy);
-        // The dark edge: strongest at the sides, where no light runs along the rim. Dark glass on a
-        // bright page needs none: there it would only make the piece wider than it is high.
-        let far = max(f.d, 0.0) / (0.6 * k);
-        shade += 0.26 * liquid() * f.n.x * f.n.x * exp(-far * far) * (1.0 - 0.8 * drowned);
-        shade *= m.cast * g.shadow * mix(1.7, 1.0, sqrt(bright)) * smoothstep(g.bleed, g.bleed * 0.6, f.d);
-    }
+    if (cover < 1.0) { shade = shadow(p, f, m, air, in.busy); }
     // Two draws of interleaved noise make a triangular dither of one step either way.
     let grain = (noise(in.pos.xy) + noise(in.pos.xy + 5.588238) - 1.0) / 255.0;
     if (cover <= 0.0) {
         // So faint a shadow over so wide a way would end in rings, each one step darker. A step of the
         // page is a larger one of the shadow where the page is dark.
-        let level = max(sqrt(bright), 0.1);
+        let level = max(sqrt(air.bright), 0.1);
         shade += grain * min(shade * 255.0, 1.0 / level);
         return vec4(0.0, 0.0, 0.0, shade * clip * there);
     }
 
-    // The lens. Its depth follows the size of the piece.
     let inside = max(-f.d, 0.0);
-    let depth = shoulder(m);
-    let liquid = liquid();
-    let u = clamp(1.0 - inside / depth, 0.0, 1.0);
-    let turn = smoothstep(0.0, 0.85, u);
-    // Frosted glass is mostly frost at the rim: the lens stretches the picture there, and fine lines
-    // would streak. Liquid glass squeezes it, and takes the mean over what a pixel covers instead.
-    let softness = mix(m.more.z, mix(0.75, m.more.z, liquid), turn * g.lens);
-    // Where the lens squeezes the page, half of its pixels are enough.
-    let fine = m.fine * (1.0 - turn);
-    var c = vec3(0.0);
-    if (u <= 0.02 || g.lens <= 0.0) {
-        c = colour_of(behind(p, softness, fine));
-    } else {
-        let shift = shift_at(inside, m) * g.lens;
-        // What this pixel covers of the picture, along the bend.
-        let wide = abs(shift_at(inside + 0.5, m) - shift_at(max(inside - 0.5, 0.0), m)) * g.lens;
-        // Red bends least. In Apple's glass that shows on clear pieces only, and there faintly.
-        let fan = shift * mix(0.07, 0.05 * m.fx.w, liquid);
-        // Only what the colours are apart may part them. What a pixel covers it covers in each.
-        let foot = wide * 0.6;
-        let apart = fan / max(fan + foot, 1e-4);
-        var sum = vec3(0.0);
-        var all = vec3(0.0);
-        for (var i = 0; i < 9; i++) {
-            let t = (f32(i) - 4.0) / 4.0;
-            let even = 1.0 - 0.75 * abs(t);
-            let w = mix(vec3(even), vec3(max(0.0, 0.62 - t), even, max(0.0, 0.62 + t)), apart);
-            let s = behind(p - f.n * (shift + t * (fan + foot)), softness, fine);
-            sum += s.rgb * w;
-            all += s.a * w;
-        }
-        c = sum / max(all, vec3(1e-3));
-    }
-
-    // The material, on encoded values: strengthen colour, move brightness to the tone's side, lay
-    // the tone over it. At the shoulder, where nothing is written, more of the picture shows.
-    // Less where page and glass are opposites, or the edge would only look smudged.
-    let against = max(drowned, (1.0 - bright) * pale);
-    let brim = clamp(1.0 - inside / (depth * (1.0 - 0.3 * liquid - 0.1 * beyond())), 0.0, 1.0);
-    let open = 1.0 - mix(0.34, 0.5, liquid) * brim * brim * g.lens * (1.0 - m.fx.w) * (1.0 - mix(0.6, 0.92, liquid) * against);
-    var e = encode(c);
-    let grey = dot(e, vec3(0.2126, 0.7152, 0.0722));
-    e = strengthen(e, grey, mix(1.0, m.chroma, presence));
-    // Clear glass takes brightness from bright content only. `Look::extremes` has the same numbers.
-    e *= 1.0 - 0.36 * m.fx.w * smoothstep(0.3, 1.0, grey);
-    e = amber(squeeze(e, m.more.x, m.ink.a * open * presence, m.fx.w), e, m.more.x);
-    e = mix(e, m.tone.rgb, m.tone.a * open * presence);
-
-    // Light runs along the edge where it faces the light above and to the left, and once more
-    // opposite, where it leaves the glass. A thin bright line, and a wider soft one under it. It
-    // is light from around the piece: strong beside something bright, weak beside something dark.
-    let facing = toward_light(f.n);
-    // On dark glass the line goes out at the sides, or it would read as an outline.
-    let turned = 1.0 - facing * facing;
-    let floor_light = mix(0.3, 0.1, pale);
-    let lobe = floor_light + (1.0 - floor_light) * (1.0 - turned * turned) * select(0.82, 1.0, facing > 0.0);
-    let line = exp(-inside / (mix(0.9, 1.0, liquid) * k)) * mix(0.66, mix(0.5, 1.25, pale), liquid)
-        + exp(-inside / (mix(4.0, mix(1.8, 3.0, pale), liquid) * k)) * mix(0.15, 0.30, liquid);
-    var beside = around;
-    if (inside < 14.0 * k) { beside = colour_of(look_up(frost, p + f.n * (inside + 6.0 * k), g.frosted.x)); }
-    let hue = encode(beside);
-    let caught = mix(mix(0.55, 0.95, liquid), 1.3, clamp(dot(hue, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
-    // It has some of the colour of what is beside the glass, and of the glass it runs through. Next to
-    // black there is less of it, and it is no grey.
-    let strongest = max(hue.r, max(hue.g, hue.b));
-    let some = min(strongest / 0.2, 1.0);
-    let own = mix(vec3(1.0), (e + 0.02) / (max(e.r, max(e.g, e.b)) + 0.02), 0.5);
-    let tint = own * mix(vec3(1.0), hue / max(strongest, 1e-3), 0.3 * some);
-    let light = line * lobe * caught * g.rim * m.more.y * presence * mix(0.7, 1.0, some) * (1.0 - mix(0.75, 0.95, liquid) * drowned);
-    // Just inside the line the shoulder turns away from the light. White glass has no room for a
-    // brighter line, so there this shade is what the line stands out from. It goes no deeper than the
-    // corners are round, or they would have a crease along their diagonal, like a picture frame.
-    let under = exp(-inside / (clamp(m.round / k, 1.3, 6.0) * k)) - exp(-inside / (1.2 * k));
-    e -= mix(0.03, 0.13, pale) * under * (0.35 + 0.65 * lobe) * caught * g.rim * presence * (1.0 - 0.6 * liquid);
-    // A drop is a thick lens for the light as well. It enters on the side that faces it, where the
-    // body lies in the shade of its own shoulder, and is gathered on the inside of the other. Both
-    // end half way to the middle, before anything is written, and no deeper than the corners are
-    // round: beyond that the outline faces another way at once, and the light would end in a crease.
-    let dome = clamp(1.0 - inside / min(0.5 * m.half, max(m.round, 1.0)), 0.0, 1.0);
-    let lit_side = facing * dome * liquid * presence * g.rim;
-    let shade_in = max(lit_side, 0.0) * dome * mix(0.10, 0.05, pale);
-    let gather = pow(max(-lit_side, 0.0), mix(3.0, 1.5, pale)) * mix(0.13, 0.45, pale) * (1.0 - 0.95 * drowned);
-    e = max(e - shade_in, vec3(0.0));
-    e = e + (own - e) * gather;
-    // On a page as bright as the glass no light can be seen. What draws a real drop there is the
-    // thin dark line in which it bends the page away.
-    let hairline = exp(-pow((inside - mix(0.4, 0.3, liquid) * k) / (mix(0.7, 0.5, liquid) * k), 2.0)) * bright * pale * mix(0.6, 1.0, liquid) * g.rim * presence;
-    e = e + (tint - e) * clamp(light * 1.25, 0.0, 1.0) * (1.0 - hairline);
-    e -= 0.07 * hairline * (1.25 - 0.5 * facing);
-
-    // Light glass has little room above it, and takes less.
-    if (m.glow > 0.0005) {
-        let lit = min(e + (vec3(1.0) - e * 0.85) * m.glow * (1.0 - 0.5 * m.fx.w), vec3(1.0));
-        // Under light ink it goes as far as the ink can still be read. Luminance bends upward
-        // between the two, so this share of the way is never too much.
-        let weights = vec3(0.2126, 0.7152, 0.0722);
-        let before = dot(decode(e), weights);
-        let after = dot(decode(lit), weights);
-        e = mix(e, lit, clamp((m.limit - before) / max(after - before, 1e-5), 0.0, 1.0));
-    }
+    var e = encode(through(p, here, f, m));
+    e = tinted(e, inside, m, air);
+    e = lit(e, p, inside, f.n, m, air);
+    if (m.glow > 0.0005) { e = pressed(e, m); }
     if (g.border > 0.0) {
         e = mix(e, m.ink.rgb, clamp(g.border - inside + 0.5, 0.0, 1.0));
     }
     e += grain;
     e = clamp(e, vec3(0.0), vec3(1.0));
     let paint = select(decode(e), e, g.encoded > 0.5);
-    let alpha = cover * smoothstep(0.0, 0.3, presence);
+    let alpha = cover * smoothstep(0.0, 0.3, m.fx.y);
     return vec4(paint * alpha, alpha + (1.0 - alpha) * shade) * clip * there;
 }

@@ -187,10 +187,12 @@ glass on glass.
 | `Fab`, `FabMenu` | the main action of a page, and a few more that come out of it |
 | `Toolbar` | actions for what is on screen, with a floating button that can part from it |
 | `NavigationBar`, `NavigationRail` | the places of an app, at the foot or at the side |
+| `Badge` | news at a place or a button: a dot or a count on its icon |
 | `Segments` | one of two to five choices |
 | `SearchBar` | a field to search from, with room for an action at its end |
 | `Menu` | a list of actions or choices that opens out of its button |
 | `Snackbar` | a message that comes out of a bar, with one answer |
+| `RadioGroup`, `Checkbox` | one of several, and each by itself, in a dialog, on a page or on glass |
 | `Dialog` | a question or a few settings that come first, solid and over a scrim |
 | `Slider`, `Switch` | a value, and on or off, on a bar of glass or a solid page |
 | `Progress` | how far work is, or that it goes on, as a bar or a ring, on glass or a solid page |
@@ -251,7 +253,7 @@ let scheme = seed.scheme(true); // dark
 
 let card = scheme.surface_container_low; // on the page
 let bar = scheme.glass(); // over it
-let button = scheme.glass_icon_prominent(); // the accent, for one symbol
+let button = scheme.glass_prominent(); // the accent, for the main action
 let delete = scheme.fill(Role::Error).glass().prominent();
 ```
 
@@ -283,8 +285,8 @@ way, and carries its speed over.
 - `behind` with `unrolls` and `stagger` sends out rows one after the other.
 - `quick` is for titles and messages, which must not be a scene of their own.
 
-Pressed glass grows and lights up from under the finger, its neighbours give way, and the light goes
-on into them.
+Pressed glass grows, lights up from under the finger and leans after it. Its neighbours give way, and
+the light goes on into them. The marker of a row of choices can be taken along by hand.
 
 ## Accessibility
 
@@ -292,8 +294,8 @@ on into them.
   [WCAG 2.2](https://www.w3.org/TR/WCAG22/#contrast-minimum) asks for, in every scheme and at every
   strength.
 - **Reduced transparency** makes glass nearly solid. **Increased contrast** makes it solid, with an
-  outline. **Reduced motion** lets pieces fade where they stand. `Env::of` reads all three from the
-  system, and they win over `Env::strength`.
+  outline. **Reduced motion** lets pieces and markers fade where they stand. `Env::of`
+  reads all three from the system, and they win over `Env::strength`.
 - **Borders** around every piece are one switch, `Env::show_borders`, for people who want to see
   where a control ends. **Bright effects** are another, `Env::reduced_bright_effects`: a press does
   not flash.
@@ -321,8 +323,7 @@ its numbers only with others from the same computer.
 
 - Pieces that can meet belong to one `Group`. Glass on glass has nothing left to show.
 - Send a piece away with `shown(false)` and keep writing it. One that is left out is gone at once.
-  Its room in the layout stays, as does that of a closed menu: `pin` it to a corner, or use
-  `absolute`, where that is in the way.
+  Its room in the layout stays: `pin` it to a corner, or use `absolute`, where that is in the way.
 - Do not fade, blur or rotate a parent of a group. Rune then paints that parent on a surface of its
   own, with nothing behind the glass.
 

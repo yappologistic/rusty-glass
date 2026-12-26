@@ -569,7 +569,8 @@ fn a_search_bar_is_as_wide_as_there_is_room() {
         group.el(rune::row().w_full().h_full().child(bar))
     }
     for (window, wide) in [
-        (150.0, 192.0),
+        // The sign, a finger's width of words, two buttons, and 4 points before, between and after.
+        (150.0, 4.0 * 48.0 + 3.0 * 4.0),
         (240.0, 240.0),
         (359.5, 359.5),
         (700.0, 360.0),

@@ -38,6 +38,8 @@ const REACH: f32 = 4.0;
 /// The most speed that a hand leaves to it when it lets go, in points a second. With it the marker
 /// swings 8 points past its place, and not into the next choice.
 const THROW: f32 = 500.0;
+/// What is left of it, as a share, when it has faded enough to be somewhere else.
+const FADED: f32 = 0.25;
 
 type Make = Box<dyn Fn(&Live<Color>) -> El>;
 
@@ -170,7 +172,8 @@ impl Selection {
 
     /// The row begins where a line does: with the first choice at the right where the view is laid
     /// out from right to left ([`El::dir`](rune::El::dir)). The keys turn with it. `make` of a
-    /// [`cell`](Self::cell) is called three times then.
+    /// [`cell`](Self::cell) is called three times then. A column stands as it does, and what `make`
+    /// returns is laid out in that direction.
     #[must_use]
     pub fn follows_direction(mut self) -> Self {
         self.follows = true;
@@ -475,8 +478,12 @@ impl Selection {
         if let Some(label) = self.label {
             keys = keys.label(label);
         }
+        if !follows {
+            // The keys of a column go down it whichever way words run.
+            keys = keys.dir(Direction::Ltr);
+        }
         // The first two are pictures of the third, which has the names and takes the presses.
-        let whole = if follows {
+        let whole = if self.follows {
             line()
         } else {
             // The marker is placed from the left, so nothing here may be mirrored.
@@ -583,27 +590,37 @@ impl Row {
 }
 
 /// One event of a drag along the row. Returns the choice it ends on.
+///
+/// The hand has the marker from its first move on, and not from the press: when a dialog covers the
+/// row in the moment of a press, Rune can tell of the end of it first and then of its beginning, and
+/// a marker held from there would never be let go.
 fn carry(marker: &mut Marker, row: &Row, axis: Axis, drag: &mut Drag) -> Option<usize> {
     // As if there were room for all of it. No hand is on a bar of no length.
-    let whole = |points: f32| points / marker.share().max(0.01);
-    let ([x, y], [across, down]) = ([drag.x, drag.y].map(whole), drag.velocity().map(whole));
-    let (along, speed) = match (axis, drag.direction()) {
-        (Axis::X, Direction::Rtl) => (row.total - x, -across),
-        (Axis::X, _) => (x, across),
-        (Axis::Y, _) => (y, down),
+    let share = marker.share().max(0.01);
+    let [across, down] = drag.velocity().map(|points| points / share);
+    let along = |x: f32, y: f32| match (axis, drag.direction()) {
+        (Axis::X, Direction::Rtl) => row.total - x / share,
+        (Axis::X, _) => x / share,
+        (Axis::Y, _) => y / share,
     };
+    let speed = match (axis, drag.direction()) {
+        (Axis::X, Direction::Rtl) => -across,
+        (Axis::X, _) => across,
+        (Axis::Y, _) => down,
+    };
+    let (from, to) = (along(drag.start_x, drag.start_y), along(drag.x, drag.y));
     match drag.phase {
-        Phase::Down => {
-            drag.data = marker.grab(along);
-            marker.lead(row.held(along - drag.data)?, false);
-            None
-        }
+        Phase::Down => None,
         Phase::Move => {
-            marker.lead(row.held(along - drag.data)?, true);
+            if marker.hand != Hand::Holds {
+                drag.data = marker.grab(from);
+                marker.lead(row.held(from - drag.data)?, false);
+            }
+            marker.lead(row.held(to - drag.data)?, true);
             None
         }
         Phase::Up => {
-            let on = row.at(along - drag.data).filter(|_| !drag.cancelled());
+            let on = row.at(to - drag.data).filter(|_| !drag.cancelled());
             marker.let_go(on.and_then(|on| row.span(on)), speed);
             on
         }
@@ -743,7 +760,7 @@ impl Marker {
         if self.hand != Hand::Holds {
             self.shown.to = if span.is_some() { 1.0 } else { 0.0 };
             if let Some(span) = span {
-                self.send(span, first || self.calm);
+                self.send(span, first);
             }
         }
         if first {
@@ -853,7 +870,7 @@ impl Marker {
             &mut self.low
         };
         front.speed += speed.clamp(-THROW, THROW);
-        self.send(span, self.calm);
+        self.send(span, false);
     }
 
     fn rests(&self) -> bool {
@@ -875,13 +892,32 @@ impl Marker {
         } else {
             (LEAD, TRAIL)
         };
-        self.low.step(low, dt, 0.02);
-        self.high.step(high, dt, 0.02);
-        self.shown.step(motion::EFFECT, dt, 0.002);
+        // A hand has it at its place already.
+        if self.calm && !(self.low.rests() && self.high.rests()) {
+            self.dissolve(dt);
+        } else {
+            self.low.step(low, dt, 0.02);
+            self.high.step(high, dt, 0.02);
+            self.shown.step(motion::EFFECT, dt, 0.002);
+        }
         self.lift.step(motion::GROW, dt, 0.01);
         self.toward.step(motion::GROW, dt, 0.01);
         self.publish();
         true
+    }
+
+    /// With reduced motion it does not go to another choice: it fades where it is and comes back
+    /// there, "replacing transitions in x-, y-, and z-axes with fades"
+    /// (<https://developer.apple.com/design/human-interface-guidelines/accessibility>).
+    fn dissolve(&mut self, dt: f32) {
+        let to = std::mem::replace(&mut self.shown.to, 0.0);
+        self.shown.step(motion::APPEAR, dt, 0.002);
+        self.shown.to = to;
+        if self.shown.at < FADED {
+            self.low.snap();
+            self.high.snap();
+            self.shown.speed = 0.0;
+        }
     }
 
     fn publish(&self) {

@@ -159,9 +159,14 @@ fn a_marker_never_jumps_and_always_comes_home() {
     assert_eq!(ends(&marker), row.span(home).unwrap());
 }
 
-/// Without motion it is where the hand is and then where the view wants it, at once and no larger.
+fn near(a: [f32; 2], b: [f32; 2]) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01)
+}
+
+/// Without motion it is where the hand is, at once and no larger. To another choice it does not go:
+/// it fades and comes back there, and nobody sees it in between.
 #[test]
-fn a_marker_without_motion_does_not_swing() {
+fn a_marker_without_motion_fades_and_does_not_travel() {
     let env = Env {
         reduced_motion: true,
         ..Env::default()
@@ -179,10 +184,100 @@ fn a_marker_without_motion_does_not_swing() {
         let now = ends(&marker);
         assert!((now[0] - to[0]).abs() + (now[1] - to[1]).abs() < 0.02);
     }
+    let mut left = ends(&marker);
     marker.let_go(row.span(1), 400.0);
-    aim(&mut marker, 1, &env);
-    marker.press(None);
+    for on in [1, 0, 2] {
+        aim(&mut marker, on, &env);
+        marker.press(None);
+        let there = row.span(on).unwrap();
+        let (mut last, mut least, mut frames) = (1.0, 1.0_f32, 0);
+        while marker.step(FRAME) {
+            frames += 1;
+            let (now, seen) = (ends(&marker), marker.lives.opacity.get());
+            assert!(
+                [left, there].iter().any(|at| near(now, *at)),
+                "{now:?} of {left:?}, {there:?}"
+            );
+            assert!((0.0..=1.0).contains(&seen), "{seen}");
+            assert!((seen - last).abs() < 0.6, "{last} to {seen}");
+            (last, least) = (seen, least.min(seen));
+        }
+        assert_eq!(ends(&marker), there);
+        assert!(least < FADED && last > 0.99, "{least} to {last}");
+        assert!((6..20).contains(&frames), "{frames} frames");
+        left = there;
+    }
+    // Asked for again before it has left, it stays.
+    aim(&mut marker, 0, &env);
     marker.step(FRAME);
-    assert_eq!(ends(&marker), [40.0, 130.0]);
-    assert!(!marker.step(FRAME), "and nothing goes on");
+    aim(&mut marker, 2, &env);
+    while marker.step(FRAME) {
+        assert_eq!(ends(&marker), left);
+    }
+    assert!(marker.lives.opacity.get() > 0.99);
+}
+
+/// One event of a drag that was pressed at `start` and is at `now`.
+fn event(phase: Phase, start: f32, now: f32) -> Drag {
+    Drag {
+        phase,
+        x: now,
+        y: 20.0,
+        w: 190.0,
+        h: 40.0,
+        start_x: start,
+        start_y: 20.0,
+        dx: now - start,
+        dy: 0.0,
+        data: 0.0,
+        data_xy: [0.0; 2],
+        data_rect: [0.0; 4],
+        clicks: 1,
+        cancelled: false,
+        escaped: false,
+        rtl: false,
+        touch: false,
+        window: [now, 20.0],
+        screen: None,
+        edge: None,
+        press_mods: rune::Mods::default(),
+        velocity: [0.0; 2],
+        time: 0.0,
+        frame_id: 0,
+        telemetry: rune::el::PointerTelemetry::default(),
+    }
+}
+
+/// A dialog that opens in the moment of a press takes the press away, and then the end of it can
+/// come before its beginning. The marker is not held for good by a hand that is not there.
+#[test]
+fn a_press_that_was_taken_away_holds_no_marker() {
+    let env = Env::default();
+    let (mut marker, _alive) = marker(1, &env);
+    let row = row();
+    let mut end = event(Phase::Up, 170.0, 170.0);
+    end.cancelled = true;
+    assert_eq!(carry(&mut marker, &row, Axis::X, &mut end), None);
+    let mut start = event(Phase::Down, 170.0, 170.0);
+    assert_eq!(carry(&mut marker, &row, Axis::X, &mut start), None);
+    aim(&mut marker, 1, &env);
+    while marker.step(FRAME) {}
+    assert_eq!(ends(&marker), row.span(1).unwrap());
+}
+
+/// It is held from the first move on, by the point at which it was pressed.
+#[test]
+fn a_marker_is_taken_where_it_was_pressed() {
+    let env = Env::default();
+    let (mut marker, _alive) = marker(1, &env);
+    let row = row();
+    let [low, high] = row.span(1).unwrap();
+    let mut drag = event(Phase::Down, low + 10.0, low + 10.0);
+    carry(&mut marker, &row, Axis::X, &mut drag);
+    (drag.phase, drag.x) = (Phase::Move, low + 16.0);
+    carry(&mut marker, &row, Axis::X, &mut drag);
+    let held = row.held(f32::midpoint(low, high) + 6.0).unwrap();
+    assert_eq!([marker.low.to, marker.high.to], held);
+    (drag.phase, drag.x) = (Phase::Up, low + 80.0);
+    assert_eq!(carry(&mut marker, &row, Axis::X, &mut drag), Some(2));
 }

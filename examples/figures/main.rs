@@ -91,9 +91,9 @@ const FIGURES: [Figure; 4] = [
         tiles: &[
             (Subject::Leaving(2), "33 ms", ""),
             (Subject::Leaving(10), "167 ms", ""),
-            (Subject::Leaving(18), "300 ms", ""),
-            (Subject::Leaving(20), "333 ms", ""),
-            (Subject::Leaving(60), "1 s", ""),
+            (Subject::Leaving(17), "283 ms", ""),
+            (Subject::Leaving(21), "350 ms", ""),
+            (Subject::Leaving(30), "500 ms", ""),
         ],
     },
     Figure {

@@ -11,11 +11,15 @@
 //! values, which is what such a window is made of.
 
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
 
 use rune::compose::{CpuBackdrop, CpuEffectSite};
 
 use crate::colour::{self, Encoded};
-use crate::render::{APART, BLEED, Draw, MAX_PIECES, Shape, Style, every, float, pixels};
+use crate::render::{APART, BLEED, Draw, MAX_PIECES, PAIRS, Shape, Style, every, float, pixels};
 use crate::shape::{self, Body, Field};
 
 const WEIGHTS: Encoded = [0.2126, 0.7152, 0.0722];
@@ -49,12 +53,17 @@ const NEAR: f32 = 10.0;
 const BESIDE: f32 = 24.0;
 /// Points over which the light under a press fades.
 const GLOW_RADIUS: f32 = 40.0;
+/// Rows of tiles that are painted before they are laid over the page. It bounds the memory for them.
+const ROWS: u32 = 32;
+/// Most threads that paint a group. Rune paints the page on as many.
+const THREADS: u32 = 12;
+/// Pixels that take several times as long as a thread needs to start.
+const WORTH_A_THREAD: u32 = 8192;
 /// The longest way that a shadow falls down, in points.
 const DROP: f32 = 8.0;
 
-/// Pairs of places across a cell in which detail is counted, what counts as plain and as full of words,
-/// and what that means for the shadow: the constants of these names in the shaders.
-const PAIRS: u32 = 8;
+/// What counts as plain and as full of words, and what that means for the shadow: the constants of
+/// these names in the shader.
 const PLAIN: f32 = 0.01;
 const BUSY: f32 = 0.09;
 const CALM: f32 = 0.45;
@@ -78,8 +87,7 @@ pub(crate) fn paint(site: &mut CpuEffectSite<'_>, draw: &Draw) {
         lerp(calm, DEEP, busy(&looks, backdrop, site.origin, site.scale))
     };
     let decoded = colour::decoded();
-    let mut colours = vec![[0.0; 4]; wide * TILE as usize];
-    for from in (top..top + height).step_by(TILE as usize) {
+    for from in (top..top + height).step_by((TILE * ROWS) as usize) {
         let group = Group {
             looks: &looks,
             reach,
@@ -88,18 +96,26 @@ pub(crate) fn paint(site: &mut CpuEffectSite<'_>, draw: &Draw) {
             backdrop,
             site,
         };
-        colours.fill([0.0; 4]);
-        group.band(from, &mut colours);
-        for (y, line) in (from..top + height).zip(colours.chunks_exact(wide)) {
-            for (x, colour) in (left..).zip(line) {
-                // Where there is no alpha there is no colour either.
-                let [.., alpha] = *colour;
-                if alpha > 0.0 {
-                    site.target.blend_over_rgba(x, y, *colour);
+        for (top, colours) in group.rows(from) {
+            for (y, line) in (top..).zip(colours.chunks_exact(wide)) {
+                for (x, colour) in (left..).zip(line) {
+                    // Where there is no alpha there is no colour either.
+                    let [.., alpha] = *colour;
+                    if alpha > 0.0 {
+                        site.target.blend_over_rgba(x, y, *colour);
+                    }
                 }
             }
         }
     }
+}
+
+/// How many threads can run at a time. The system is asked once, because that takes a while.
+fn processors() -> u32 {
+    static FOUND: OnceLock<u32> = OnceLock::new();
+    let count = |found: NonZeroUsize| u32::try_from(found.get()).unwrap_or(THREADS);
+    let most = || thread::available_parallelism().map_or(1, count);
+    *FOUND.get_or_init(|| most().min(THREADS))
 }
 
 /// Whether the group lies over words and other fine detail, `busy` in the shader. What it reads from a
@@ -216,6 +232,39 @@ impl Group<'_> {
     fn place(&self, x: u32, y: u32) -> [f32; 2] {
         let [left, top] = self.site.origin;
         [centre(x) + left, centre(y) + top]
+    }
+
+    /// Paints [`ROWS`] rows of tiles, and says with each where it begins. They know nothing of each
+    /// other, so any thread that is free takes the next. On a busy computer one that comes too late
+    /// finds nothing left to do.
+    fn rows(&self, top: u32) -> Vec<(u32, Vec<[f32; 4]>)> {
+        let [_, first, width, height] = self.site.scissor;
+        let lines = (first + height - top).min(TILE * ROWS);
+        let next = AtomicU32::new(0);
+        let paint = || {
+            let mut done = Vec::new();
+            loop {
+                let row = next.fetch_add(1, Ordering::Relaxed) * TILE;
+                if row >= lines {
+                    return done;
+                }
+                let size = width * TILE.min(lines - row);
+                let mut colours = vec![[0.0; 4]; size as usize];
+                self.band(top + row, &mut colours);
+                done.push((top + row, colours));
+            }
+        };
+        let threads = (width * lines / WORTH_A_THREAD).clamp(1, processors());
+        thread::scope(|scope| {
+            // Where the system has no thread left there is one fewer.
+            let start = |_| thread::Builder::new().spawn_scoped(scope, paint).ok();
+            let others: Vec<_> = (1..threads).filter_map(start).collect();
+            let mut done = paint();
+            for other in others {
+                done.extend(other.join().unwrap_or_default());
+            }
+            done
+        })
     }
 
     /// The premultiplied colours of the glass in the lines from `top` on, which are a row of tiles.
@@ -975,6 +1024,36 @@ mod tests {
     use super::*;
     use crate::env::{Air, Env};
     use crate::material::Glass;
+
+    /// A number that both painters use stands in both, beside what it is for.
+    #[test]
+    fn the_shader_has_the_same_numbers() {
+        let shader = include_str!("glass.wgsl");
+        let there = |name: &str| -> f32 {
+            let mut found = shader.lines().filter_map(|line| {
+                let line = line.strip_prefix("const ")?.strip_prefix(name)?;
+                let (_, value) = line.strip_prefix(": ")?.split_once(" = ")?;
+                value.trim_end_matches([';', 'u']).parse().ok()
+            });
+            found.next().unwrap_or_else(|| panic!("no {name}"))
+        };
+        macro_rules! same {
+            ($($name:ident)*) => {
+                [$((stringify!($name), $name)),*]
+            };
+        }
+        let here =
+            same!(NEAR BESIDE GLOW_RADIUS PLAIN BUSY CALM CALM_FROST DEEP AMBER SQUEEZE SMOKE);
+        for (name, value) in here {
+            assert_eq!(value.to_bits(), there(name).to_bits(), "{name}");
+        }
+        for (name, value) in [
+            ("MAX", float(u32::try_from(MAX_PIECES).unwrap())),
+            ("PAIRS", float(PAIRS)),
+        ] {
+            assert_eq!(value.to_bits(), there(name).to_bits(), "{name}");
+        }
+    }
 
     /// `Look::extremes` looks at black and at white. No colour between them is worse: not the
     /// strongest red, which dark glass dims less than white.
