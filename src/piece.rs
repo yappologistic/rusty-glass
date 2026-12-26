@@ -55,6 +55,11 @@ const GLOW: f32 = 0.16;
 /// most. By then there is a neck: any earlier the two are one body, and the change would be a seam.
 const PARTS: f32 = 8.0;
 
+/// A dark piece that comes out of light glass, or the other way round, has its words only with more
+/// than this share of its own look. Below that its tone is on the way to the other one, over a grey
+/// that nothing can be read on but in solid glass.
+const WORDS: f32 = 0.7;
+
 /// Glass that turns with the page does so when the luminance behind it is this many times past the
 /// one at which black and white are read equally well. Between the two a picture that moves would
 /// have it flicker.
@@ -911,6 +916,11 @@ impl Piece {
         body.beside = parent
             .map(|parent| (parent.look, 1.0 - (1.0 - own) * parent.presence))
             .filter(|(_, own)| *own < 1.0);
+        if let Some((look, own)) = body.beside.as_ref()
+            && look.side().to_bits() != self.look().side().to_bits()
+        {
+            body.content *= motion::range(*own, WORDS, 1.0);
+        }
         let place = &mut body.place;
         let [left, right, top, bottom] = self.give.map(|side| side.at);
         for (axis, from, to) in [(Axis::X, left, right), (Axis::Y, top, bottom)] {
@@ -1054,7 +1064,10 @@ impl Piece {
     /// The look it is drawn with: its own, or on its way out of another one that one's.
     fn worn(&self, body: &Body) -> Look {
         match &body.beside {
-            Some((parent, own)) => blend(parent, &self.look(), *own),
+            Some((parent, own)) if parent.side().to_bits() == self.look().side().to_bits() => {
+                blend(parent, &self.look(), *own)
+            }
+            Some((parent, own)) => drained(parent, &self.look(), *own),
             None => self.look(),
         }
     }
@@ -1255,6 +1268,23 @@ pub(crate) fn blend(from: &Look, to: &Look, t: f32) -> Look {
     look.thicken();
     look.strengthen();
     look
+}
+
+/// The way between a light look and a dark one for glass that carries no words. Without them it need
+/// not close where [`blend`] does, and the picture is seen through it all the time.
+fn drained(from: &Look, to: &Look, t: f32) -> Look {
+    Look {
+        tone: colour::mix(from.tone, to.tone, t),
+        ink: if t < 0.5 { from.ink } else { to.ink },
+        density: lerp(from.density, to.density, t),
+        // The backdrop is moved away from the ink, which changes sides in the middle: there it is
+        // left alone.
+        lift: lerp(from.lift, to.lift, t) * (2.0 * t - 1.0).powi(2),
+        chroma: lerp(from.chroma, to.chroma, t),
+        clear: lerp(from.clear, to.clear, t),
+        soft: lerp(from.soft, to.soft, t),
+        floor: lerp(from.floor, to.floor, t),
+    }
 }
 
 #[cfg(test)]
