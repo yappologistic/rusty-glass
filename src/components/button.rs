@@ -191,16 +191,12 @@ impl<'a> Common<'a> {
         let role = self.role(Role::Primary);
         let glass = self.glass.unwrap_or_else(|| {
             let fill = self.scheme.fill(role);
-            let glass = if words {
-                fill.glass()
-            } else {
-                fill.glass_icon()
-            };
-            // Thin glass has more of the colours behind it than of its own.
-            if role == Role::Surface {
-                glass
-            } else {
-                glass.prominent()
+            // Thin glass has more of the colours behind it than of its own. A colour says the same
+            // under a symbol as under words, so there is as much of it.
+            match (role, words) {
+                (Role::Surface, true) => fill.glass(),
+                (Role::Surface, false) => fill.glass_icon(),
+                _ => fill.glass().prominent(),
             }
         });
         let mut piece = group
