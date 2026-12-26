@@ -308,8 +308,11 @@ impl Slider {
                 .fill(color)
                 .a11y_hidden()
         };
+        // All that moves with a new value does so on one spring, or a key would send the handle over
+        // the track ahead of it.
+        let together = MotionScheme::EXPRESSIVE.fast_effects;
         let track = |share: f32, part: El| {
-            let room = rune::row().flex_basis(0.0).grow(share);
+            let room = rune::row().flex_basis(0.0).grow(share).motion(together);
             if stands {
                 let part = part.w(TRACK).clip_y().a11y_hidden();
                 room.min_h(0.0).w(TRACK).clip_y().child(part)
@@ -407,7 +410,7 @@ impl Slider {
             .border(side + 0.5, accent)
             .focus_border(Color::TRANSPARENT)
             .focus_ring(RING[0], RING[0], ground.line())
-            .motion(MotionScheme::EXPRESSIVE.fast_effects)
+            .motion(together)
             .child(sized(rib, HELD, height).radius(HELD * 0.5).fill(accent));
         let (low, high) = (self.scale.low, self.scale.high);
         let narrow = HELD / handle;

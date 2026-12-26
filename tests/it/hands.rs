@@ -167,6 +167,8 @@ fn a_press_that_leaves_a_control_lets_it_go() {
     let away = (8.0, 170.0);
     for key in ["glass", "flat", "switch", "lines/0"] {
         let (x, y) = rig.place(key);
+        // Straight down from a switch: a hand that goes along it takes its handle with it.
+        let away = if key == "switch" { (x, away.1) } else { away };
         let to = |rig: &mut Rig, (x, y): (f32, f32)| {
             rig.stepper.runtime_mut().pointer_move(x, y);
             // Rune's own movements are not the glass's, and take less than this.

@@ -626,6 +626,7 @@ impl<'a> IconButton<'a> {
     #[must_use = "an element is there only where the view lays it out"]
     pub fn el(mut self, group: &mut Group) -> El {
         let (width, height) = (self.across(), self.common.size.height());
+        let calm = group.stage().env().reduced_motion;
         let help = self.spoken();
         // Both parts of a split button are of one glass.
         let piece = (self.common.piece(group, self.part.is_some())).size(width, height);
@@ -638,7 +639,11 @@ impl<'a> IconButton<'a> {
             [size, width.max(super::TARGET)],
             self.common.scheme,
         );
-        let icon = Self::centred(self.common.sides, icon);
+        let mut icon = Self::centred(self.common.sides, icon);
+        if calm {
+            // It turns, and what centres it changes with that.
+            icon = icon.instant_changes();
+        }
         reach(piece.child(icon), [width, height], |button| {
             self.common.describe(button).help(help)
         })
