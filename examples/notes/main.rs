@@ -208,7 +208,7 @@ pub(crate) fn view(app: &Notebook, cx: &mut Cx<Notebook>) -> El {
     el().w_full()
         .h_full()
         .child(page)
-        .child(settings(app, scheme, dark, width))
+        .child(settings(app, scheme, dark))
 }
 
 /// Every note has fields and a page of its own. With one name for all of them the next note would
@@ -478,25 +478,27 @@ fn tools(app: &Notebook, scheme: &Scheme, note: &Note) -> El {
 }
 
 /// A dialog asks for attention and is read, so it is solid, over a scrim.
-fn settings(app: &Notebook, scheme: &Scheme, dark: bool, width: f32) -> El {
+fn settings(app: &Notebook, scheme: &Scheme, dark: bool) -> El {
     let line = |name: &'static str, control: El| {
         let name = text(name)
             .font(type_scale::BODY_LARGE)
             .color(scheme.on_surface)
             .wrap()
-            .grow(1.0)
+            .shrink()
             .min_w(0.0);
         row()
             .w_full()
             .min_h(56.0)
             .items_center()
+            .justify_between()
+            .gap(16.0)
             .child(name)
             .child(control)
     };
     let theme = Switch::new("dark", "Dark theme", dark)
         .on_press(move |app: &mut Notebook| app.dark = Some(!dark));
     let strength = Slider::new("strength", "How much glass", app.strength)
-        .width((width - 142.0).min(176.0))
+        .fills()
         .on_change(|app: &mut Notebook, strength, _| app.strength = strength);
     let done = Button::new(scheme, "done", "Done")
         .color(Role::Primary)

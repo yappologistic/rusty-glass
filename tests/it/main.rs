@@ -28,6 +28,7 @@ mod readme;
 mod resources;
 mod rig;
 mod screens;
+mod sliders;
 mod smooth;
 mod soak;
 mod start;
