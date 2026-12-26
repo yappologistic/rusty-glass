@@ -127,6 +127,42 @@ fn glass_without_a_card_looks_like_glass_with_one() {
     }
 }
 
+/// Two pieces, of which one lies over fine lines that end well inside of it.
+fn lines(state: &State) -> El {
+    let page = rune::el().w_full().h_full().fill(grey(0.9));
+    let lines = (0..30_u8).map(|line| {
+        let line = rune::el().absolute(84.0 + f32::from(line) * 4.0, 70.0);
+        line.size(2.0, 60.0).fill(Color::BLACK)
+    });
+    let mut group = state.glass.group("bar");
+    let one = group.piece("one", state.quiet).size(200.0, 120.0);
+    let one = one.radius(28.0).el();
+    let two = group.piece("two", state.quiet).size(48.0, 48.0).pill().el();
+    let row = group.el(rune::row().gap(16.0).child(one).child(two));
+    page.children(lines)
+        .child(rune::row().absolute(40.0, 40.0).child(row))
+}
+
+/// Both painters look at the page under the glass, and find it as busy. Beside the glass, where
+/// nothing is bent or blurred, their shadows are the same.
+#[test]
+fn the_shadow_over_words_is_as_deep_without_a_card() {
+    for scale in [1.0, 1.5] {
+        let Some(mut rig) = Rig::new(SIZE, scale, |s| s.view = lines) else {
+            return;
+        };
+        rig.arrive();
+        let card = rig.picture();
+        let own = without_card(&mut rig);
+        let page = card.level(4.0, 4.0);
+        for (x, y) in [(140.0, 162.0), (140.0, 170.0), (36.0, 100.0), (280.0, 93.0)] {
+            let [card, own] = [&card, &own].map(|picture| page - picture.level(x, y));
+            assert!((card - own).abs() <= 2.0, "{card} and {own} at {x}, {y}");
+            assert!(y > 165.0 || card > 8.0, "{card} at {x}, {y}");
+        }
+    }
+}
+
 /// Buttons that come out of the first, and a list that opens from it.
 fn crowd(state: &State) -> El {
     let page = rune::el().w_full().h_full().fill(grey(0.11));
