@@ -165,13 +165,16 @@ impl<'a> Common<'a> {
 
     /// The role it has now. A switch that is off is quiet, and one that is on has a colour. One
     /// that cannot be used has none, or it would still look like the thing to press.
-    fn role(&self, on: Role) -> Role {
+    ///
+    /// On glass and on a bar what is on is `Secondary`, the `SelectedContainerColor` of
+    /// `FilledTonalIconButtonTokens.kt`. Primary stays with the one main action (see `DESIGN.md`).
+    fn role(&self) -> Role {
         if self.disabled {
             return Role::Surface;
         }
         match (self.checked, self.color) {
             (Some(false), _) => Role::Surface,
-            (Some(true), Role::Surface) => on,
+            (Some(true), Role::Surface) => Role::Secondary,
             (_, color) => color,
         }
     }
@@ -189,7 +192,7 @@ impl<'a> Common<'a> {
 
     /// The piece of glass, without what stands on it.
     fn piece<'g>(&self, group: &'g mut Group, words: bool) -> Piece<'g> {
-        let role = self.role(Role::Primary);
+        let role = self.role();
         let glass = self.glass.unwrap_or_else(|| {
             // Thin glass has more of the colours behind it than of its own. A colour says the same
             // under a symbol as under words, so there is as much of it.
@@ -231,7 +234,7 @@ impl<'a> Common<'a> {
     /// The solid button that lies on a piece. `content` gets the ink.
     fn on(self, ground: &Ground<'_>, width: f32, content: impl FnOnce(Ink<'_>) -> El) -> El {
         let numbers = self.size.numbers();
-        let (height, role) = (numbers.height, self.role(Role::Secondary));
+        let (height, role) = (numbers.height, self.role());
         let own = (role != Role::Surface).then(|| ground.chosen(role));
         let line = own.map_or_else(|| ground.line(), |(_, ink)| ink);
         // A fill of its own changes, and on bare glass a film lies over it.
@@ -417,8 +420,9 @@ macro_rules! common {
                 self
             }
 
-            /// Makes it a switch and says whether it is on. One that is on has a colour, and
-            /// corners where the others are round.
+            /// Makes it a switch and says whether it is on. One that is on has corners where the
+            /// others are round, and the colour of [`Role::Secondary`], on a bar and on its own.
+            /// [`color`](Self::color) gives it another.
             #[must_use]
             pub fn checked(mut self, checked: bool) -> Self {
                 self.common.checked = Some(checked);

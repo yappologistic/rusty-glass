@@ -17,6 +17,39 @@ fn violet([_, g, b]: [u8; 3]) -> i32 {
     i32::from(b) - i32::from(g)
 }
 
+/// What is on looks the same on a bar and on glass of its own, and the accent is that of the one
+/// main action.
+#[test]
+fn a_button_that_is_on_is_quieter_than_the_main_one() {
+    let view = |state: &State| {
+        let scheme = scheme(state);
+        let mut group = state.glass.group("buttons");
+        let button =
+            |name: &str| IconButton::new(&scheme, name, &SIGN, name).on_press(note("pressed"));
+        let main = button("main").color(Role::Primary).el(&mut group);
+        let own = button("own").checked(true).el(&mut group);
+        let bar = Toolbar::new(&scheme, "bar", "Bar")
+            .item(button("on it").checked(true))
+            .item(button("asked").color(Role::Primary).checked(true))
+            .el(&mut group);
+        let all = rune::row().gap(24.0).child(main).child(own).child(bar);
+        page(group.el(all))
+    };
+    for round in [0, 1] {
+        let Some(mut rig) = rig(view, |state| state.round = round) else {
+            return;
+        };
+        let picture = rig.picture();
+        let [main, own, on, asked] = ["main", "own", "on it", "asked"].map(|name| {
+            let [x, y, _, h] = rect(&rig, "button", name);
+            violet(picture.at(x + 9.0, y + h * 0.5))
+        });
+        let tell = format!("{round}: {main}, {own}, {on}, {asked}");
+        assert!(3 * own < 2 * main && 3 * on < 2 * asked, "{tell}");
+        assert!((own - on).abs() < 14 && own > 0 && on > 0, "{tell}");
+    }
+}
+
 #[test]
 fn a_button_that_cannot_be_used_has_no_colour() {
     let view = |state: &State| {
