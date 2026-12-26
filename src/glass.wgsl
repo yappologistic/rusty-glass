@@ -35,8 +35,10 @@ struct Group {
     clip: vec4<f32>,
     fade: vec4<u32>,
     copied: vec4<f32>,       // part of the window that was copied: two corners
-    frosted: vec4<f32>,      // size of the frost texture, as a share of the region; pixels of a texel of
-                             // `detail`, 0 where it was not made; the rest is not used
+    frosted: f32,            // size of the frost texture, as a share of the region
+    every: f32,              // for `detail`: pixels from one place to the next,
+    apart: f32,              // from one end of a pair to the other,
+    cells: f32,              // and cells along the side of a texel, 0 where it was not made
     shapes: array<Shape, 16>,
 }
 
@@ -46,7 +48,7 @@ struct Group {
 @group(0) @binding(3) var ambient: texture_2d<f32>;
 @group(0) @binding(4) var smp: sampler;
 @group(0) @binding(5) var page: texture_2d<f32>;  // what is behind, as it was copied
-@group(0) @binding(6) var detail: texture_2d<f32>;  // how much of it is words and the like
+@group(0) @binding(6) var details: texture_2d<f32>;  // how much of it is words, from `detail`
 
 struct Vertex {
     @builtin(position) pos: vec4<f32>,
@@ -73,40 +75,73 @@ fn decode(c: vec3<f32>) -> vec3<f32> {
 
 // ---- What the group lies over ----
 
-// Mean difference of a pair, `detail` in blur.wgsl, under which a page is plain, and from which on it
-// is full of words.
+// Mean difference of a pair of places under which a page is plain, and from which on it is full of
+// words.
 const PLAIN: f32 = 0.01;
 const BUSY: f32 = 0.09;
-// Texels that are read across and down for a piece. Of a larger one several are read as one.
-const ACROSS: f32 = 64.0;
+// Pairs along the side of a cell.
+const PAIRS: u32 = 8u;
 
-// Whether the pieces of a group lie over words and other fine detail, 0 to 1. One answer for the
-// group, or its shadow would have a seam between two pieces. What lies around a piece counts less and
-// less as far as its shadow falls: with a hard edge every line of a text that scrolls in or out would
-// be a jolt. `busy` in cpu.rs is the same.
-fn busy() -> f32 {
-    let texel = g.frosted.y;
-    if (texel <= 0.0) { return 0.0; }
-    let size = vec2<f32>(textureDimensions(detail)) * texel;
-    var sum = vec2(0.0);
+// One triangle over the whole target.
+@vertex fn everywhere(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
+// Encoded brightness of the page.
+fn level_of(p: vec2<f32>) -> f32 {
+    let at = clamp(p, g.copied.xy + 0.5, g.copied.zw - 0.5);
+    let c = textureSampleLevel(page, smp, at / vec2<f32>(textureDimensions(page)), 0.0).rgb;
+    return dot(select(encode(c), c, g.encoded > 0.5), vec3(0.2126, 0.7152, 0.0722));
+}
+
+// How much a place counts. What lies around a piece counts less and less as far as its shadow falls:
+// with a hard edge every line of a text that scrolls in or out would be a jolt.
+fn weight_of(p: vec2<f32>) -> f32 {
+    var sum = 0.0;
     for (var i = 0u; i < min(u32(g.count), MAX); i++) {
         let s = g.shapes[i];
-        if (s.fx.y <= 0.0) { continue; }
-        let reach = s.rect.zw + g.bleed;
-        let from = max(s.rect.xy - reach, g.copied.xy) - g.region.xy;
-        let to = min(s.rect.xy + reach, g.copied.zw) - g.region.xy;
-        let step = texel * max(ceil(max(to.x - from.x, to.y - from.y) / (texel * ACROSS)), 1.0);
-        let first = floor(from / step);
-        let last = ceil(to / step);
-        for (var y = first.y; y < last.y; y += 1.0) {
-            for (var x = first.x; x < last.x; x += 1.0) {
-                let p = (vec2(x, y) + 0.5) * step;
-                let near = 1.0 - smoothstep(s.rect.zw, reach, abs(p + g.region.xy - s.rect.xy));
-                sum += s.fx.y * near.x * near.y * textureSampleLevel(detail, smp, p / size, 0.0).rg;
-            }
+        let near = 1.0 - smoothstep(s.rect.zw, s.rect.zw + g.bleed, abs(p - s.rect.xy));
+        sum += max(s.fx.y, 0.0) * near.x * near.y;
+    }
+    return sum;
+}
+
+// How much detail the page has around the pieces: the mean difference of a pair of places, one down
+// and across from the other. They are looked at in cells of 8 by 8 pairs, and a texel stands for one
+// cell, or for several of a large group. No pixel is left out, or a text that scrolls would beat with
+// the places. The second number is the share of the pairs that lie on the page.
+@fragment fn detail(@builtin(position) pos: vec4<f32>) -> @location(0) vec2<f32> {
+    let side = f32(PAIRS) * g.every;
+    let cells = u32(g.cells);
+    var sum = vec2(0.0);
+    for (var c = 0u; c < cells * cells; c++) {
+        let cell = floor(pos.xy) * g.cells + vec2<f32>(f32(c % cells), f32(c / cells));
+        let corner = g.region.xy + cell * side;
+        let weight = weight_of(corner + 0.5 * side);
+        if (weight <= 0.0) { continue; }
+        for (var i = 0u; i < PAIRS * PAIRS; i++) {
+            let p = corner + (vec2<f32>(f32(i % PAIRS), f32(i / PAIRS)) + 0.5) * g.every;
+            if (any(p < g.copied.xy + 0.5) || any(p > g.copied.zw - 0.5)) { continue; }
+            sum += weight * vec2(abs(level_of(p) - level_of(p + g.apart)), 1.0);
         }
     }
-    return smoothstep(PLAIN, BUSY, sum.x / max(sum.y, 1e-3));
+    return sum / (g.cells * g.cells * f32(PAIRS * PAIRS));
+}
+
+// Whether the pieces of a group lie over words and other fine detail, 0 to 1. One answer for the
+// group, or its shadow would have a seam between two pieces. `busy` in cpu.rs is the same.
+fn busy() -> f32 {
+    if (g.cells <= 0.0) { return 0.0; }
+    let texels = ceil(g.region.zw / (g.cells * f32(PAIRS) * g.every));
+    var sum = vec2(0.0);
+    // Read between four texels, it is their mean. Beyond the last there is nothing.
+    for (var y = 1.0; y <= texels.y; y += 2.0) {
+        for (var x = 1.0; x <= texels.x; x += 2.0) {
+            sum += textureSampleLevel(details, smp, vec2(x, y) / vec2<f32>(textureDimensions(details)), 0.0).rg;
+        }
+    }
+    return smoothstep(PLAIN, BUSY, sum.x / max(sum.y, 1e-5));
 }
 
 // ---- Outline: the same distance as in shape.rs, with a smoother normal for the lens ----
@@ -459,12 +494,12 @@ fn colour_of(s: vec4<f32>) -> vec3<f32> {
 
 // The page: `fine` of it in all its pixels and the rest in half of them, and `softness` of frost.
 fn behind(p: vec2<f32>, softness: f32, fine: f32) -> vec4<f32> {
-    if (softness >= 0.999) { return look_up(frost, p, g.frosted.x); }
+    if (softness >= 0.999) { return look_up(frost, p, g.frosted); }
     var s = vec4(0.0);
     if (fine < 0.999) { s = look_up(sharp, p, 0.5); }
     if (fine > 0.001) { s = mix(s, exactly(p), fine); }
     if (softness <= 0.001) { return s; }
-    return mix(s, look_up(frost, p, g.frosted.x), softness);
+    return mix(s, look_up(frost, p, g.frosted), softness);
 }
 
 // How far toward the middle frosted glass takes the picture from, `inside` pixels from the edge.
@@ -682,7 +717,7 @@ fn noise(p: vec2<f32>) -> f32 {
     let line = exp(-inside / (mix(0.9, 1.0, liquid) * k)) * mix(0.66, mix(0.5, 1.25, pale), liquid)
         + exp(-inside / (mix(4.0, mix(1.8, 3.0, pale), liquid) * k)) * mix(0.15, 0.30, liquid);
     var beside = around;
-    if (inside < 14.0 * k) { beside = colour_of(look_up(frost, p + f.n * (inside + 6.0 * k), g.frosted.x)); }
+    if (inside < 14.0 * k) { beside = colour_of(look_up(frost, p + f.n * (inside + 6.0 * k), g.frosted)); }
     let hue = encode(beside);
     let caught = mix(mix(0.55, 0.95, liquid), 1.3, clamp(dot(hue, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
     // It has some of the colour of what is beside the glass, and of the glass it runs through. Next to
