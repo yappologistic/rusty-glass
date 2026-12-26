@@ -1,6 +1,6 @@
 //! The colour roles of a scheme, and the seed they grow from.
 
-use rune::Color;
+use rune::{Color, Cx};
 
 use super::hct::{eight_bits, paint};
 use super::spec::{Ask, Colours};
@@ -74,13 +74,33 @@ impl Seed {
     }
 
     /// Contrast from -1 to 1: 0 is as Material designed it, 0.5 is its medium contrast and 1 its
-    /// high contrast (<https://m3.material.io/styles/color/system/how-the-system-works>). A person
-    /// who asked the system for more contrast should get 1.
+    /// high contrast (<https://m3.material.io/styles/color/system/how-the-system-works>).
     #[must_use]
     pub const fn contrast(self, level: f32) -> Self {
         Self {
             contrast: level,
             ..self
+        }
+    }
+
+    /// High contrast where the person asked the system for more, and as it was where nobody did.
+    ///
+    /// ```
+    /// use rune::{Color, Cx};
+    /// use rusty_glass::material3::{Scheme, Seed};
+    ///
+    /// fn scheme<S: 'static>(cx: &Cx<S>) -> Scheme {
+    ///     Seed::new(Color::srgb(0x0067_50a4))
+    ///         .system_contrast(cx)
+    ///         .scheme(cx.system_dark())
+    /// }
+    /// ```
+    #[must_use]
+    pub fn system_contrast<S: 'static>(self, cx: &Cx<S>) -> Self {
+        if cx.system_increased_contrast() {
+            self.contrast(1.0)
+        } else {
+            self
         }
     }
 

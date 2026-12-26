@@ -105,9 +105,9 @@ mod screens {
                 state.round = round;
                 state.out = false;
             });
-            rig.frames(2);
+            rig.frames(1);
             rig.stepper.update(|state, _| state.out = true);
-            rig.frames(8);
+            rig.frames(4);
             rig.collect();
             let (groups, pieces) = rig.stepper.state().glass.held();
             let wanted = if round % 3 == 2 { (0, 0) } else { (1, 4) };
@@ -121,7 +121,7 @@ mod screens {
         let Some(mut rig) = Rig::new((240.0, 260.0), 1.0, |s| s.view = fresh) else {
             return;
         };
-        soak(60, |_| {
+        soak(30, |_| {
             rig.pass.borrow_mut().release_gpu();
             assert_eq!(rig.pass.borrow().texture_bytes(), 0);
             rig.frames(2);

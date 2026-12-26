@@ -3,7 +3,7 @@
 use rune::{Color, Direction, El, Icon, Key, KeyEvent, Mods};
 use rusty_glass::Env;
 use rusty_glass::components::{
-    Fab, FabMenu, Ground, IconButton, Menu, MenuItem, NavigationBar, Segments, Size, Slider,
+    Badge, Fab, FabMenu, Ground, IconButton, Menu, MenuItem, NavigationBar, Segments, Size, Slider,
     Snackbar, Switch, TARGET, Toolbar,
 };
 use rusty_glass::material3::{Role, Scheme, Seed};
@@ -230,10 +230,10 @@ fn navigation_counts_from_the_side_reading_starts_at() {
         ) else {
             return;
         };
-        let home = rect(&rig, "radio", "Home")[0];
-        let you = rect(&rig, "radio", "You")[0];
+        let home = rect(&rig, "tab", "Home")[0];
+        let you = rect(&rig, "tab", "You")[0];
         assert_eq!(home > you, backward);
-        click(&mut rig, "radio", "You");
+        click(&mut rig, "tab", "You");
         rig.settle();
         assert_eq!(rig.stepper.runtime_mut().state.page, 2);
         key(&mut rig, if backward { Key::Right } else { Key::Left });
@@ -243,7 +243,7 @@ fn navigation_counts_from_the_side_reading_starts_at() {
         rig.settle();
         let picture = rig.picture();
         let corner = |name: &str| {
-            let [x, y, _, h] = rect(&rig, "radio", name);
+            let [x, y, _, h] = rect(&rig, "tab", name);
             picture.at(x + 10.0, y + h * 0.5)
         };
         assert_ne!(corner("Search"), corner("You"));
@@ -313,9 +313,9 @@ fn a_choice_sees_the_direction_it_is_laid_out_in() {
     assert!(told.picture() == sees.picture(), "at rest");
     let day = rect(&sees, "radio", "Day")[0];
     assert!(day > rect(&sees, "radio", "Whole month")[0]);
-    for name in ["You", "Day", "Whole month"] {
+    for (role, name) in [("tab", "You"), ("radio", "Day"), ("radio", "Whole month")] {
         for rig in [&mut told, &mut sees] {
-            click(rig, "radio", name);
+            click(rig, role, name);
         }
         for frame in 0..30 {
             told.frames(1);
@@ -587,7 +587,8 @@ fn what_lies_on_glass_can_be_seen_over_white_and_over_black() {
 }
 
 /// Steps from what is drawn now to rest. Where both pictures are the same, the ones in between have
-/// to be so too: what fades keeps to its place, and what travels is seen on its way.
+/// to be so too: what fades keeps to its place, and what travels is seen on its way. A single pixel
+/// proves nothing: the rim of a dark button can have the colour of the light one that it becomes.
 fn fades(rig: &mut Rig, change: impl FnOnce(&mut State) + 'static, name: &str) {
     let before = rig.picture();
     rig.stepper.update(|state, _| change(state));
@@ -599,14 +600,17 @@ fn fades(rig: &mut Rig, change: impl FnOnce(&mut State) + 'static, name: &str) {
     rig.settle();
     let after = rig.picture();
     assert!(before != after, "{name}: nothing happens");
+    let same = |x: usize, y: usize| {
+        let mut around = (y - 1..=y + 1).flat_map(|y| (x - 1..=x + 1).map(move |x| (x, y)));
+        around.all(|(x, y)| near(before.pixel(x, y), after.pixel(x, y), 2))
+    };
     for (frame, picture) in film.iter().enumerate() {
         // Where `page` puts it.
         for y in 180..520 {
             for x in 180..600 {
-                let (a, b) = (before.pixel(x, y), after.pixel(x, y));
-                let now = picture.pixel(x, y);
+                let (a, now) = (before.pixel(x, y), picture.pixel(x, y));
                 assert!(
-                    !near(a, b, 2) || near(now, a, 30),
+                    near(now, a, 30) || !same(x, y),
                     "{name}: {a:?} was {now:?} at {x}, {y} in frame {frame}"
                 );
             }
@@ -680,6 +684,51 @@ fn nothing_travels_where_motion_is_reduced() {
     }
 }
 
+/// The arrow of a split button turns round as its menu opens, and with reduced motion it has turned.
+#[test]
+fn an_arrow_turns_unless_the_app_asks_for_less_motion() {
+    for reduced_motion in [false, true] {
+        let Some(mut rig) = rig(crate::controls::split, |state| {
+            state.page = 2;
+            state.env = Some(Env {
+                reduced_motion,
+                ..Env::default()
+            });
+        }) else {
+            return;
+        };
+        let [x, y, w, h] = rect(&rig, "button", "More ways to send");
+        click(&mut rig, "button", "More ways to send");
+        let mut film = vec![];
+        for _ in 0..8 {
+            rig.frames(1);
+            film.push(rig.picture());
+        }
+        rig.settle();
+        let rest = rig.picture();
+        // Pixels of the arrow that are not where they come to rest.
+        let apart = |picture: &Picture| {
+            let (mut count, (x, y)) = (0_u32, (x + w * 0.5, y + h * 0.5));
+            for down in -8..=8_i16 {
+                for along in -8..=8_i16 {
+                    let at = (x + f32::from(along), y + f32::from(down));
+                    let pair = [picture, &rest].map(|p| p.level(at.0, at.1));
+                    count += u32::from((pair[0] - pair[1]).abs() > 60.0);
+                }
+            }
+            count
+        };
+        // The first frames hear of the click.
+        let most = film.iter().skip(2).map(apart).max().unwrap();
+        assert_eq!(
+            most > 0,
+            !reduced_motion,
+            "{:?}, {reduced_motion}",
+            film.iter().map(apart).collect::<Vec<_>>()
+        );
+    }
+}
+
 #[test]
 fn a_place_answers_the_pointer_before_it_is_pressed() {
     for round in [0, 1] {
@@ -698,23 +747,20 @@ fn a_place_answers_the_pointer_before_it_is_pressed() {
             };
             let before = rig.picture();
             let spot = |rig: &Rig, name: &str| {
-                let [x, y, _, h] = rect(rig, "radio", name);
+                let [x, y, _, h] = rect(rig, "tab", name);
                 (x + 10.0, y + h * 0.5)
             };
             let (home, search) = (spot(&rig, "Home"), spot(&rig, "Search"));
-            // Over the one that is chosen nothing changes.
-            for (over, answers) in [(home, false), (search, true)] {
+            // The one that is chosen answers as well as the others.
+            for over in [home, search] {
                 rig.stepper.runtime_mut().pointer_move(over.0, over.1);
                 rig.frames(30);
                 let picture = rig.picture();
-                assert_eq!(
-                    picture.at(over.0, over.1) != before.at(over.0, over.1),
-                    answers
-                );
+                assert_ne!(picture.at(over.0, over.1), before.at(over.0, over.1));
             }
             // The icon is a square of the ink, and is still read.
             let picture = rig.picture();
-            let [x, y, w, _] = rect(&rig, "radio", "Search");
+            let [x, y, w, _] = rect(&rig, "tab", "Search");
             let seen = stands_out(
                 &picture,
                 [x + w * 0.5, y + 18.0],
@@ -781,6 +827,86 @@ fn a_message_is_in_strong_ink() {
     }
 }
 
+/// A navigation bar and connected buttons, dark in an odd `round`.
+fn choices(state: &State) -> El {
+    let scheme = scheme(state);
+    let mut group = state.glass.group("choices");
+    let bar = NavigationBar::new(&scheme, "bar", "Places", state.page)
+        .item(&SIGN, &SIGN, "Home")
+        .item(&SIGN, &SIGN, "Search")
+        .item(&SIGN, &SIGN, "You")
+        .on_choose(&mut group, |state: &mut State, page, _| state.page = page);
+    let spans = Segments::new(&scheme, "span", "Span", state.page)
+        .item("Day")
+        .item("Week")
+        .item("Month")
+        .on_choose(&mut group, |state: &mut State, page, _| state.page = page);
+    page(group.el(rune::col().gap(20.0).items_start().child(bar).child(spans)))
+}
+
+/// Everything that can be pressed answers the pointer before that, also what is chosen already. The
+/// layer covers the whole marker, leaves with the pointer, and goes on to where the marker goes.
+#[test]
+fn what_is_chosen_answers_the_pointer_too() {
+    // Rune's own movements in ten steps, and then the glass at once.
+    let rest = |rig: &mut Rig| {
+        for _ in 0..10 {
+            rig.stepper.step_by(0.05).unwrap();
+        }
+        rig.arrive();
+        rig.frames(2);
+    };
+    for round in 0..2 {
+        let Some(mut rig) = rig(choices, |state| state.round = round) else {
+            return;
+        };
+        for (role, names) in [
+            ("tab", ["Home", "Search", "You"]),
+            ("radio", ["Day", "Week", "Month"]),
+        ] {
+            for (index, name) in names.into_iter().enumerate() {
+                rig.stepper.update(move |state, _| state.page = index);
+                rig.stepper.runtime_mut().pointer_move(700.0, 700.0);
+                rest(&mut rig);
+                let still = rig.picture();
+                let [x, y, w, h] = rect(&rig, role, name);
+                rig.stepper
+                    .runtime_mut()
+                    .pointer_move(x + w * 0.5, y + h * 0.5);
+                rest(&mut rig);
+                let over = rig.picture();
+                // Inside the marker, beside what stands on it, at both of its ends.
+                for along in [0.12, 0.88] {
+                    let at = (x + w * along, y + h * 0.5);
+                    let seen = contrast(still.colour(at.0, at.1), over.colour(at.0, at.1));
+                    assert!(
+                        (1.05..1.5).contains(&seen),
+                        "{round} {name} at {along}: {seen}"
+                    );
+                }
+                rig.stepper.runtime_mut().pointer_move(700.0, 700.0);
+                rest(&mut rig);
+                assert!(rig.picture() == still, "{round} {name} does not go back");
+            }
+        }
+    }
+}
+
+/// In the dark, where Material's container is too deep to be seen on glass, a place that is chosen
+/// has the colour of every other choice, and not one of its own.
+#[test]
+fn a_place_in_the_dark_is_marked_as_other_choices_are() {
+    let Some(mut rig) = rig(choices, |state| state.round = 1) else {
+        return;
+    };
+    let picture = rig.picture();
+    let marks = [("tab", "Home"), ("radio", "Day")].map(|(role, name)| {
+        let [x, y, w, h] = rect(&rig, role, name);
+        picture.at(x + w * 0.12, y + h * 0.5)
+    });
+    assert_eq!(marks[0], marks[1]);
+}
+
 /// The ground of a piece must not be translucent under words, whatever is asked of it.
 #[test]
 fn a_ground_is_solid() {
@@ -791,5 +917,55 @@ fn a_ground_is_solid() {
     let (fill, on) = ground.chosen(Role::Secondary);
     for color in [ground.fill(0.1), ground.quiet(), ground.line(), fill, on] {
         assert!((color.a - 1.0).abs() < 1e-6);
+    }
+}
+
+/// What a badge says is said after the name of what it stands on, once, and its number alone never.
+#[test]
+fn a_badge_is_heard_with_the_name() {
+    fn view(state: &State) -> El {
+        let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+        let mut group = state.glass.group("bar");
+        let button = |key: &str| IconButton::new(&scheme, key, &SIGN, "Queue");
+        let bar = NavigationBar::new(&scheme, "bar", "Places", 0)
+            // There is no place yet that it could be on.
+            .badge(Badge::dot("Nowhere"))
+            .item(&SIGN, &SIGN, "Home")
+            .badge(Badge::count(3, "3 unread"))
+            .item(&SIGN, &SIGN, "Search")
+            .badge(Badge::count(0, "None"))
+            .on_choose(&mut group, |_: &mut State, _, _| {});
+        let glass = button("glass").badge(Badge::dot("New")).el(&mut group);
+        let tools = Toolbar::new(&scheme, "tools", "Tools")
+            .item(button("more").badge(Badge::count(120, "Many")))
+            .item(button("none").badge(Badge::dot("")))
+            .el(&mut group);
+        group.el(rune::row().child(bar).child(glass).child(tools))
+    }
+    let Some(mut rig) = Rig::new((640.0, 100.0), 1.0, |s| s.view = view) else {
+        return;
+    };
+    rig.settle();
+    let runtime = rig.stepper.runtime_mut();
+    let nodes = runtime.accessibility_tree().nodes;
+    let said = nodes.iter().filter_map(|(_, node)| node.label());
+    let mut said: Vec<_> = said.map(str::to_owned).collect();
+    said.sort();
+    let whole = said.join("|");
+    for name in [
+        "Home, 3 unread",
+        "Search",
+        "Queue, New",
+        "Queue, Many",
+        "Queue",
+    ] {
+        let times = said.iter().filter(|heard| *heard == name).count();
+        assert_eq!(times, 1, "{name} in {whole}");
+    }
+    for alone in ["3", "99+", "Nowhere", "None"] {
+        assert!(
+            !said.iter().any(|heard| heard == alone),
+            "{alone} in {whole}"
+        );
     }
 }

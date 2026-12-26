@@ -81,9 +81,7 @@ fn show(rig: &mut Rig, round: usize, glass: Glass, strength: f32) -> Picture {
             ..Env::default()
         });
     });
-    rig.frames(2);
-    rig.stepper.runtime_mut().state.glass.settle();
-    rig.frames(2);
+    rig.arrive();
     rig.picture()
 }
 
@@ -216,5 +214,250 @@ fn colours_come_through_as_they_were_measured() {
         let (ours, apples) = (spread(seen), spread(film));
         let strong = widest(ours) / widest(apples);
         assert!((0.65..1.2).contains(&strong), "{seen:?} and not {film:?}");
+    }
+}
+
+/// Two pieces, each in a group of its own: left, top, width, height.
+const LYING: [[f32; 4]; 2] = [[50.0, 60.0, 300.0, 64.0], [176.0, 230.0, 48.0, 48.0]];
+
+/// A light page with a bar and a button on it, and words all over where `State::page` is not 0. Then
+/// it is the scale in percent, and `State::round` how far they were scrolled, in pixels. Pale words
+/// (`State::out`) are neither plain nor busy, and there the shadow is the most sensitive.
+fn over_words(state: &State) -> El {
+    let line = |index: u8| {
+        let words = "Words that go on under the glass, and more of them that nobody reads";
+        // Every ninth line is empty.
+        let words = if index % 9 == 7 { "" } else { words };
+        rune::text(words)
+            .font(rune::TextStyle::new(14.0, 400.0).lh(24.0))
+            .color(grey(if state.out { 0.6 } else { 0.1 }))
+            .absolute(0.0, f32::from(index) * 24.0)
+    };
+    let page = rune::el().w_full().h_full().fill(grey(0.925));
+    let page = if state.page == 0 {
+        page
+    } else {
+        #[expect(clippy::cast_precision_loss, reason = "small numbers")]
+        let scrolled = 90.0 + state.round as f32 * 100.0 / state.page as f32;
+        let text = rune::el().absolute(4.0, -scrolled);
+        page.child(text.children((0..32).map(line)))
+    };
+    LYING.iter().fold(page, |page, [left, top, width, height]| {
+        let mut group = state.glass.group(&format!("at {top}"));
+        let piece = group.piece("one", state.quiet).size(*width, *height);
+        let piece = piece.pill().el();
+        let glass = group.el(rune::row().child(piece));
+        // A strip without words, on which the shadow can be measured.
+        let strip = rune::el().absolute(0.0, top + height);
+        page.child(strip.size(SIZE.0, 6.0).fill(grey(0.925)))
+            .child(rune::row().absolute(*left, *top).child(glass))
+    })
+}
+
+/// Levels that the page loses just under each piece: the mean of a row, or the dither would count.
+fn shadows(picture: &Picture) -> [f32; 2] {
+    LYING.map(|[left, top, width, height]| {
+        let row = (0..64_u8).map(|i| {
+            let x = left + width * 0.5 - 8.0 + f32::from(i) * 0.25;
+            picture.level(2.25, top + height + 2.25) - picture.level(x, top + height + 2.25)
+        });
+        row.sum::<f32>() / 64.0
+    })
+}
+
+/// Apple's glass "increases the opacity of its shadow when it is over text" and lowers it over a
+/// solid light page (from 11:32 on). Over a plain page of 243 its bar takes 5 percent of the light
+/// in its version 26 and 2 percent in 27. While words scroll it stays calm, from pixel to pixel.
+#[test]
+fn the_shadow_is_faint_on_a_plain_page_and_deep_over_words() {
+    let looks = [
+        (100, 1.0, false),
+        (100, 1.0, true),
+        (125, 1.25, true),
+        (200, 2.0, false),
+        (200, 2.0, true),
+    ];
+    for (percent, scale, pale) in looks {
+        let Some(mut rig) = Rig::new(SIZE, scale, |state| {
+            (state.view, state.out) = (over_words, pale);
+        }) else {
+            return;
+        };
+        let (tone, ink) = light();
+        let glass = Glass::regular(tone, ink);
+        let mut seen = |page: usize, round: usize| {
+            rig.stepper.update(move |state, _| {
+                (state.page, state.round, state.quiet) = (page, round, glass);
+            });
+            rig.arrive();
+            shadows(&rig.picture())
+        };
+        let plain = seen(0, 0);
+        for faint in plain {
+            assert!((4.0..15.0).contains(&faint), "{plain:?} at {scale}");
+        }
+        let film: Vec<_> = (0..110).map(|round| seen(percent, round)).collect();
+        for piece in 0..2 {
+            let depth: Vec<f32> = film.iter().map(|now| now[piece]).collect();
+            let most = |apart: usize| {
+                let pairs = depth.iter().zip(depth.iter().skip(apart));
+                pairs.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
+            };
+            let (jolt, change) = (most(1), most(10));
+            let least = depth.iter().copied().fold(f32::MAX, f32::min);
+            assert!(jolt <= 1.0, "{jolt} from a pixel to the next, at {scale}");
+            assert!(change <= 5.0, "{change} over ten pixels, at {scale}");
+            assert!(
+                least > if pale { 1.2 } else { 3.0 } * plain[piece],
+                "{least}, {plain:?} at {scale}"
+            );
+        }
+    }
+}
+
+/// Every pixel that a piece of this size covers in the middle of the window, with how far inside of
+/// its box it lies, in points.
+fn covered(picture: &Picture, [width, height, _]: [f32; 3]) -> Vec<(f32, [u8; 3])> {
+    let [left, top] = [(SIZE.0 - width) * 0.5, (SIZE.1 - height) * 0.5];
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a small piece"
+    )]
+    let [across, down] = [width, height].map(|v| v as u16);
+    let places = (0..down).flat_map(|y| (0..across).map(move |x| [x, y]));
+    places
+        .map(|place| {
+            let [x, y] = place.map(|v| f32::from(v) + 0.5);
+            let inside = x.min(y).min(width - x).min(height - y);
+            (inside, picture.at(left + x, top + y))
+        })
+        .collect()
+}
+
+/// How far apart the channels of a colour are.
+fn colourful([r, g, b]: [u8; 3]) -> u8 {
+    r.max(g).max(b) - r.min(g).min(b)
+}
+
+/// Apple's regular glass parts no colours, however hard the rim squeezes the page, and its clear
+/// glass does so faintly (from 4:26 on).
+#[test]
+fn only_clear_glass_parts_the_colours_and_faintly() {
+    let Some(mut rig) = rig(|state| over(state, BAR)) else {
+        return;
+    };
+    for round in [GREYS, GREYS + 1] {
+        for (tone, ink) in [light(), dark()] {
+            let picture = show(&mut rig, round, Glass::regular(tone, ink), 1.0);
+            let most = covered(&picture, BAR).into_iter();
+            let most = most.map(|(_, colour)| colourful(colour)).max();
+            assert!(most <= Some(3), "{most:?} on a page without colour");
+        }
+        let picture = show(&mut rig, round, Glass::clear(), 0.5);
+        let most = covered(&picture, BAR).into_iter();
+        let most = most.map(|(_, colour)| colourful(colour)).max();
+        assert!(most > Some(10) && most < Some(90), "{most:?}");
+    }
+}
+
+/// The light in the rim goes through the glass and has its colour. White light on a page of black
+/// was a grey line around a coloured button.
+#[test]
+fn the_rim_of_coloured_glass_is_not_grey() {
+    let Some(mut rig) = rig(|state| over(state, BAR)) else {
+        return;
+    };
+    let lilac = Glass::regular(Color::srgb(0x00d0_bcff), Color::srgb(0x0038_1e72));
+    let violet = Glass::regular(Color::srgb(0x0067_50a4), Color::WHITE);
+    for glass in [lilac.prominent(), violet.prominent()] {
+        for page in [0, 2, 8] {
+            let picture = show(&mut rig, page, glass, 0.5);
+            let middle = colourful(picture.at(200.5, 180.5));
+            for y in [0.5, 1.5, 3.5, 44.5, 46.5, 47.5] {
+                let colour = picture.at(200.5, 156.0 + y);
+                assert!(
+                    f32::from(colourful(colour)) > 0.45 * f32::from(middle),
+                    "{colour:?} at {y} on page {page}, and {middle} in the middle"
+                );
+            }
+        }
+    }
+}
+
+const DISC: [f32; 3] = [32.0, 32.0, 16.0];
+
+/// White light in the rim of dark glass on a white page would only blur its edge, and a dark line at
+/// its sides would make a disc wider than it is high.
+#[test]
+fn a_dark_disc_on_a_bright_page_is_round_and_has_an_edge() {
+    let Some(mut rig) = rig(|state| over(state, DISC)) else {
+        return;
+    };
+    let (tone, ink) = dark();
+    for glass in [
+        Glass::regular(tone, ink),
+        Glass::icon(tone, ink),
+        Glass::clear(),
+    ] {
+        for page in [14, GREYS - 1] {
+            let picture = show(&mut rig, page, glass, 0.5);
+            let around = picture.level(4.5, 4.5);
+            let middle = picture.level(200.5, 180.5);
+            // How much of the way from the page to the glass is done.
+            let share = |x: f32, y: f32| (around - picture.level(x, y)) / (around - middle);
+            let length = |line: &dyn Fn(f32) -> f32| {
+                let line = (0..48_u8).map(|i| line(f32::from(i) - 23.5));
+                line.map(|v| v.clamp(0.0, 1.0)).sum::<f32>()
+            };
+            let wide = length(&|v| share(200.0 + v, 180.5));
+            let high = length(&|v| share(200.5, 180.0 + v));
+            assert!((wide - high).abs() < 1.6, "{wide} wide and {high} high");
+            for side in [-14.5, 14.5] {
+                let edge = share(200.5, 180.0 + side);
+                assert!(edge > 0.7, "{edge} of the glass 1.5 points inside");
+            }
+        }
+    }
+}
+
+/// A shadow so faint over a way so long would show as rings, each one level darker than the next.
+#[test]
+fn a_shadow_fades_without_rings() {
+    let Some(mut rig) = Rig::new(SIZE, 2.0, |state| {
+        state.view = |state| over(state, PANEL);
+    }) else {
+        return;
+    };
+    let (tone, ink) = light();
+    let picture = show(&mut rig, 14, Glass::regular(tone, ink), 0.5);
+    let bottom = f32::midpoint(SIZE.1, PANEL[1]);
+    let mixed = (8..40_u8).filter(|row| {
+        let y = bottom + f32::from(*row) * 0.5 + 0.25;
+        contrast(&picture, [160.25, y], [0.5, 0.0], 64) > 0.0
+    });
+    assert!(mixed.count() > 24);
+}
+
+/// Glass with corners that are nearly square is no picture frame. A shade that reached farther in than
+/// the corner is round would have a crease from there to the middle.
+#[test]
+fn the_shade_inside_of_the_rim_is_no_wider_than_the_corner_is_round() {
+    let shade = |view: fn(&State) -> El| {
+        let mut rig = Rig::new(SIZE, 2.0, |state| state.view = view)?;
+        let (tone, ink) = light();
+        let picture = show(&mut rig, 14, Glass::regular(tone, ink), 0.5);
+        let top = (SIZE.1 - 120.0) * 0.5;
+        // Mean of a row in the middle third, where neither side is near.
+        let row = |down: f32| {
+            let row = (0..120_u8).map(|i| picture.level(170.25 + f32::from(i) * 0.5, top + down));
+            row.sum::<f32>() / 120.0
+        };
+        Some(row(40.25) - row(8.25))
+    };
+    let square = shade(|state| over(state, [200.0, 120.0, 4.0]));
+    let round = shade(|state| over(state, [200.0, 120.0, 28.0]));
+    if let (Some(square), Some(round)) = (square, round) {
+        assert!(square < 0.25 * round, "{square} against {round}");
     }
 }

@@ -139,7 +139,8 @@ mod screens {
     }
 
     /// The rim of a small piece shows what lies on its other side and beyond. That has to be the
-    /// picture there, wherever the other pieces of the group are.
+    /// picture there, wherever the other pieces of the group are. What they do decide a little is how
+    /// deep the shadow around it is, which a group has in common.
     #[test]
     fn what_a_lens_shows_does_not_depend_on_other_pieces() {
         for scale in [1.0, 2.0] {
@@ -158,7 +159,9 @@ mod screens {
                 for x in 0..240_u16 {
                     let (x, y) = (f32::from(x), f32::from(y));
                     let (a, b) = (alone.at(x, y), with.at(x, y));
-                    let same = a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 1);
+                    let inside = (x + 0.5 - 114.0).hypot(y + 0.5 - 124.0) < 23.0;
+                    let most = if inside { 1 } else { 4 };
+                    let same = a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= most);
                     assert!(same, "{a:?} and {b:?} at {x}, {y} and scale {scale}");
                 }
             }
@@ -177,6 +180,24 @@ mod screens {
         let held = bytes(&rig);
         // The piece, what its lens reads around it, and the grid on both sides.
         assert!(held <= chains(80 + 2 * 64, 40 + 2 * 64), "{held}");
+    }
+
+    /// The last step up is the dearest, and behind a large piece on a dense screen nobody sees it.
+    #[test]
+    fn a_wide_blur_does_without_its_largest_texture() {
+        let Some(mut rig) = Rig::new(SIZE, 2.0, |s| (s.view, s.out) = (menu, true)) else {
+            return;
+        };
+        rig.arrive();
+        // With it the second chain would be as large as the first.
+        let both = chains(2 * 200 + 2 * 64, 2 * 236 + 2 * 64);
+        let held = bytes(&rig);
+        // How much detail there is takes a texture that is a thirty-second of the first.
+        let detail = both * 3 / 8 / 32;
+        assert!(
+            held > both / 2 && held <= both * 5 / 8 + detail,
+            "{held} of {both}"
+        );
     }
 
     /// A window at rest draws no frame in which textures could go by themselves.

@@ -3,7 +3,7 @@
 use std::fmt;
 use std::rc::Rc;
 
-use rune::{Color, Direction, Drag, El, Phase, Tx};
+use rune::{AlignContent, Color, Direction, Drag, El, Orientation, Phase, Tx};
 
 use super::{Ground, RING, TARGET};
 use crate::material3::{MotionScheme, state};
@@ -20,6 +20,8 @@ const INSIDE: f32 = 2.0;
 /// `Slider.kt`, `drawTrack`: ticks stand between the middles of the two round ends. Nearer to each
 /// other than this they would be a dotted line, and are left out.
 const TICKS: f32 = 3.0 * STOP;
+/// As long as a slider gets that takes the room there is, for as many ticks as may ever show.
+const LONGEST: f32 = 2048.0;
 
 /// Gives the element its handlers. They know the state of the app, and the slider does not.
 type Wire = Box<dyn FnOnce(El, Scale, f32, bool) -> El>;
@@ -86,19 +88,21 @@ impl Scale {
         self.step.unwrap_or((self.high - self.low) * 0.01)
     }
 
-    /// Where the ticks of a track that is `width` long have their middles: at every step but the
-    /// last value, which has the dot. None where they would be too near to each other.
+    /// Where the ticks stand, by shares of the way between the middles of the two round ends: at
+    /// every step but the last value, which has the dot. None where they would be too near to each
+    /// other on a track that is `width` long, or as long as this at the most.
     fn ticks(self, width: f32) -> impl Iterator<Item = f32> {
-        let (room, along) = (self.high - self.low, width - TRACK);
-        let step = self.step.unwrap_or(0.0) / room;
-        let apart = step * along;
-        let every = (room > 0.0 && apart >= TICKS && apart.is_finite()).then_some(step);
-        every.into_iter().flat_map(move |step| {
-            (0..=u16::MAX)
-                .map(move |count| f32::from(count) * step)
-                .take_while(|share| *share < 1.0 - 1e-3)
-                .map(move |share| TRACK * 0.5 + share * along)
-        })
+        let least = self.least();
+        let step = self.step.unwrap_or(0.0) / (self.high - self.low);
+        (0..=u16::MAX)
+            .map(move |count| f32::from(count) * step)
+            .take_while(move |share| least <= width && *share < 1.0 - 1e-3)
+    }
+
+    /// How long a track has to be for its ticks to stand apart.
+    fn least(self) -> f32 {
+        let least = TICKS * (self.high - self.low) / self.step.unwrap_or(0.0) + TRACK;
+        if least > TRACK { least } else { f32::INFINITY }
     }
 }
 
@@ -122,6 +126,9 @@ impl Scale {
 /// The arrow keys move it by a [`step`](Self::step), Page Up and Page Down by ten, Home and End to
 /// its ends. A press beside the handle takes it there, and a press on it moves nothing yet.
 ///
+/// It is 200 points long, or as long as [`width`](Self::width) says, or as long as there is room if
+/// it [`fills`](Self::fills) its parent.
+///
 /// See the example at [`Ground`].
 pub struct Slider {
     key: String,
@@ -129,6 +136,7 @@ pub struct Slider {
     value: f32,
     scale: Scale,
     width: f32,
+    fills: bool,
     vertical: bool,
     spoken: Option<String>,
     disabled: bool,
@@ -158,6 +166,7 @@ impl Slider {
                 step: None,
             },
             width: 200.0,
+            fills: false,
             vertical: false,
             spoken: None,
             disabled: false,
@@ -181,10 +190,42 @@ impl Slider {
         self
     }
 
-    /// How long it is, in points: 200 without this. One that stands is as high.
+    /// How long it is, in points: 200 without this, and [`TARGET`](super::TARGET) at least. One that
+    /// stands is as high.
     #[must_use]
     pub fn width(mut self, points: f32) -> Self {
-        self.width = length(points);
+        self.width = length(points).max(TARGET);
+        self.fills = false;
+        self
+    }
+
+    /// It takes the room there is: the whole width of a column, and in a row what the others leave.
+    /// One that stands does so with the height. The parent needs a size of its own, or one from its
+    /// parent, and it never gets shorter than 48 points.
+    ///
+    /// ```
+    /// use rune::{Color, El, row, text};
+    /// use rusty_glass::Stage;
+    /// use rusty_glass::components::{Ground, Slider};
+    /// use rusty_glass::material3::{Fill, Seed};
+    ///
+    /// struct Sound { glass: Stage, volume: f32 }
+    ///
+    /// fn volume(sound: &Sound) -> El {
+    ///     let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+    ///     let page = Fill { color: scheme.surface, ink: scheme.on_surface };
+    ///     let ground = Ground::solid(&scheme, &sound.glass, page);
+    ///     let slider = Slider::new("volume", "Volume", sound.volume)
+    ///         .fills()
+    ///         .on_change(|sound: &mut Sound, volume, _| sound.volume = volume);
+    ///     let words = text("Volume").live_text_color(ground.ink());
+    ///     row().w_full().items_center().gap(16.0).child(words).child(slider.on(&ground))
+    /// }
+    /// # let _ = volume(&Sound { glass: Stage::new(), volume: 0.5 });
+    /// ```
+    #[must_use]
+    pub fn fills(mut self) -> Self {
+        self.fills = true;
         self
     }
 
@@ -250,18 +291,30 @@ impl Slider {
             })
         };
         let share = self.scale.share(self.value);
-        let accent = ground.accent(ground.scheme().primary);
-        let (round, low_edge) = (TRACK * 0.5, (TRACK - STOP) * 0.5);
-        let ticks: Vec<f32> = self.scale.ticks(self.width).collect();
-        let dot = |color: Color| {
-            rune::el()
-                .size(STOP, STOP)
-                .radius(STOP * 0.5)
-                .fill(color)
-                .a11y_hidden()
+        // `DisabledActiveTrackColor`: one that cannot be used has no colour.
+        let accent = if self.disabled {
+            ground.line()
+        } else {
+            ground.accent(ground.scheme().primary)
         };
+        let (round, low_edge) = (TRACK * 0.5, (TRACK - STOP) * 0.5);
+        let longest = if self.fills { LONGEST } else { self.width };
+        let ticks: Vec<f32> = self.scale.ticks(longest).collect();
+        let apart = self.scale.least();
+        // One on the track that is filled lies on the accent, and the others on the glass.
+        let dot = |color: Color, high: bool| {
+            let dot = rune::el().size(STOP, STOP).radius(STOP * 0.5).a11y_hidden();
+            if high {
+                ground.filled(dot, color)
+            } else {
+                ground.filled_over(dot, color, accent)
+            }
+        };
+        // All that moves with a new value does so on one spring, or a key would send the handle over
+        // the track ahead of it.
+        let together = MotionScheme::EXPRESSIVE.fast_effects;
         let track = |share: f32, part: El| {
-            let room = rune::row().flex_basis(0.0).grow(share);
+            let room = rune::row().flex_basis(0.0).grow(share).motion(together);
             if stands {
                 let part = part.w(TRACK).clip_y().a11y_hidden();
                 room.min_h(0.0).w(TRACK).clip_y().child(part)
@@ -270,22 +323,81 @@ impl Slider {
                 room.min_w(0.0).h(TRACK).clip_x().child(part)
             }
         };
+        // The ticks have their places on the whole track, whose length only the layout knows, and each
+        // part of the track shows those that lie on it. `part` is its share of the way of the handle:
+        // it is as long as that, less the gap.
+        let marks = |part: f32, high: bool, color: Color| {
+            let beyond = -(GAP / part + handle);
+            let whole = |el: El, long: f32| {
+                let el = pinned(el, (!high).then_some(0.0), high.then_some(0.0), 0.0);
+                if stands {
+                    el.w(TRACK).h_frac(long)
+                } else {
+                    el.h(TRACK).w_frac(long)
+                }
+            };
+            let track = if high {
+                pinned(rune::el(), Some(beyond), Some(0.0), 0.0)
+            } else {
+                pinned(rune::el(), Some(0.0), Some(beyond), 0.0)
+            };
+            // No nearer to the handle than one step they are all on the other part.
+            let near = ticks.get(1).copied().unwrap_or(1.0);
+            let on = ticks.iter().filter(|tick| {
+                if high {
+                    **tick > share - near
+                } else {
+                    **tick < share + near
+                }
+            });
+            let on = on.map(|tick| {
+                let (low, across) = (Some(*tick), Some(low_edge / TRACK));
+                if stands {
+                    dot(color, high).pin_frac(across, None, None, low)
+                } else {
+                    dot(color, high).pin_frac(low, across, None, None)
+                }
+            });
+            let ends = [round - STOP * 0.5, round + STOP * 0.5];
+            let across = if stands {
+                rune::el().w(TRACK)
+            } else {
+                rune::el().h(TRACK)
+            };
+            let on = pinned(across, Some(ends[0]), Some(ends[1]), 0.0).children(on);
+            // Where they would be too near to each other they go to a second line, out of sight.
+            let on = rune::el()
+                .grow(1.0)
+                .shrink_by(0.0)
+                .flex_basis(apart)
+                .child(on);
+            let line = if stands {
+                let line = rune::col().h_full().w(TRACK);
+                line.child(rune::el().w(TRACK)).child(on.w(TRACK)).clip_x()
+            } else {
+                let line = rune::row().w_full().h(TRACK);
+                line.child(rune::el().h(TRACK)).child(on.h(TRACK)).clip_y()
+            };
+            whole(rune::el(), 1.0 / part)
+                .child(track.child(line.flex_wrap().align_content(AlignContent::Start)))
+        };
+        let shows = |part: f32| !ticks.is_empty() && part > 1.0 / LONGEST;
         // Each part of the track keeps the gap from the handle, and is gone where there is no room
         // for more than that.
-        let before = pinned(rune::el(), Some(0.0), Some(GAP), 0.0)
-            .fill(accent)
-            .children(ticks.iter().map(|middle| {
-                let tick = dot(Ground::over(accent, ground.scheme().on_primary));
-                pinned(tick, Some(middle - STOP * 0.5), None, low_edge)
+        let before = pinned(rune::el(), Some(0.0), Some(GAP), 0.0);
+        let before = ground
+            .filled(before, accent)
+            .children(shows(share).then(|| {
+                let color = Ground::over(accent, ground.scheme().on_primary);
+                marks(share, false, color)
             }));
-        let from_end = |middle: f32| {
-            let away = self.width - middle - STOP * 0.5;
-            pinned(dot(ground.line()), None, Some(away), low_edge)
-        };
+        // `SliderTokens` has the dot 4 from the end, and `drawTrack` of `Slider.kt` does not use that:
+        // its middle is that of the round end, as here.
+        let end = Some(round - STOP * 0.5);
         let after = pinned(rune::el(), Some(GAP), Some(0.0), 0.0)
             .fill(ground.track())
-            .children(ticks.iter().copied().map(from_end))
-            .child(from_end(self.width - round));
+            .children(shows(1.0 - share).then(|| marks(1.0 - share, true, ground.line())))
+            .child(pinned(dot(ground.line(), true), None, end, low_edge));
         // Its sides are a border, which goes while it has the keyboard, and reaches under the
         // middle so that no line shows between the two.
         let side = (handle - HELD) * 0.5;
@@ -294,15 +406,16 @@ impl Slider {
         } else {
             rune::el().absolute(side, 0.0)
         };
-        let grip = sized(rune::row(), handle, height)
+        let core = sized(rib, HELD, height).radius(HELD * 0.5);
+        let grip = ground
+            .edged(sized(rune::row(), handle, height), side + 0.5, accent)
             .shrink_by(0.0)
             .center()
             .radius(handle * 0.5)
-            .border(side + 0.5, accent)
             .focus_border(Color::TRANSPARENT)
             .focus_ring(RING[0], RING[0], ground.line())
-            .motion(MotionScheme::EXPRESSIVE.fast_effects)
-            .child(sized(rib, HELD, height).radius(HELD * 0.5).fill(accent));
+            .motion(together)
+            .child(ground.filled(core, accent));
         let (low, high) = (self.scale.low, self.scale.high);
         let narrow = HELD / handle;
         let grip = ground.squeezed(grip, if stands { [1.0, narrow] } else { [narrow, 1.0] });
@@ -313,13 +426,31 @@ impl Slider {
         } else {
             rune::row().child(before).child(grip).child(after)
         };
-        let mut line = sized(line, self.width, TARGET).items_center();
+        // As long as the element is in the end, whatever the app or the parent makes of it.
+        let mut line = line.w_full().h_full().items_center();
         if self.disabled {
             line = line.layer_opacity(state::DISABLED);
         }
-        let mut slider = sized(rune::row(), self.width, TARGET)
+        let slider = if self.fills {
+            // In a row what it grows by says how long it is, in a column the width.
+            let slider = rune::row().grow(1.0);
+            let slider = slider.min_w(TARGET).min_h(TARGET);
+            if stands {
+                slider.h_full().max_w(TARGET)
+            } else {
+                slider.w_full().max_h(TARGET)
+            }
+        } else {
+            sized(rune::row(), self.width, TARGET)
+        };
+        let mut slider = slider
             .key(&*self.key)
             .role("slider")
+            .orientation(if stands {
+                Orientation::Vertical
+            } else {
+                Orientation::Horizontal
+            })
             .label(self.label)
             .range_value(
                 f64::from(self.scale.fit(self.value)),
@@ -440,7 +571,7 @@ mod tests {
         // Ticks between the middles of the round ends, without the one that has the dot.
         let quarters = scale(0.0, 1.0, Some(0.25));
         let ticks: Vec<f32> = quarters.ticks(116.0).collect();
-        assert_eq!(ticks, [8.0, 33.0, 58.0, 83.0]);
+        assert_eq!(ticks, [0.0, 0.25, 0.5, 0.75]);
         assert_eq!(steps.ticks(116.0).count(), 4);
         for none in [
             plain,

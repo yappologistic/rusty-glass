@@ -454,7 +454,7 @@ fn the_place_one_is_at_has_the_icon_for_it() {
     let mut signs = |on: bool| {
         rig.runtime.update(|state, _| state.on = on);
         rig.rest();
-        let places = ["one", "two"].map(|name| rect(&rig, "radio", name));
+        let places = ["one", "two"].map(|name| rect(&rig, "tab", name));
         let picture = rig.paint(0.0, true);
         // The middle of the icon against what is beside it.
         places.map(|[x, y, w, _]| {

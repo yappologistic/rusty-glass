@@ -17,6 +17,7 @@ them in the code, and this page says where.
 | `group` | `Group` and `Piece`, the builders that a view calls |
 | `adapt` | how bright the page is behind a piece that turns with it |
 | `selection` | the marker that slides over a row of choices |
+| `grip` | the handle of a switch, at its side or in a hand |
 | `progress` | the motion of a progress indicator |
 | `edge` | the ends of content that scrolls under a bar |
 | `compositor` | the connection to Rune's frame |
@@ -63,6 +64,29 @@ Before there is a device, or without one, step 5 and the bending in step 6 fall 
 paints into Rune's own picture. The two agree on a plain page to where nobody can tell, which a test
 holds.
 
+## What a group costs
+
+On a phone or a laptop the memory that is read and written counts for more than the arithmetic. This is
+a bar of 360 by 64 points of regular glass with its shadow, 416 by 120, for each point of that:
+
+| Scale | Passes | Reads to look for detail and to blur | Reads to draw the glass | Bytes the blur writes |
+|---|---|---|---|---|
+| 1 | 6 | 6 | 4 | 5 |
+| 2 | 8 | 19 | 14 | 21 |
+| 3 | 9 | 25 | 32 | 30 |
+
+- A pixel of the shadow reads a texture twice, one in the middle of the glass three or four times, and
+  one in the bent rim about ten times. A test in `compositor` counts them in the shader itself, so it
+  says the same on every computer. The rest of the table follows from `plan` and `every` in `render`.
+- The passes are one that looks for detail, 3 to 6 steps down and 2 or 3 up. Drawing the glass is no
+  pass of its own.
+- Rune copies the page behind each group. For that it ends its own pass and opens it again, and a card
+  that draws in tiles stores and loads the whole window once more. So three pieces in one group are
+  much cheaper than three groups.
+
+Without a card a pixel takes about 40 nanoseconds on one processor. The work is shared by all of them:
+on four, a bar takes 4 milliseconds at scale 2 and a window with a bar, tools and a menu 18.
+
 ## Rules that hold everywhere
 
 - **The app holds state, the stage holds motion.** A motion is a value on a spring with a target.
@@ -73,7 +97,7 @@ holds.
   module without that.
 - **Two pictures of one thing agree.** The outline exists in `shape` and in `glass.wgsl`, the
   colours in `material`, `cpu` and `glass.wgsl`. A constant that exists twice says so, and tests
-  compare the results.
+  compare the numbers and the results.
 - **What is kept is bounded.** A group is forgotten when its element is dropped, a piece when a view
   no longer writes it. A group shows at most `MAX_PIECES` as glass. Textures follow the size of the
   glass, and go when the window is hidden or memory is short.
@@ -89,7 +113,7 @@ holds.
 | sizes, spaces and roles of components | the tokens of Compose's Material 3 | the files of `components`, by the name of each token file |
 | least contrast | WCAG 2.2 | `material.rs` |
 | which glass goes where, dimming under clear glass | Apple's Human Interface Guidelines and talks | `material.rs`, `edge.rs`, `selection.rs` |
-| the bent rim | Snell's law for a slab with a round shoulder, then made stronger | head of `render.rs` |
+| the bent rim, light and shadow | measured in Apple's films of its glass | head of `render.rs`, `glass.wgsl`, `material.rs` |
 | widths of the blur | measured by blurring a point | `render.rs`, `WIDTHS` |
 | springs of the glass | Material's expressive springs where one fits, else chosen for this crate | `motion.rs` |
 
@@ -100,5 +124,5 @@ holds.
 - `tests/it`: the public API as an app uses it. `rig.rs` is a window without a window: pointer and
   keys go through Rune, and pixels are read back.
 - `tests/it/readme.rs`: the quick start of the README is `examples/hello`, to the letter.
-- `examples/bench`: what glass adds to a frame, scene by scene.
+- `examples/bench`: what glass adds to a frame, scene by scene, in time on this computer.
 - `tests/it/material3.txt`: 120 schemes from the original library, compared to the last bit.

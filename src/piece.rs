@@ -1,12 +1,13 @@
 //! What the stage remembers about one piece, and where the piece is drawn at this moment.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use rune::{Color, Live};
 
 use crate::colour;
 use crate::env::Air;
-use crate::material::{Glass, Look};
+use crate::material::{Glass, Look, SYMBOL_CONTRAST};
 use crate::motion::{self, Value};
 use crate::render::Shape;
 
@@ -14,6 +15,11 @@ use crate::render::Shape;
 const GROWTH: f32 = 0.12;
 /// Growth never passes this many points per side, so that a wide bar does not lurch.
 const GROWTH_CAP: f32 = 8.0;
+/// How much farther the side of a held piece goes that the finger moved toward, as a share of the
+/// growth, and how much less it grows across. In Apple's film a button of 1.17 times its size is
+/// 1.24 by 1.10 while a finger drags on it (<https://developer.apple.com/videos/play/wwdc2025/219/>,
+/// 3:51).
+const STRETCH: f32 = 0.4;
 /// A neighbour gives up at most this share of its size.
 const YIELD_CAP: f32 = 0.4;
 /// Pieces farther apart than this, in points, do not push each other.
@@ -31,7 +37,13 @@ const ABSORBED: [f32; 2] = [0.05, 0.25];
 const REACH: f32 = 1.6;
 /// The same for a piece that unrolls. Rows lie close to each other and are of different lengths on
 /// the way: a longer reach would span a sail between their ends.
-const ROW_REACH: f32 = 0.8;
+const ROW_REACH: f32 = 1.1;
+/// How much of the lead of its near side a piece takes that slides whole. All of it would make it so
+/// narrow inside its parent, which it is as high as, that the lens shows a place twice.
+const LEAD: f32 = 0.7;
+/// Where a piece that unrolled goes past its end as far as its spring: about as far as that ever
+/// is.
+const PAST: f32 = 1.03;
 /// Opacity of what stands on a disabled piece. Material 3's disabled content.
 const DISABLED: f32 = 0.38;
 /// Extra density under the pointer, and extra light on the rim.
@@ -40,9 +52,14 @@ const HOVER_RIM: f32 = 0.35;
 /// Strength of the glow under a press.
 const GLOW: f32 = 0.16;
 
-/// A piece that comes out of another one has its own colours from here on its way, and the other
-/// one's when it leaves.
-const SETTLED: f32 = 0.12;
+/// A piece takes on its own colours over the last points of its gap to the other one, this many at
+/// most. By then there is a neck: any earlier the two are one body, and the change would be a seam.
+const PARTS: f32 = 8.0;
+
+/// A dark piece that comes out of light glass, or the other way round, has its words only with more
+/// than this share of its own look. Below that its tone is on the way to the other one, over a grey
+/// that nothing can be read on but in solid glass.
+const WORDS: f32 = 0.7;
 
 /// Glass that turns with the page does so when the luminance behind it is this many times past the
 /// one at which black and white are read equally well. Between the two a picture that moves would
@@ -86,6 +103,35 @@ pub(crate) struct Lives {
     pub opacity: Live<f32>,
     pub ink: Live<Color>,
 }
+
+/// A colour of something on the glass that is not its ink, such as an accent.
+#[derive(Debug)]
+struct Tint {
+    wanted: Color,
+    /// The least contrast to the glass, whatever that is on its way through.
+    floor: f32,
+    /// The colour of the thing it lies on, where that is not the glass itself. That has the
+    /// contrast then, and this is seen on it.
+    on: Option<Color>,
+    live: Live<Color>,
+}
+
+impl Tint {
+    fn over(&self, look: &Look) -> Color {
+        let Some(under) = self.on else {
+            return look.readable(self.wanted, self.floor);
+        };
+        let under = colour::encode(look.readable(under, self.floor));
+        if colour::contrast(under, colour::encode(self.wanted)) >= SYMBOL_CONTRAST {
+            self.wanted
+        } else {
+            colour::decode(colour::pole(under))
+        }
+    }
+}
+
+/// So many colours of a piece follow it. Those that no view asked for the longest go first.
+const TINTS: usize = 16;
 
 /// Beyond any window, in points. Numbers up to here can be squared and scaled without a thought.
 const FAR: f32 = 1e5;
@@ -237,6 +283,10 @@ pub(crate) struct Piece {
     /// What `round` was made from.
     asked: [f32; 4],
     grow: Value,
+    /// Where the finger was when it took hold, in points like `touch`.
+    grip: Option<[f32; 2]>,
+    /// Which way it has gone since, -1 to 1 on each axis: the glass leans after it.
+    lean: [Value; 2],
     /// A press ended before the growth could be seen: it still grows to this much.
     tapped: bool,
     corner: Value,
@@ -250,6 +300,9 @@ pub(crate) struct Piece {
     from: Look,
     to: Look,
     change: Value,
+    /// The look the glass was drawn with last, and what follows it.
+    drawn: Cell<Look>,
+    tints: Vec<Tint>,
     outlined: bool,
     /// Not written by the view yet: the first time it stands still.
     fresh: bool,
@@ -341,6 +394,8 @@ impl Piece {
             round: [Value::resting(0.0); 4],
             asked: spec.radii,
             grow: Value::resting(0.0),
+            grip: None,
+            lean: [Value::resting(0.0); 2],
             tapped: false,
             corner: Value::resting(0.0),
             glow: Value::resting(0.0),
@@ -350,6 +405,8 @@ impl Piece {
             from: look,
             to: look,
             change: Value::resting(1.0),
+            drawn: Cell::new(look),
+            tints: Vec::new(),
             outlined: air.contrast,
             fresh: true,
             spec,
@@ -360,7 +417,10 @@ impl Piece {
     pub(crate) fn update(&mut self, spec: Spec, air: &Air) {
         if self.fresh {
             let comes = spec.arrives && spec.shown;
+            let tints = std::mem::take(&mut self.tints);
             *self = Self::at_rest(self.id, self.key.clone(), self.lives.clone(), spec, air);
+            self.tints = tints;
+            self.colour(self.drawn.get());
             self.fresh = false;
             if comes {
                 self.presence.at = 0.0;
@@ -392,7 +452,6 @@ impl Piece {
         }
         if spec.disabled {
             self.pressed = false;
-            self.hovered = false;
         }
         self.dim.to = if spec.disabled { DISABLED } else { 1.0 };
         let before = *self.glass();
@@ -539,6 +598,12 @@ impl Piece {
         self.spec.shown || self.presence.at > 0.0
     }
 
+    /// Whether the layout gave it any room. Without some there is nothing to be glass, as in a bar
+    /// that has no places yet, and a press or a neighbour would still make a line of it.
+    pub(crate) fn has_room(&self) -> bool {
+        self.place.is_some_and(|place| place.short() > 0.0)
+    }
+
     /// How far it has grown under a press, 0 to 1.
     #[cfg(test)]
     pub(crate) fn grown(&self) -> f32 {
@@ -555,6 +620,7 @@ impl Piece {
             && self.homing.rests()
             && self.round.iter().all(Value::rests)
             && self.grow.rests()
+            && self.lean.iter().all(Value::rests)
             && self.corner.rests()
             && self.glow.rests()
             && self.hover.rests()
@@ -576,12 +642,16 @@ impl Piece {
         if self.appears() {
             return motion::APPEAR;
         }
-        if self.spec.quick || self.spec.travel == Travel::Opens {
-            return if out && travels {
-                motion::QUICK
-            } else {
-                motion::CLOSE
-            };
+        let quick = self.spec.quick || self.spec.travel == Travel::Opens;
+        if quick && out && travels {
+            return motion::QUICK;
+        }
+        if quick && !travels {
+            return motion::CLOSE;
+        }
+        // Many that go home one after the other, and a whole menu, have less time each.
+        if quick && self.spec.travel != Travel::Slides {
+            return motion::EMERGE;
         }
         match (travels, out) {
             (false, _) => motion::FORM,
@@ -608,7 +678,9 @@ impl Piece {
         self.delay -= wait;
         self.presence.step(self.pace(air), dt - wait, 0.0003);
         if !self.spec.shown {
-            if self.presence.at <= 0.0 && self.presence.rests() {
+            if self.presence.at <= 0.0 {
+                // Home hides it, and there is nothing behind that.
+                self.presence.snap();
                 self.blind = WAIT;
             }
         } else if self.blind > 0.0 && self.spec.other.is_some() && self.presence.at > PEEK {
@@ -645,6 +717,7 @@ impl Piece {
         let pressed = if held || self.tapped { 1.0 } else { 0.0 };
         self.grow.to = if grown { pressed } else { 0.0 };
         self.grow.step(motion::GROW, dt, 0.001);
+        self.follow(held && grown, dt);
         self.corner.to = pressed;
         // A press ends in the corners the piece has.
         let own = self.round.iter().fold(0.0, |most: f32, v| most.max(v.to));
@@ -657,7 +730,16 @@ impl Piece {
             self.corner.snap();
         }
         self.glow.to = pressed * air.glow;
-        self.glow.step(motion::EFFECT, dt, 0.002);
+        let light = if pressed > 0.0 {
+            motion::EFFECT
+        } else {
+            motion::DIM
+        };
+        self.glow.step(light, dt, 0.002);
+        // The next press may be one of a key, and has its light in the middle.
+        if !self.hovered && !held && self.glow.rests() {
+            self.touch = None;
+        }
         self.hover.to = if self.hovered && !self.spec.disabled {
             1.0
         } else {
@@ -677,6 +759,22 @@ impl Piece {
         self.turn(dt);
         self.to = air.look(self.glass());
         self.change.step(motion::EFFECT, dt, 0.002);
+    }
+
+    /// Leans after the finger that holds it, and back when it lets go.
+    fn follow(&mut self, held: bool, dt: f32) {
+        self.grip = self.grip.or(self.touch).filter(|_| held);
+        let way = match (self.grip, self.touch) {
+            (Some(from), Some(to)) => sub(to, from),
+            _ => [0.0; 2],
+        };
+        // The first points count most, and no way is so long that it comes away from its place.
+        let near = self.place.map_or(1.0, |place| place.short().max(1.0));
+        let far = way[0].hypot(way[1]).hypot(near);
+        for (value, way) in self.lean.iter_mut().zip(way) {
+            value.to = way / far;
+            value.step(motion::GROW, dt, 0.001);
+        }
     }
 
     /// Writes what Rune draws on the glass. It is presented in the next frame, together with the
@@ -724,7 +822,56 @@ impl Piece {
         } else {
             self.lives.opacity.set(0.0);
         }
-        self.lives.ink.set(colour::decode(self.look().ink));
+        let look = body.map_or_else(|| self.look(), |body| self.worn(body));
+        self.lives.ink.set(colour::decode(look.ink));
+        if self.drawn.replace(look) != look {
+            self.colour(look);
+        }
+    }
+
+    /// `color` as it can be seen in every frame on the glass, or on a thing on the glass that has
+    /// the colour `on`, with this contrast at least. `None` if the glass has the look already that
+    /// it is `meant` for.
+    pub(crate) fn tint(
+        &mut self,
+        meant: &Look,
+        color: Color,
+        on: Option<Color>,
+        floor: f32,
+    ) -> Option<Live<Color>> {
+        let look = self.drawn.get();
+        if look == *meant {
+            self.tints.clear();
+            return None;
+        }
+        let same =
+            |t: &Tint| t.wanted == color && t.on == on && t.floor.to_bits() == floor.to_bits();
+        let tint = if let Some(at) = self.tints.iter().position(same) {
+            self.tints.remove(at)
+        } else {
+            let live = Live::new(color);
+            let tint = Tint {
+                wanted: color,
+                floor,
+                on,
+                live,
+            };
+            tint.live.set(tint.over(&look));
+            tint
+        };
+        if self.tints.len() >= TINTS {
+            self.tints.remove(0);
+        }
+        let live = tint.live.clone();
+        self.tints.push(tint);
+        Some(live)
+    }
+
+    /// Moves what follows the glass to where it can be seen on `look`.
+    fn colour(&self, look: Look) {
+        for tint in &self.tints {
+            tint.live.set(tint.over(&look));
+        }
     }
 
     /// Points a pressed piece gains on each side when it is fully grown.
@@ -754,10 +901,13 @@ impl Piece {
         [left, right, top, bottom]
     }
 
-    /// Whether it is close to its parent: 1 when it hides there or goes home, 0 when it is out.
+    /// Whether it is close to its parent: 1 when it hides there and 0 when it is out. On its way home
+    /// it is so earlier, but not before its words are gone.
     fn close(&self) -> f32 {
-        let size = motion::plan(self.presence.at, self.unrolls()).size;
-        1.0 - size * (1.0 - self.homing.at.clamp(0.0, 1.0))
+        let progress = self.presence.at;
+        let size = motion::plan(progress, self.unrolls()).size;
+        let home = self.homing.at.clamp(0.0, 1.0) * (1.0 - motion::range(progress, 0.25, 0.6));
+        1.0 - size * (1.0 - home)
     }
 
     /// How much this piece pulls at the corners of the one it comes out of while it moves. A piece
@@ -794,12 +944,19 @@ impl Piece {
         ((1.0 - half / across.of(parent.half).max(1.0)) / ALIKE).clamp(0.0, 1.0)
     }
 
-    /// The place with what a press adds: size, and tighter corners.
+    /// The place with what a press adds: size, tighter corners, and the lean toward the finger. The
+    /// side it leans away from stays where it is.
     fn pressed_place(&self, rest: &Place, mut place: Place) -> Place {
-        let growth = Self::growth(rest).map(|v| v * self.grow.at);
+        let [x, y] = self.lean.map(|value| value.at);
+        let longer = (x * x - y * y) * STRETCH;
+        let growth = Self::growth(rest);
         place.half = [
-            (place.half[0] + growth[0]).max(0.5),
-            (place.half[1] + growth[1]).max(0.5),
+            (place.half[0] + growth[0] * (self.grow.at + longer)).max(0.5),
+            (place.half[1] + growth[1] * (self.grow.at - longer)).max(0.5),
+        ];
+        place.centre = [
+            place.centre[0] + growth[0] * STRETCH * x,
+            place.centre[1] + growth[1] * STRETCH * y,
         ];
         let short = place.short();
         let pressed = motion::pressed_radius(rest.short() * 2.0);
@@ -844,12 +1001,18 @@ impl Piece {
             Some(parent) => self.travelling(&rest, parent, progress),
             None => forming(rest, progress, air.reduced_motion || self.appears()),
         };
-        // What is left of it at home shows at the seams between the parent and others that lie on
-        // it. In colours of its own it would be a line there, and go in one frame.
-        let theirs = 1.0 - motion::range(progress, 0.0, SETTLED);
+        // A part of a drop has the colours of the drop, and takes on its own as it comes away.
+        // With its own from the start, the other one would be a box with a seam inside the glass
+        // that the two still are.
+        let own = parent.map_or(1.0, |parent| parted(&body.place, &rest, &parent.rest));
         body.beside = parent
-            .map(|parent| (parent.look, 1.0 - theirs * parent.presence))
+            .map(|parent| (parent.look, 1.0 - (1.0 - own) * parent.presence))
             .filter(|(_, own)| *own < 1.0);
+        if let Some((look, own)) = body.beside.as_ref()
+            && look.side().to_bits() != self.look().side().to_bits()
+        {
+            body.content *= motion::range(*own, WORDS, 1.0);
+        }
         let place = &mut body.place;
         let [left, right, top, bottom] = self.give.map(|side| side.at);
         for (axis, from, to) in [(Axis::X, left, right), (Axis::Y, top, bottom)] {
@@ -920,9 +1083,9 @@ impl Piece {
         };
         let mut tucked = seed;
         let depth = way.of(now.half) - way.of(hidden);
-        way.set(&mut tucked, way.of(parent.centre) + side * depth);
+        way.set(&mut tucked, way.of(now.centre) + side * depth);
         let room = (across.of(now.half) - across.of(hidden)).max(0.0);
-        let home = across.of(parent.centre);
+        let home = across.of(now.centre);
         across.set(
             &mut tucked,
             axis_clamp(across.of(seed), home - room, home + room),
@@ -932,6 +1095,26 @@ impl Piece {
             lerp(tucked[0], seed[0], progress),
             lerp(tucked[1], seed[1], progress),
         ];
+        // The near side lets go first, as that of a menu does.
+        let left = 1.0 - progress.clamp(0.0, 1.0);
+        let ahead =
+            (motion::near(left) - progress.clamp(0.0, 1.0)) * (way.of(seed) - way.of(tucked)).abs();
+        let mut ahead = motion::soft_min(ahead, way.of(half));
+        if !self.spec.quick && !self.unrolls() {
+            ahead *= LEAD * motion::range(progress, 0.1, 0.5);
+        }
+        let there = way.of(centre) + side * ahead * 0.5;
+        way.set(&mut centre, there);
+        let thin = way.of(half) - ahead * 0.5;
+        way.set(&mut half, thin);
+        if self.unrolls() {
+            // Thinner all round: a ball, and not a slab.
+            let thin = across.of(half) - ahead * 0.5;
+            across.set(&mut half, thin);
+        } else {
+            // What stands on it stays where it is, as seen from the far side.
+            way.set(&mut lead, side * ahead * -0.5);
+        }
         if self.unrolls() {
             let low = lerp(long.of(centre) - long.of(half), rest.low(long), plan.unroll);
             let high = lerp(
@@ -939,13 +1122,13 @@ impl Piece {
                 rest.high(long),
                 plan.unroll,
             );
-            // Past the end the whole piece moves on, at its full length.
+            // Past the end the whole piece moves on, at its full length. It has stood for a moment,
+            // and so it starts softly.
             let past = if way == long {
-                long.of(centre) - long.of(seed)
+                (long.of(centre) - long.of(seed)) * motion::range(progress, 1.0, PAST)
             } else {
                 0.0
             };
-            let past = if progress > 1.0 { past } else { 0.0 };
             long.set(&mut centre, f32::midpoint(low, high) + past);
             long.set(&mut half, (high - low) * 0.5);
             long.set(&mut lead, long.of(rest.half) - long.of(half));
@@ -970,12 +1153,20 @@ impl Piece {
         blend(&self.from, &self.to, self.change.at)
     }
 
+    /// The look it is drawn with: its own, or on its way out of another one that one's.
+    fn worn(&self, body: &Body) -> Look {
+        match &body.beside {
+            Some((parent, own)) if parent.side().to_bits() == self.look().side().to_bits() => {
+                blend(parent, &self.look(), *own)
+            }
+            Some((parent, own)) => drained(parent, &self.look(), *own),
+            None => self.look(),
+        }
+    }
+
     /// The piece as the shader takes it, in device pixels.
     pub(crate) fn shape(&self, body: &Body, scale: f32) -> Shape {
-        let look = match &body.beside {
-            Some((parent, own)) => blend(parent, &self.look(), *own),
-            None => self.look(),
-        };
+        let look = self.worn(body);
         let place = &body.place;
         let origin = self.place.map_or([0.0; 2], |rest| {
             [rest.centre[0] - rest.half[0], rest.centre[1] - rest.half[1]]
@@ -1039,6 +1230,18 @@ fn way(rest: &Place, parent: &Place) -> Axis {
     } else {
         Axis::Y
     }
+}
+
+/// How far a piece that is at `now` has come away from its parent, 0 to 1. At rest that is all of it,
+/// also for one that lies on its parent there.
+fn parted(now: &Place, rest: &Place, parent: &Place) -> f32 {
+    let way = way(rest, parent);
+    let gap = |place: &Place| {
+        let apart = (way.of(place.centre) - way.of(parent.centre)).abs();
+        apart - way.of(place.half) - way.of(parent.half)
+    };
+    let to = gap(rest).min(PARTS);
+    motion::range(gap(now), to - PARTS, to)
 }
 
 /// `clamp` that does not mind an empty range: it gives the middle.
@@ -1157,6 +1360,23 @@ pub(crate) fn blend(from: &Look, to: &Look, t: f32) -> Look {
     look.thicken();
     look.strengthen();
     look
+}
+
+/// The way between a light look and a dark one for glass that carries no words. Without them it need
+/// not close where [`blend`] does, and the picture is seen through it all the time.
+fn drained(from: &Look, to: &Look, t: f32) -> Look {
+    Look {
+        tone: colour::mix(from.tone, to.tone, t),
+        ink: if t < 0.5 { from.ink } else { to.ink },
+        density: lerp(from.density, to.density, t),
+        // The backdrop is moved away from the ink, which changes sides in the middle: there it is
+        // left alone.
+        lift: lerp(from.lift, to.lift, t) * (2.0 * t - 1.0).powi(2),
+        chroma: lerp(from.chroma, to.chroma, t),
+        clear: lerp(from.clear, to.clear, t),
+        soft: lerp(from.soft, to.soft, t),
+        floor: lerp(from.floor, to.floor, t),
+    }
 }
 
 #[cfg(test)]

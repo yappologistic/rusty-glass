@@ -187,10 +187,15 @@ impl GlassPass {
             match slot.mark {
                 GROUP => {
                     scale = slot.scale;
+                    // Its container begins as far inside of it as it reaches out.
+                    let [_, wide, high, _] = slot.data;
                     surfaces.push(Surface {
                         slot: slot.index,
                         group,
-                        corner: [slot.rect[0] / slot.scale, slot.rect[1] / slot.scale],
+                        corner: [
+                            slot.rect[0] / slot.scale + wide,
+                            slot.rect[1] / slot.scale + high,
+                        ],
                     });
                 }
                 PIECE => laid.push(Laid {
@@ -320,5 +325,139 @@ fn area(slot: &EffectSlot<'_>) -> Area {
     Area {
         centre: [x + half[0], y + half[1]],
         half,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    use rune::render::Gpu;
+    use rune::tooling::{HeadlessStepperConfig, RgbaFrame as Picture};
+    use rune::{App, AppSpec, Color, Cx, El};
+
+    use super::*;
+    use crate::{Env, Glass};
+
+    const SIZE: (f32, f32) = (480.0, 160.0);
+    /// Left, top, width, height.
+    const BAR: [f32; 4] = [60.0, 48.0, 360.0, 64.0];
+
+    struct State {
+        stage: Stage,
+        glass: Glass,
+    }
+
+    #[derive(Default)]
+    struct Counting(Rc<RefCell<GlassPass>>);
+
+    impl Compositor<State> for Counting {
+        fn render(&mut self, frame: &mut Frame<'_, State>) {
+            let clear = frame.rt.clear_color();
+            let (device, queue) = (frame.device, frame.queue);
+            frame.prepare_ui();
+            let stage = frame.rt.state.stage.clone();
+            let mut pass = self.0.borrow_mut();
+            pass.begin(&stage, frame);
+            frame
+                .ui
+                .draw_with_backdrop(frame.encoder, frame.target, clear, &mut |phase, site| {
+                    pass.hook(device, queue, phase, site);
+                });
+        }
+    }
+
+    fn view(state: &State, _: &mut Cx<State>) -> El {
+        let [left, top, width, height] = BAR;
+        let mut group = state.stage.group("bar");
+        let bar = group.piece("bar", state.glass).size(width, height).pill();
+        let bar = rune::row().child(bar.el());
+        let bar = group.el(bar);
+        let page = rune::el().w_full().h_full().fill(Color::WHITE);
+        page.child(rune::row().absolute(left, top).child(bar))
+    }
+
+    /// Reads of a texture for a pixel of the bar: the mean of its shadow, its rim and its middle.
+    fn reads(picture: &Picture, scale: f32) -> [f32; 3] {
+        let [left, top, width, height] = BAR;
+        let mut found = [[0.0; 2]; 3];
+        for (at, pixel) in (0_u32..).zip(picture.bytes.as_chunks::<4>().0) {
+            let &[red, green, ..] = pixel;
+            // The page is white, and nothing that was counted has any green.
+            if green > 0 {
+                continue;
+            }
+            let [x, y] = [at % picture.width, at / picture.width]
+                .map(|place| (render::float(place) + 0.5) / scale);
+            let (x, y) = (x - left - width * 0.5, y - top - height * 0.5);
+            let along = (x.abs() - (width - height) * 0.5).max(0.0);
+            let place = match height * 0.5 - along.hypot(y) {
+                inside if inside < 0.0 => 0,
+                inside if inside < 14.0 => 1,
+                _ => 2,
+            };
+            found[place][0] += f32::from(red);
+            found[place][1] += 1.0;
+        }
+        found.map(|[sum, count]| sum / count)
+    }
+
+    /// On a real card the reads count for more than the arithmetic. This counts them, so it says the
+    /// same on any computer. Nine reads of the page and nine of its frost for every pixel of the rim
+    /// would look the same.
+    #[test]
+    fn a_pixel_reads_the_page_no_more_often_than_it_has_to() {
+        const SCALE: f32 = 2.0;
+        let Some(gpu) = Gpu::test_headless().map(Arc::new) else {
+            return;
+        };
+        let pass = Rc::new(RefCell::new(GlassPass::default()));
+        let state = || State {
+            stage: Stage::new(),
+            glass: Glass::clear(),
+        };
+        let app = App::new(AppSpec::new("reads", SIZE, state, view))
+            .compositor(Counting(Rc::clone(&pass)));
+        let config = HeadlessStepperConfig::default().scale(SCALE).dark(false);
+        let mut stepper = app
+            .headless_stepper_with_gpu(Arc::clone(&gpu), config)
+            .unwrap();
+        stepper.step_frame().unwrap();
+        pass.borrow_mut().painter.count_reads(&gpu.device);
+        let regular = Glass::regular(Color::WHITE, Color::BLACK);
+        let icon = Glass::icon(Color::WHITE, Color::BLACK);
+        for (name, glass, strength, [most_rim, most_middle]) in [
+            ("solid", regular, 0.0, [4.1, 3.1]),
+            ("frosted", regular, 0.25, [10.0, 4.0]),
+            ("regular", regular, 0.5, [9.0, 3.1]),
+            ("symbol", icon, 0.5, [11.5, 4.1]),
+            ("clear", Glass::clear(), 0.5, [11.5, 3.1]),
+            ("full", regular, 1.0, [11.0, 3.5]),
+        ] {
+            stepper.update(|state, _| {
+                state.glass = glass;
+                state.stage.set_env(Env {
+                    strength,
+                    ..Env::default()
+                });
+            });
+            stepper.step_frame().unwrap();
+            stepper.state().stage.settle();
+            stepper.step_frame().unwrap();
+            let found = reads(&stepper.read_rgba_buffer().unwrap(), SCALE);
+            let [shadow, rim, middle] = found;
+            println!("{name}: {found:.1?}");
+            assert!((1.0..2.1).contains(&shadow), "{shadow} beside {name} glass");
+            assert!(
+                (1.0..most_rim).contains(&rim),
+                "{rim} in the rim of {name} glass"
+            );
+            assert!(
+                (1.0..most_middle).contains(&middle),
+                "{middle} in {name} glass"
+            );
+        }
     }
 }

@@ -3,7 +3,7 @@
 use std::fmt;
 use std::rc::Rc;
 
-use rune::{El, Icon, InputMode, IntoPressHandler, TextEdit, Tx, TxHandler, edit_access};
+use rune::{Color, El, Icon, InputMode, IntoPressHandler, TextEdit, Tx, TxHandler, edit_access};
 
 use super::fab::CLOSE;
 use super::{Ground, IconButton, TARGET};
@@ -37,9 +37,9 @@ type Wire = Box<dyn FnOnce(El, String) -> (El, TxHandler, TxHandler)>;
 /// A search bar that floats over what it searches (`SearchBarTokens.kt`): one line to type in on a
 /// pill of glass, a sign before it, and a button that empties it while there is something to empty.
 ///
-/// The words live in a [`TextEdit`] of the app, which has the caret, the selection and the history.
-/// What they find is the app's to show. A bar is 56 high, as a floating button is, so the two can
-/// stand side by side.
+/// The words live in a [`TextEdit`](rune::TextEdit) of the app, which has the caret, the selection
+/// and the history. What they find is the app's to show. A bar is 56 high, as a floating button is,
+/// so the two can stand side by side.
 ///
 /// It has no ring for the keyboard: the caret is there, as in every field of Material.
 ///
@@ -108,7 +108,9 @@ impl<'a> SearchBar<'a> {
         }
     }
 
-    /// How wide it is, in points: 360 without this. Material goes to 720.
+    /// How wide it is where there is room, in points: 360 without this. Material goes to 720. In a
+    /// narrower parent it is as wide as that, but never so narrow that its buttons leave less than
+    /// [`TARGET`](super::TARGET) for the words.
     #[must_use]
     pub fn width(mut self, points: f32) -> Self {
         self.width = length(points);
@@ -169,17 +171,56 @@ impl<'a> SearchBar<'a> {
     pub fn el(self, group: &mut Group) -> El {
         let glass = self.scheme.glass();
         let stage = group.stage().clone();
+        // Also the button that is only there while there are words: the bar keeps its width when it
+        // comes, and the caret its field.
+        let button = |button: &IconButton<'_>| button.across().max(TARGET);
+        let first = self.leading.as_ref().map_or(TARGET, button);
+        let clear = self.clear.as_ref().map_or(0.0, |_| TARGET);
+        let last = self.trailing.as_ref().map_or(0.0, button);
+        let least = BESIDE + first + BESIDE + TARGET + (clear + last + BESIDE).max(END);
+        let width = self.width.max(least);
         // Focus finds it by this in the whole window.
         let field_key = group.scoped(&format!("{}/words", self.key));
-        let piece = (group.piece(&self.key, glass).pill()).size(self.width, HEIGHT);
+        let piece = (group.piece(&self.key, glass).pill()).size(width, HEIGHT);
+        let piece = piece.yields(false, least);
         let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
+        // Rune takes one colour for the prompt of a field. While the glass changes under it, it is
+        // words of their own in the same place, which can follow.
+        let quiet = ground.quiet();
+        let asks = self.words.text.is_empty() && !self.words.is_composing();
+        let prompt = asks.then(|| ground.on_its_way(quiet, None)).flatten();
+        let prompt = prompt.map(|ink| {
+            let left = BESIDE + first + BESIDE;
+            // There is no cross while there are no words.
+            let right = if self.trailing.is_some() {
+                last + BESIDE
+            } else {
+                END
+            };
+            rune::row()
+                .pin(Some(left), Some(0.0), Some(right), Some(0.0))
+                .items_center()
+                .inert()
+                .a11y_hidden()
+                .child(
+                    rune::text(self.label.clone())
+                        .font(type_scale::BODY_LARGE)
+                        .live_text_color(&ink)
+                        .truncate(),
+                )
+        });
+        let shown = if prompt.is_some() {
+            Color::TRANSPARENT
+        } else {
+            quiet
+        };
         let mut field = rune::text_input(self.words, type_scale::BODY_LARGE)
             .key(&*field_key)
             .single_line()
             .role("searchbox")
             .label(&*self.label)
             .input_mode(InputMode::Search)
-            .placeholder(self.label, ground.quiet())
+            .placeholder(self.label, shown)
             .live_text_color(ground.ink())
             .caret(ground.accent(self.scheme.primary), ground.film(SELECTED))
             .no_focus_ring()
@@ -224,12 +265,14 @@ impl<'a> SearchBar<'a> {
             END
         };
         let content = rune::row()
-            .size(self.width, HEIGHT)
+            .w_full()
+            .h(HEIGHT)
             .items_center()
             .pl(BESIDE)
             .pr(end)
             .child(first)
             .child(rune::el().size(BESIDE, 0.0))
+            .children(prompt)
             .child(field)
             .children(clear)
             .children(last);

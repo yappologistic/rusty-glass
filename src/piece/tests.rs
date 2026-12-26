@@ -112,25 +112,91 @@ fn ink_can_be_read_at_every_moment_of_a_colour_change() {
     }
 }
 
+/// A colour that follows the glass has its contrast at every moment, or that of the ink where even
+/// this has less. A piece keeps no more than it has room for, and none once the glass rests.
+#[test]
+fn colours_follow_a_change_of_the_glass_and_are_dropped_after_it() {
+    let mut dice = Dice(11);
+    for _ in 0..40 {
+        let [from, to] = [(); 2].map(|()| Glass::regular(dice.colour(), dice.colour()));
+        let own = Spec {
+            glass: from,
+            ..spec(None, true)
+        };
+        let mut piece = piece(100.0, [40.0, 20.0], own);
+        assert!(piece.tint(&from.look, dice.colour(), None, 4.5).is_none());
+        for step in 0..=40_u16 {
+            let look = blend(&from.look, &to.look, f32::from(step) / 40.0);
+            piece.drawn.set(look);
+            piece.colour(look);
+            if look == to.look {
+                break;
+            }
+            let live = piece.tint(&to.look, dice.colour(), None, 4.5).unwrap();
+            for tint in &piece.tints {
+                let has = look.worst(colour::encode(tint.live.get()));
+                assert!(
+                    has >= look.worst(look.ink).min(4.5) - 0.02,
+                    "{has} at {step}"
+                );
+            }
+            assert_eq!(live.get(), piece.tints.last().unwrap().live.get());
+            assert!(piece.tints.len() <= TINTS);
+        }
+        assert!(piece.tint(&to.look, dice.colour(), None, 4.5).is_none());
+        assert!(piece.tints.is_empty());
+    }
+}
+
+/// The most that each of the [`numbers`] changes for a way of 1, by how far the piece is and by how
+/// far it has turned home, over a grid so fine that a phase that starts at once shows.
+fn slopes(spec: &Spec, half: [f32; 2], parent: &Piece, env: &Air) -> [[f32; 5]; 2] {
+    let parent = parent.as_parent(Pull::default());
+    let mut child = piece(170.0, half, spec.clone());
+    let mut at = |presence: u16, homing: u16| {
+        child.presence.at = f32::from(presence) / 1000.0;
+        child.homing.at = f32::from(homing) / 10.0;
+        numbers(child.body(parent.as_ref(), Pull::default(), env), [0.0; 2])
+    };
+    let mut most = [[0.0_f32; 5]; 2];
+    for homing in 0..=10 {
+        for presence in 1..1040 {
+            let here = at(presence, homing);
+            let on = at(presence + 1, homing);
+            let turned = at(presence, (homing + 1).min(10));
+            for i in 0..5 {
+                most[0][i] = most[0][i].max((on[i] - here[i]).abs() * 1000.0);
+                most[1][i] = most[1][i].max((turned[i] - here[i]).abs() * 10.0);
+            }
+        }
+    }
+    most
+}
+
 #[test]
 fn interrupting_and_reversing_never_jumps() {
     let env = Air::from(&Env::default());
     let parent = piece(0.0, [64.0, 48.0], spec(None, true));
     for travel in [Travel::Slides, Travel::Unrolls, Travel::Opens] {
+        let half = match travel {
+            Travel::Slides => [32.0, 48.0],
+            Travel::Unrolls => [98.0, 24.0],
+            Travel::Opens => [100.0, 40.0],
+        };
+        let at = |shown| Spec {
+            travel,
+            ..spec(Some("parent"), shown)
+        };
+        let slopes = slopes(&at(true), half, &parent, &env);
+        // A jump of a single point, or of one per cent of what is written on it, is 1000 here.
+        assert!(
+            slopes.iter().flatten().all(|slope| *slope < 1000.0),
+            "{slopes:?}"
+        );
         for turn_at in 1..60 {
-            let half = match travel {
-                Travel::Slides => [32.0, 48.0],
-                Travel::Unrolls => [98.0, 24.0],
-                Travel::Opens => [100.0, 40.0],
-            };
-            let at = |shown| Spec {
-                travel,
-                ..spec(Some("parent"), shown)
-            };
             let mut child = piece(170.0, half, at(false));
             child.update(at(true), &env);
-            let mut speed = [0.0_f32; 5];
-            let mut last = None;
+            let mut last: Option<([f32; 5], [f32; 2])> = None;
             for frame in 0..200 {
                 if frame == turn_at {
                     child.update(at(false), &env);
@@ -138,37 +204,33 @@ fn interrupting_and_reversing_never_jumps() {
                 if frame == turn_at + 9 {
                     child.update(at(true), &env);
                 }
+                let spring = child.pace(&env);
                 child.step(&env, FRAME, false, [0.0; 4]);
-                let Some(body) = child.body(
+                let way = [child.presence.at, child.homing.at];
+                let body = child.body(
                     parent.as_parent(Pull::default()).as_ref(),
                     Pull::default(),
                     &env,
-                ) else {
+                );
+                let Some(body) = body else {
                     last = None;
-                    speed = [0.0; 5];
                     continue;
                 };
                 let now = numbers(Some(body), [0.0; 2]);
-                if let Some(last) = last.replace(now) {
-                    let moved: [f32; 5] = std::array::from_fn(|i| now[i] - last[i]);
-                    for (i, (moved, before)) in moved.iter().zip(speed).enumerate() {
-                        // Points a frame may differ from the frame before, and how far it
-                        // may go at all. The fastest spring here changes 5 points a frame
-                        // into 5 the other way within 4 frames.
-                        let (most, change) = match (travel, i) {
-                            // A stiffness of 800 at 60 frames: up to a fifth of the way.
-                            (Travel::Opens, 3) => (80.0, 80.0),
-                            (Travel::Opens, _) => (45.0, 30.0),
-                            (_, 3) => (30.0, 30.0),
-                            _ => (20.0, 9.0),
-                        };
-                        assert!(moved.abs() < most, "{i} jumped {moved} at {frame}");
+                if let Some((before, from)) = last.replace((now, way)) {
+                    let gone = [0, 1].map(|i| (way[i] - from[i]).abs());
+                    // A spring that is let go one length away is never faster than the root of its
+                    // stiffness. Turned round on the way it has a little more to it.
+                    let most = spring.stiffness.sqrt() * FRAME * 1.1;
+                    assert!(gone[0] < most, "{travel:?} goes {} at {frame}", gone[0]);
+                    for (i, (now, before)) in now.iter().zip(before).enumerate() {
+                        let moved = (now - before).abs();
+                        let most = slopes[0][i] * gone[0] + slopes[1][i] * gone[1];
                         assert!(
-                            (moved - before).abs() < change,
-                            "{i} kicked from {before} to {moved} at {frame}, turned {turn_at}"
+                            moved < most * 1.01 + 0.05,
+                            "{travel:?}: {i} jumped {moved} of {most} at {frame}, turned {turn_at}"
                         );
                     }
-                    speed = moved;
                 }
             }
             assert!(child.rests(&env));
@@ -214,6 +276,112 @@ fn a_piece_leaves_no_colour_of_its_own_at_home() {
         assert!(apart(first) > 0.5, "{travel:?} has its own colour");
         assert!(apart(last) < 0.05, "{travel:?} ends as {last:?}");
     }
+}
+
+/// One drop has one colour. A piece has that of its parent until there is a gap between the two, and
+/// what stands on it is drawn for the colour it has, not for the one it will have.
+#[test]
+fn a_piece_wears_the_colour_of_its_parent_until_it_parts() {
+    let env = Air::from(&Env::default());
+    let parent = piece(0.0, [64.0, 48.0], spec(None, true));
+    let place = parent.as_parent(Pull::default());
+    let tone = |piece: &Piece, body: &Body| piece.shape(body, 1.0).tone[0];
+    let theirs = tone(&parent, &parent.body(None, Pull::default(), &env).unwrap());
+    for travel in [Travel::Slides, Travel::Unrolls, Travel::Opens] {
+        let at = |shown| Spec {
+            travel,
+            glass: Glass::regular(Color::BLACK, Color::WHITE),
+            ..spec(Some("parent"), shown)
+        };
+        let mut child = piece(172.0, [100.0, 24.0], at(false));
+        let mut inside = 0;
+        for shown in [true, false] {
+            child.update(at(shown), &env);
+            for frame in 0..120 {
+                child.step(&env, FRAME, false, [0.0; 4]);
+                let Some(body) = child.body(place.as_ref(), Pull::default(), &env) else {
+                    continue;
+                };
+                let gap = body.place.low(Axis::X) - 64.0;
+                let here = tone(&child, &body);
+                if gap < 0.0 {
+                    inside += 1;
+                    assert!(
+                        (here - theirs).abs() < 0.01,
+                        "{travel:?} {frame}: {here}, {gap}"
+                    );
+                }
+                child.publish(Some(&body));
+                let [ink, ..] = colour::encode(child.lives.ink.get());
+                assert!(
+                    (ink - here).abs() > 0.4,
+                    "{travel:?} {frame}: {ink} on {here}"
+                );
+            }
+            let own = shown.then(|| child.body(place.as_ref(), Pull::default(), &env));
+            assert!(own.flatten().is_none_or(|body| tone(&child, &body) < 0.1));
+        }
+        assert!(inside > 4, "{travel:?} is inside for {inside} frames");
+    }
+}
+
+/// Where a dark piece and a light one are one drop, the glass goes from one colour to the other as
+/// glass: it never closes to a slab of the grey between the two. What is written on it is gone by
+/// then, and its colour does not leap.
+#[test]
+fn a_dark_piece_goes_home_into_light_glass_as_glass() {
+    let env = Air::from(&Env::default());
+    let mut dice = Dice(0x5eed_1e55);
+    let mut between = 0;
+    for _ in 0..200 {
+        let [dark, light] = [(0.0, 0.25), (0.75, 1.0)].map(|(low, high)| {
+            let grey = |t: f32| lerp(low, high, t);
+            colour::decode([grey(dice.next()), grey(dice.next()), grey(dice.next())])
+        });
+        let glasses = [(dark, light), (light, dark)].map(|(tone, ink)| Glass::regular(tone, ink));
+        for [mine, theirs] in [[0, 1], [1, 0]] {
+            let parent = Spec {
+                glass: glasses[theirs],
+                ..spec(None, true)
+            };
+            let parent = piece(0.0, [150.0, 32.0], parent).as_parent(Pull::default());
+            let parent = parent.unwrap();
+            let at = |shown| Spec {
+                glass: glasses[mine],
+                quick: true,
+                ..spec(Some("parent"), shown)
+            };
+            let mut child = piece(0.0, [124.0, 24.0], at(true));
+            child.settle(Some(Area {
+                centre: [0.0, -16.0],
+                half: [124.0, 24.0],
+            }));
+            for shown in [false, true] {
+                child.update(at(shown), &env);
+                for frame in 0..90 {
+                    child.step(&env, FRAME, false, [0.0; 4]);
+                    let Some(body) = child.body(Some(&parent), Pull::default(), &env) else {
+                        continue;
+                    };
+                    let (worn, own) = (child.worn(&body), child.look());
+                    let most = own.density.max(parent.look.density) + 0.001;
+                    assert!(
+                        worn.density <= most,
+                        "{shown}, {frame}: {} of {most}",
+                        worn.density
+                    );
+                    if body
+                        .beside
+                        .is_some_and(|(_, own)| (0.05..0.7).contains(&own))
+                    {
+                        between += 1;
+                        assert!(body.content <= 0.0, "{shown}, {frame}: {}", body.content);
+                    }
+                }
+            }
+        }
+    }
+    assert!(between > 200, "{between} frames between the two");
 }
 
 /// The last of a row waits for its turn, and not when it is called back half way.
@@ -384,9 +552,13 @@ fn a_row_that_closed_is_a_pill_that_hides_it() {
             // The spring's own top speed is 5 points a frame here, and a jump would be 16.
             assert!((radius - last).abs() < 6.0, "{last} to {radius} in {frame}");
             last = radius;
-            // At the moment it is gone, nothing of it may stick out and vanish with it.
+            // At the moment it is gone, nothing of it may stick out and vanish with it. No frame
+            // need fall on that moment: it goes a twentieth of the way in one.
+            let now = child.presence.at;
+            child.presence.at = now.min(0.003);
             let side = child.body(parent.as_parent(pull).as_ref(), Pull::default(), &env);
-            if let Some(side) = side.filter(|_| child.presence.at < 0.004) {
+            child.presence.at = now;
+            if let Some(side) = side.filter(|_| now < 0.06) {
                 hidden += 1;
                 for step in 0..=90_u8 {
                     let angle = f32::from(step).to_radians();
@@ -630,8 +802,10 @@ fn jolts(travel: Travel, rest: [f32; 2], x: f32, start: bool, turn: f32) -> [f32
             continue;
         };
         let mut now = numbers(Some(body), [0.0; 2]);
-        // Too far out to join anything: this number shows nowhere.
-        if side.presence.at > 0.9 {
+        // A join shorter than the gap joins nothing: this number shows nowhere.
+        let way = way(&side.place.unwrap(), &parent.rest);
+        let apart = (way.of(body.place.centre) - way.of(parent.now.centre)).abs();
+        if body.reach <= apart - way.of(body.place.half) - way.of(parent.now.half) {
             now[2] = 0.0;
         }
         at.push(now);
@@ -665,9 +839,18 @@ fn no_speed_changes_at_once() {
                 let worst = jolts(travel, rest, x, start, turn);
                 // Up to sixteen times the stiffness changes a speed as much faster. A phase
                 // that began at full speed would show as more than a thousand.
-                let most = match travel {
-                    Travel::Opens => [100.0, 100.0, 100.0, 300.0, 100.0],
-                    _ => [25.0, 25.0, 25.0, 120.0, 25.0],
+                let most = if travel == Travel::Opens {
+                    [100.0, 100.0, 100.0, 300.0, 100.0]
+                } else {
+                    // A spring turns a speed in proportion to its stiffness: 25 and 120 belong to
+                    // one of 50. All of the way home is on one spring, the rest has a part on the
+                    // other.
+                    let spring = if start && turn > 8.0 {
+                        motion::TUCK
+                    } else {
+                        motion::EMERGE
+                    };
+                    [25.0, 25.0, 25.0, 120.0, 25.0].map(|v| v * spring.stiffness / 50.0)
                 };
                 assert!(
                     worst.iter().zip(most).all(|(worst, most)| *worst < most),
@@ -727,6 +910,25 @@ fn corners_the_view_changes_move_and_do_not_jump() {
         piece.step(&env, FRAME, false, [0.0; 4]);
     }
     assert_eq!(shape(&piece).radii, [20.0; 4]);
+}
+
+/// Corners on their way are for a moment those of both directions. The piece keeps the one it had,
+/// or it would be drawn the other way round for a frame.
+#[test]
+fn corners_that_say_nothing_do_not_turn_a_piece_round() {
+    let mut piece = piece(0.0, [64.0, 48.0], spec(None, true));
+    piece.spec.turns = true;
+    piece.spec.radii = [20.0, 4.0, 4.0, 20.0];
+    for (laid, turned) in [
+        ([20.0, 4.0, 4.0, 20.0], false),
+        ([12.0; 4], false),
+        ([4.0, 20.0, 20.0, 4.0], true),
+        ([12.0; 4], true),
+        ([18.0, 6.0, 6.0, 18.0], false),
+    ] {
+        piece.face(laid);
+        assert_eq!(piece.turned, turned, "{laid:?}");
+    }
 }
 
 #[test]
@@ -841,4 +1043,356 @@ fn a_layout_that_has_gone_wrong_is_an_empty_place() {
             }
         }
     }
+}
+
+/// The film that [`motion::GROW`] is measured from: there within 0.2 s, back in its size within as
+/// much, a little under it once, and still soon after.
+#[test]
+fn a_press_is_quick_and_springs_back_once() {
+    let env = Air::from(&Env::default());
+    let mut piece = piece(0.0, [32.0, 32.0], spec(None, true));
+    let grown = Piece::growth(&piece.place.unwrap())[0];
+    let mut film = |held: bool| -> Vec<f32> {
+        let mut frame = || {
+            piece.step(&env, 0.001, held, [0.0; 4]);
+            let body = piece.body(None, Pull::default(), &env).unwrap();
+            (body.place.half[0] - 32.0) / grown
+        };
+        (0..800).map(|_| frame()).collect()
+    };
+    let (down, up) = (film(true), film(false));
+    let first = |seen: &[f32], past: &dyn Fn(f32) -> bool| seen.iter().position(|v| past(*v));
+    let there = first(&down, &|v| v >= 1.0).expect("it never grows");
+    let back = first(&up, &|v| v <= 0.0).expect("it never comes back");
+    assert!((100..=200).contains(&there) && (100..=200).contains(&back));
+    let least = up.iter().copied().fold(0.0, f32::min);
+    assert!((-0.25..-0.1).contains(&least), "it swings back by {least}");
+    let again = up.iter().skip(back).copied().fold(0.0, f32::max);
+    assert!(again < 0.04, "and forth by {again}");
+    assert!(up.iter().skip(600).all(|v| v.abs() < 0.02), "for long");
+}
+
+/// The side that the finger goes toward follows it, the one across from it stays, and the piece
+/// gets thinner for it. A finger that has gone far does not pull it off its place.
+#[test]
+fn a_held_piece_leans_after_the_finger() {
+    let env = Air::from(&Env::default());
+    let calm = Air::from(&Env {
+        reduced_motion: true,
+        ..Env::default()
+    });
+    let held = |to: Option<[f32; 2]>, env: &Air| {
+        let mut piece = piece(0.0, [32.0, 32.0], spec(None, true));
+        piece.touch = Some([30.0, 30.0]);
+        piece.step(env, FRAME, true, [0.0; 4]);
+        piece.touch = to;
+        for _ in 0..90 {
+            piece.step(env, FRAME, true, [0.0; 4]);
+        }
+        let place = piece.body(None, Pull::default(), env).unwrap().place;
+        for _ in 0..90 {
+            piece.step(env, FRAME, false, [0.0; 4]);
+        }
+        assert!(piece.rests(env));
+        assert_eq!(piece.touch, None, "the next press may be one of a key");
+        let after = piece.body(None, Pull::default(), env).unwrap().place;
+        assert_eq!(Some(after), piece.place);
+        place
+    };
+    let still = held(Some([30.0, 30.0]), &env);
+    assert_eq!(held(None, &env), still, "a press without a pointer leans");
+    let right = held(Some([60.0, 30.0]), &env);
+    assert!(right.high(Axis::X) > still.high(Axis::X) + 1.0, "{right:?}");
+    assert!((right.low(Axis::X) - still.low(Axis::X)).abs() < 1.0);
+    assert!(right.half[1] < still.half[1] - 0.5, "{right:?}");
+    let left = held(Some([0.0, 30.0]), &env);
+    assert!((left.low(Axis::X) + right.high(Axis::X)).abs() < 0.01);
+    let far = held(Some([9e4, 9e4]), &env);
+    let grown = Piece::growth(&far)[0];
+    assert!(far.high(Axis::X) - still.high(Axis::X) < grown, "{far:?}");
+    assert_eq!(held(Some([60.0, 30.0]), &calm).half, [32.0; 2]);
+}
+
+/// Neighbours of a pressed piece never come close to it, and are not on their way when it stands.
+#[test]
+fn neighbours_give_way_in_time() {
+    let env = Air::from(&Env::default());
+    let mut middle = piece(0.0, [64.0, 48.0], spec(None, true));
+    let mut side = piece(104.0, [32.0, 48.0], spec(None, true));
+    let give = Piece::yields_to(&side.place.unwrap(), &middle.place.unwrap());
+    for held in [true, false] {
+        for tick in 0..1000 {
+            middle.step(&env, 0.001, held, [0.0; 4]);
+            side.step(&env, 0.001, false, if held { give } else { [0.0; 4] });
+            let [middle, side] = [&middle, &side]
+                .map(|piece| piece.body(None, Pull::default(), &env).unwrap().place);
+            let gap = side.low(Axis::X) - middle.high(Axis::X);
+            assert!((6.0..10.0).contains(&gap), "{gap} after {tick} ms, {held}");
+            assert!(tick < 500 || (gap - 8.0).abs() < 0.3, "{gap} at {tick}");
+        }
+    }
+}
+
+/// The same story at the rates of four displays, and at one of a computer that is busy: at the same
+/// moment everything is at the same place, to a point.
+#[test]
+fn a_movement_is_the_same_at_any_rate() {
+    let env = Air::from(&Env::default());
+    let parent = piece(0.0, [64.0, 48.0], spec(None, true));
+    let parent = parent.as_parent(Pull::default());
+    // In thirtieths of a second, which all of them have.
+    let story = |travel: Travel, half: [f32; 2], turn: u16, rate: u16| {
+        let at = |shown| Spec {
+            travel,
+            turn: (2, 4),
+            ..spec(Some("parent"), shown)
+        };
+        let mut side = piece(170.0, half, at(false));
+        let mut seen = Vec::new();
+        for tick in 0..60 {
+            side.update(at(tick < turn || tick > turn + 7), &env);
+            side.touch = Some([f32::from(tick), 0.0]);
+            for _ in 0..rate / 30 {
+                let held = (20..24).contains(&tick);
+                side.step(&env, 1.0 / f32::from(rate), held, [0.0; 4]);
+            }
+            let body = side.body(parent.as_ref(), Pull::default(), &env);
+            let glow = body.map_or(0.0, |body| side.shape(&body, 1.0).fx[2] * 100.0);
+            let tucked = [44.0, 32.0];
+            let numbers = numbers(body, tucked);
+            seen.push((numbers, glow));
+        }
+        seen
+    };
+    for (travel, half) in [
+        (Travel::Slides, [32.0, 48.0]),
+        (Travel::Unrolls, [98.0, 24.0]),
+        (Travel::Opens, [100.0, 40.0]),
+    ] {
+        for turn in [3, 6, 11, 40] {
+            let true_one = story(travel, half, turn, 960);
+            for rate in [30, 60, 120, 240] {
+                let seen = story(travel, half, turn, rate);
+                for (tick, (now, exact)) in seen.iter().zip(&true_one).enumerate() {
+                    let apart = now.0.iter().zip(exact.0).map(|(a, b)| (a - b).abs());
+                    let apart = apart.fold((now.1 - exact.1).abs(), f32::max);
+                    assert!(
+                        apart < 1.0,
+                        "{travel:?} turned at {turn}, {rate} a second: {apart} at {tick}, \
+                         {now:?} for {exact:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The film that [`motion::EMERGE`] and [`motion::TUCK`] are measured from: in shape after 0.35 s and
+/// still after 0.5, and gone after 0.5 but for what the other piece hides.
+#[test]
+fn a_piece_comes_and_goes_at_the_pace_of_the_film() {
+    let env = Air::from(&Env::default());
+    let mut side = piece(170.0, [32.0, 48.0], spec(Some("parent"), false));
+    let mut film = |shown: bool| -> Vec<f32> {
+        side.update(spec(Some("parent"), shown), &env);
+        let mut frame = || {
+            side.step(&env, 0.001, false, [0.0; 4]);
+            side.presence.at
+        };
+        (0..1000).map(|_| frame()).collect()
+    };
+    let (out, home) = (film(true), film(false));
+    assert!((0.9..1.0).contains(&out[350]), "{} is out", out[350]);
+    assert!(out[500..].iter().all(|at| (at - 1.0).abs() < 0.03));
+    assert!((0.0..0.05).contains(&home[500]), "{} is left", home[500]);
+    let gone = home.iter().position(|at| *at <= 0.0);
+    assert!(gone.is_some_and(|gone| gone < 750), "gone after {gone:?}");
+}
+
+/// The light of a press comes at once and goes out slowly, as in the film: it is seen 0.1 s after
+/// the release and not after 0.4.
+#[test]
+fn the_light_of_a_press_fades() {
+    let env = Air::from(&Env::default());
+    let mut piece = piece(0.0, [32.0, 32.0], spec(None, true));
+    let mut after = |held: bool, time: u16| {
+        for _ in 0..time {
+            piece.step(&env, 0.001, held, [0.0; 4]);
+        }
+        piece.glow.at / env.glow
+    };
+    assert!(after(true, 150) > 0.95);
+    let (soon, late) = (after(false, 100), after(false, 300));
+    assert!(soon > 0.3 && late < 0.02, "{soon} and then {late}");
+}
+
+/// A piece that waits behind another is as far to its side as that one is, also while a finger
+/// draws the other one over.
+#[test]
+fn a_piece_stays_hidden_behind_one_that_leans() {
+    let env = Air::from(&Env::default());
+    let mut front = piece(0.0, [48.0, 48.0], spec(None, true));
+    let mut side = piece(104.0, [32.0, 48.0], spec(Some("front"), true));
+    side.presence.at = 0.001;
+    for to in [-200.0, 200.0] {
+        front.touch = Some([48.0, 48.0]);
+        front.step(&env, FRAME, true, [0.0; 4]);
+        front.touch = Some([to, 48.0]);
+        for _ in 0..90 {
+            front.step(&env, FRAME, true, [0.0; 4]);
+        }
+        let parent = front.as_parent(Pull::default()).unwrap();
+        assert!(parent.now.centre[0].abs() > 2.0, "it does not lean");
+        let body = side.body(Some(&parent), Pull::default(), &env).unwrap();
+        let sticks = body.place.high(Axis::X) - parent.now.high(Axis::X);
+        assert!(sticks < 0.5, "it sticks out by {sticks}");
+        for _ in 0..90 {
+            front.step(&env, FRAME, false, [0.0; 4]);
+        }
+    }
+}
+
+/// How far the outline of all of `bodies` reaches up from `y` at `x`, and 0 where there is none.
+fn height(bodies: &[shape::Body], along: Axis, at: [f32; 2]) -> f32 {
+    let inside = |up: f32| {
+        let mut p = at;
+        along.other().set(&mut p, along.other().of(at) + up);
+        shape::union(p, bodies).is_some_and(|field| field.distance < 0.0)
+    };
+    (0..100_u16)
+        .map(f32::from)
+        .find(|up| !inside(*up))
+        .unwrap_or(100.0)
+}
+
+/// The neck between two bodies that touch: how thick it is at its thinnest, and by how much that is
+/// less than the thinner of the two beside it. Both from the middle to one side.
+fn neck(bodies: &[shape::Body], along: Axis) -> [f32; 2] {
+    let [from, to] = [bodies[0].centre, bodies[1].centre];
+    let row: Vec<f32> = (0..=40_u16)
+        .map(|at| f32::from(at) / 40.0)
+        .map(|t| {
+            height(
+                bodies,
+                along,
+                [lerp(from[0], to[0], t), lerp(from[1], to[1], t)],
+            )
+        })
+        .collect();
+    let mut best = [row[0], 0.0];
+    for (at, here) in row.iter().enumerate() {
+        let most = |side: &[f32]| side.iter().copied().fold(0.0, f32::max);
+        let deep = most(&row[..=at]).min(most(&row[at..])) - here;
+        if deep > best[1] {
+            best = [*here, deep];
+        }
+    }
+    best
+}
+
+/// How many frames two bodies are one with a neck: it is thinner than both, or bridges a gap.
+fn necks(film: &[Vec<shape::Body>], along: Axis) -> usize {
+    let has = |bodies: &&Vec<shape::Body>| {
+        let [side, front] = &bodies[..] else {
+            return false;
+        };
+        let away = along.of(side.centre) - along.of(front.centre);
+        let gap = away.abs() - along.of(side.half) - along.of(front.half);
+        let [thick, deep] = neck(bodies, along);
+        thick >= 1.0 && (deep >= 3.0 || gap > 0.5)
+    };
+    film.iter().filter(has).count()
+}
+
+/// Pieces part and join like drops: with a neck that is seen for a tenth of a second and more, both
+/// ways and in every kind of movement.
+#[test]
+fn a_neck_is_seen_when_pieces_part_and_join() {
+    let slides = (false, Travel::Slides);
+    let toast = (true, Travel::Slides);
+    let action = (true, Travel::Unrolls);
+    let row = (false, Travel::Unrolls);
+    let menu = (false, Travel::Opens);
+    for (name, parent, away, half, (quick, travel), along, least) in [
+        (
+            "button",
+            [64.0, 48.0],
+            104.0,
+            [32.0, 48.0],
+            slides,
+            Axis::X,
+            7,
+        ),
+        // One this wide soon lies on what it goes back to.
+        (
+            "snackbar",
+            [28.0; 2],
+            64.0,
+            [140.0, 24.0],
+            toast,
+            Axis::Y,
+            6,
+        ),
+        // Home it is a small ball at the end, on a neck as wide as itself.
+        ("action", [28.0; 2], 64.0, [65.0, 28.0], action, Axis::Y, 7),
+        ("row", [24.0; 2], 134.0, [98.0, 24.0], row, Axis::X, 7),
+        ("menu", [24.0; 2], 156.0, [124.0, 100.0], menu, Axis::X, 7),
+        (
+            "menu below",
+            [24.0; 2],
+            132.0,
+            [90.0, 100.0],
+            menu,
+            Axis::Y,
+            7,
+        ),
+    ] {
+        for shown in [true, false] {
+            let from = Spec {
+                travel,
+                quick,
+                ..spec(Some("parent"), !shown)
+            };
+            let mut side = piece(0.0, half, from);
+            let mut centre = [0.0, 48.0];
+            let there = along.of(centre) + away;
+            along.set(&mut centre, there);
+            side.settle(Some(Area { centre, half }));
+            let film = frames(piece(0.0, parent, spec(None, true)), vec![side], false);
+            let count = necks(&film, along);
+            assert!(count >= least, "{name}, out {shown}: {count} frames");
+        }
+    }
+}
+
+/// Words stand 16 points inside the ends of a message (Material 3), so while they are seen it may
+/// not be shorter than that, also where it comes out of something smaller.
+#[test]
+fn a_message_covers_its_words_while_they_are_seen() {
+    let env = Air::from(&Env::default());
+    let front = piece(0.0, [84.0, 32.0], spec(None, true));
+    let front = front.as_parent(Pull::default());
+    let at = |shown| Spec {
+        quick: true,
+        ..spec(Some("front"), shown)
+    };
+    let mut message = piece(0.0, [124.0, 24.0], at(false));
+    message.settle(Some(Area {
+        centre: [0.0, -16.0],
+        half: [124.0, 24.0],
+    }));
+    let mut seen = 0;
+    for shown in [true, false] {
+        message.update(at(shown), &env);
+        for frame in 0..60 {
+            message.step(&env, FRAME, false, [0.0; 4]);
+            let body = message.body(front.as_ref(), Pull::default(), &env);
+            if let Some(body) = body.filter(|body| (0.1..0.99).contains(&body.content)) {
+                seen += 1;
+                let less = 124.0 - body.place.half[0];
+                assert!(less < 16.0, "out {shown}, {frame}: {less} too short");
+            }
+        }
+    }
+    assert!(seen > 4, "{seen}");
 }
