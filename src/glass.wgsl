@@ -492,14 +492,43 @@ fn colour_of(s: vec4<f32>) -> vec3<f32> {
     return s.rgb / max(s.a, 1e-3);
 }
 
-// The page: `fine` of it in all its pixels and the rest in half of them, and `softness` of frost.
-fn behind(p: vec2<f32>, softness: f32, fine: f32) -> vec4<f32> {
-    if (softness >= 0.999) { return look_up(frost, p, g.frosted); }
-    var s = vec4(0.0);
-    if (fine < 0.999) { s = look_up(sharp, p, 0.5); }
-    if (fine > 0.001) { s = mix(s, exactly(p), fine); }
-    if (softness <= 0.001) { return s; }
-    return mix(s, look_up(frost, p, g.frosted), softness);
+// The page at a place where `half` is what it looks like in half of its pixels, with `fine` of all.
+fn clearer(half: vec4<f32>, p: vec2<f32>, fine: f32) -> vec4<f32> {
+    if (fine <= 0.001) { return half; }
+    return mix(half, exactly(p), fine);
+}
+
+// Light, and for each colour how much of anything was there.
+struct Light {
+    rgb: vec3<f32>,
+    a: vec3<f32>,
+}
+
+// The mean of the page along the way from `far` before `p` to `far` behind it, or of its frost. Read
+// at `steps` places to each side of the middle. `apart` of it is red before and blue behind.
+fn swept(p: vec2<f32>, far: vec2<f32>, apart: f32, steps: i32, fine: f32, frosted: bool) -> Light {
+    // With few places the outermost would count for too much, so they lie nearer: the picture is as
+    // wide with any number of them.
+    var spread = array(0.0, 0.896, 0.952, 0.98, 1.0);
+    var sum = vec3(0.0);
+    var all = vec3(0.0);
+    var weight = vec3(0.0);
+    for (var i = -steps; i <= steps; i++) {
+        let t = f32(i) / f32(max(steps, 1));
+        let even = 1.0 - 0.75 * abs(t);
+        let w = mix(vec3(even), vec3(max(0.0, 0.62 - t), even, max(0.0, 0.62 + t)), apart);
+        let at = p - far * t * spread[steps];
+        var s = vec4(0.0);
+        if (frosted) {
+            s = look_up(frost, at, g.frosted);
+        } else {
+            s = clearer(look_up(sharp, at, 0.5), at, fine);
+        }
+        sum += s.rgb * w;
+        all += s.a * w;
+        weight += w;
+    }
+    return Light(sum / weight, all / weight);
 }
 
 // How far toward the middle frosted glass takes the picture from, `inside` pixels from the edge.
@@ -548,6 +577,45 @@ fn shift_at(inside: f32, m: Matter) -> f32 {
 // From a pixel to the one behind the glass that it shows.
 fn pull(f: Field, m: Matter) -> vec2<f32> {
     return -f.n * shift_at(max(-f.d, 0.0), m);
+}
+
+// The page as a pixel of the glass shows it: soft, and bent toward the rim. `here` is what lies right
+// behind.
+fn through(p: vec2<f32>, here: vec4<f32>, f: Field, m: Matter) -> vec3<f32> {
+    let inside = max(-f.d, 0.0);
+    let u = clamp(1.0 - inside / shoulder(m), 0.0, 1.0);
+    let bent = u > 0.02 && g.lens > 0.0;
+    let turn = smoothstep(0.0, 0.85, u);
+    // Frosted glass is mostly frost at the rim: the lens stretches the picture there, and fine lines
+    // would streak. Liquid glass squeezes it, and takes the mean over what a pixel covers instead.
+    let softness = mix(m.more.z, mix(0.75, m.more.z, liquid()), turn * g.lens);
+    // Where the lens squeezes the page, half of its pixels are enough.
+    let fine = m.fine * (1.0 - turn);
+    if (!bent) {
+        let clear = clearer(here, p, fine);
+        if (softness <= 0.001) { return colour_of(clear); }
+        return colour_of(mix(clear, look_up(frost, p, g.frosted), softness));
+    }
+    let shift = shift_at(inside, m) * g.lens;
+    // What this pixel covers of the picture, along the bend.
+    let wide = abs(shift_at(inside + 0.5, m) - shift_at(max(inside - 0.5, 0.0), m)) * g.lens;
+    // Red bends least. In Apple's glass that shows on clear pieces only, and there faintly.
+    let fan = shift * mix(0.07, 0.05 * m.fx.w, liquid());
+    // Only what the colours are apart may part them. What a pixel covers it covers in each.
+    let far = fan + wide * 0.6;
+    let apart = fan / max(far, 1e-4);
+    let from = p - f.n * shift;
+    // A read for every pixel that is covered is as good as any more, and of the frost, which has no
+    // detail, three are. In the outermost row, where a pixel covers the most, nine have to do.
+    var light = Light(vec3(0.0), vec3(0.0));
+    if (softness < 0.999) {
+        light = swept(from, f.n * far, apart, clamp(i32(ceil(far - 0.25)), 0, 4), fine, false);
+    }
+    if (softness > 0.001) {
+        let soft = swept(from, f.n * far, apart, clamp(i32(ceil(far - 1.0)), 0, 1), 0.0, true);
+        light = Light(mix(light.rgb, soft.rgb, softness), mix(light.a, soft.a, softness));
+    }
+    return light.rgb / max(light.a, vec3(1e-3));
 }
 
 // Strengthens colour. Cut off at the ends a sky blue would turn into a teal, so liquid glass, which
@@ -619,7 +687,8 @@ fn noise(p: vec2<f32>) -> f32 {
     if (clip <= 0.0) { discard; }
     // Glass shows what is behind it, and where nothing is it is not to be seen, nor its shadow. A
     // window is opaque; the surface a page is painted on while it fades need not be.
-    let there = look_up(sharp, p, 0.5).a;
+    let here = look_up(sharp, p, 0.5);
+    let there = here.a;
     if (there <= 0.0) { discard; }
     let m = matter(p);
     let presence = m.fx.y;
@@ -656,41 +725,10 @@ fn noise(p: vec2<f32>) -> f32 {
         return vec4(0.0, 0.0, 0.0, shade * clip * there);
     }
 
-    // The lens. Its depth follows the size of the piece.
     let inside = max(-f.d, 0.0);
     let depth = shoulder(m);
     let liquid = liquid();
-    let u = clamp(1.0 - inside / depth, 0.0, 1.0);
-    let turn = smoothstep(0.0, 0.85, u);
-    // Frosted glass is mostly frost at the rim: the lens stretches the picture there, and fine lines
-    // would streak. Liquid glass squeezes it, and takes the mean over what a pixel covers instead.
-    let softness = mix(m.more.z, mix(0.75, m.more.z, liquid), turn * g.lens);
-    // Where the lens squeezes the page, half of its pixels are enough.
-    let fine = m.fine * (1.0 - turn);
-    var c = vec3(0.0);
-    if (u <= 0.02 || g.lens <= 0.0) {
-        c = colour_of(behind(p, softness, fine));
-    } else {
-        let shift = shift_at(inside, m) * g.lens;
-        // What this pixel covers of the picture, along the bend.
-        let wide = abs(shift_at(inside + 0.5, m) - shift_at(max(inside - 0.5, 0.0), m)) * g.lens;
-        // Red bends least. In Apple's glass that shows on clear pieces only, and there faintly.
-        let fan = shift * mix(0.07, 0.05 * m.fx.w, liquid);
-        // Only what the colours are apart may part them. What a pixel covers it covers in each.
-        let foot = wide * 0.6;
-        let apart = fan / max(fan + foot, 1e-4);
-        var sum = vec3(0.0);
-        var all = vec3(0.0);
-        for (var i = 0; i < 9; i++) {
-            let t = (f32(i) - 4.0) / 4.0;
-            let even = 1.0 - 0.75 * abs(t);
-            let w = mix(vec3(even), vec3(max(0.0, 0.62 - t), even, max(0.0, 0.62 + t)), apart);
-            let s = behind(p - f.n * (shift + t * (fan + foot)), softness, fine);
-            sum += s.rgb * w;
-            all += s.a * w;
-        }
-        c = sum / max(all, vec3(1e-3));
-    }
+    var e = encode(through(p, here, f, m));
 
     // The material, on encoded values: strengthen colour, move brightness to the tone's side, lay
     // the tone over it. At the shoulder, where nothing is written, more of the picture shows.
@@ -698,7 +736,6 @@ fn noise(p: vec2<f32>) -> f32 {
     let against = max(drowned, (1.0 - bright) * pale);
     let brim = clamp(1.0 - inside / (depth * (1.0 - 0.3 * liquid - 0.1 * beyond())), 0.0, 1.0);
     let open = 1.0 - mix(0.34, 0.5, liquid) * brim * brim * g.lens * (1.0 - m.fx.w) * (1.0 - mix(0.6, 0.92, liquid) * against);
-    var e = encode(c);
     let grey = dot(e, vec3(0.2126, 0.7152, 0.0722));
     e = strengthen(e, grey, mix(1.0, m.chroma, presence));
     // Clear glass takes brightness from bright content only. `Look::extremes` has the same numbers.
