@@ -110,20 +110,68 @@ fn glass_without_a_card_looks_like_glass_with_one() {
                     return;
                 };
                 rig.arrive();
-                let card = rig.picture();
-                let own = without_card(&mut rig);
-                for y in 0..card.height {
-                    for x in 0..card.width {
-                        let (a, b) = (card.pixel(x, y), own.pixel(x, y));
-                        assert!(
-                            a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 3),
-                            "{which} glass of strength {strength} on a {page} page at {scale}: \
-                             {a:?} with a card and {b:?} without one at {x}, {y}"
-                        );
-                    }
-                }
+                let name = format!("{which} glass of strength {strength} on a {page} page");
+                like_the_card(&mut rig, &name);
             }
         }
+    }
+}
+
+fn like_the_card(rig: &mut Rig, name: &str) {
+    let card = rig.picture();
+    let own = without_card(rig);
+    for y in 0..card.height {
+        for x in 0..card.width {
+            let (a, b) = (card.pixel(x, y), own.pixel(x, y));
+            assert!(
+                a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 3),
+                "{name} at {}: {a:?} with a card and {b:?} without one at {x}, {y}",
+                rig.scale
+            );
+        }
+    }
+}
+
+/// Two pieces far apart in a box that cuts them off: on page 0 at round corners, on page 1 it fades
+/// out. Behind the second one the window is half there.
+fn cut(state: &State) -> El {
+    let mut group = state.glass.group("cut");
+    let mut place = |key: &str, x: f32, y: f32| {
+        let piece = group.piece(key, state.quiet).size(90.0, 44.0).radius(14.0);
+        piece.el().absolute(x, y)
+    };
+    let pieces = [place("above", 10.3, -8.0), place("below", 170.0, 90.4)];
+    let whole = rune::el().w_full().h_full().children(pieces);
+    let glass = group.el(whole).absolute(0.0, 0.0).w_full().h_full();
+    let hole = rune::el().size(250.0, 170.0).child(glass);
+    let hole = if state.page == 0 {
+        hole.clip_rounded(30.0)
+    } else {
+        hole.clip_fade(30.0, 0.0, 30.0, 0.0)
+    };
+    let part = |x: f32, width: f32, colour: Color| {
+        let part = rune::el().absolute(x, 0.0).size(width, SIZE.1);
+        part.fill(colour)
+    };
+    rune::el()
+        .w_full()
+        .h_full()
+        .child(part(0.0, 140.0, Color::srgb(0x0030_5a9c)))
+        .child(part(140.0, 220.0, Color::srgb(0x00c0_8030).alpha(0.5)))
+        .child(hole.absolute(12.0, 14.0))
+}
+
+#[test]
+fn glass_that_is_cut_off_looks_the_same_without_a_card() {
+    for (page, scale) in [(0, 1.0), (1, 1.0), (0, 1.5)] {
+        let Some(mut rig) = Rig::new(SIZE, scale, |s| {
+            (s.view, s.page) = (cut, page);
+            s.quiet = Glass::regular(grey(0.97), grey(0.09));
+        }) else {
+            return;
+        };
+        rig.arrive();
+        like_the_card(&mut rig, &format!("glass cut off on page {page}"));
     }
 }
 
