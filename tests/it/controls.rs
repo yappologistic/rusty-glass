@@ -1003,3 +1003,45 @@ fn a_bar_leaves_the_same_room_at_both_ends() {
     });
     assert!((ends[0] - ends[1]).abs() < 0.6, "{ends:?}");
 }
+
+/// A colour says the same on every button of glass, whatever stands on it and lies behind it.
+#[test]
+fn a_symbol_and_words_stand_on_the_same_colour() {
+    fn view(state: &State) -> El {
+        let scheme = scheme(state);
+        let mut group = state.glass.group("colours");
+        let sign = IconButton::new(&scheme, "sign", &SIGN, "Sign")
+            .color(Role::Primary)
+            .on_press(note(""));
+        let words = Button::new(&scheme, "words", "Words")
+            .color(Role::Primary)
+            .on_press(note(""));
+        let fab = Fab::new(&scheme, "fab", &SIGN, "New")
+            .color(Role::Primary)
+            .on_press(note(""));
+        let row = rune::row()
+            .gap(24.0)
+            .items_center()
+            .child(sign.el(&mut group))
+            .child(words.el(&mut group))
+            .child(fab.el(&mut group));
+        page(group.el(row))
+    }
+    for view in [
+        (|state| view(state).fill(Color::WHITE)) as fn(&State) -> El,
+        |state| view(state).fill(Color::BLACK),
+    ] {
+        for round in [0, 1] {
+            let Some(mut rig) = rig(view, |state| state.round = round) else {
+                return;
+            };
+            let picture = rig.picture();
+            let [sign, words, fab] = ["Sign", "Words", "New"].map(|name| {
+                let [x, y, w, h] = rect(&rig, "button", name);
+                picture.at(x + w * 0.5, y + h * 0.27)
+            });
+            assert!(near(sign, words, 8), "{sign:?} {words:?} {round}");
+            assert!(near(fab, words, 8), "{fab:?} {words:?} {round}");
+        }
+    }
+}
