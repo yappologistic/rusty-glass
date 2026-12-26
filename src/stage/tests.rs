@@ -869,6 +869,47 @@ fn one_that_is_still_out_keeps_the_row_open() {
     }
 }
 
+/// What comes out first goes back last, so that no piece goes home through another.
+#[test]
+fn the_last_one_out_goes_back_first() {
+    let stage = Stage::new();
+    let mut window = row((0..4).map(plain).collect());
+    for (index, piece) in window.groups[0].1[1..].iter_mut().enumerate() {
+        piece.behind = Some("p0".to_owned());
+        piece.turn = (index, 3);
+        piece.shown = false;
+    }
+    let _elements = window.view(&stage);
+    window.rest(&stage, "a row that is away");
+    for shown in [true, false] {
+        for piece in &mut window.groups[0].1[1..] {
+            piece.shown = shown;
+        }
+        let _elements = window.view(&stage);
+        let places = || -> Vec<f32> {
+            let inner = stage.0.borrow();
+            let mut pieces: Vec<_> = inner.groups[0].pieces.iter().collect();
+            pieces.sort_by_key(|p| p.id);
+            let away = pieces.iter().skip(1);
+            away.map(|p| p.lives.offset.get()[0]).collect()
+        };
+        let start = places();
+        let mut began = Vec::new();
+        for _ in 0..30 {
+            window.frame(&stage, FRAME / 4.0);
+            let now = places();
+            for (at, (now, start)) in now.iter().zip(&start).enumerate() {
+                if now.to_bits() != start.to_bits() && !began.contains(&at) {
+                    began.push(at);
+                }
+            }
+        }
+        let wanted = if shown { [0, 1, 2] } else { [2, 1, 0] };
+        assert_eq!(began, wanted, "shown: {shown}");
+        window.rest(&stage, "a row on its way");
+    }
+}
+
 /// Of a piece that is written twice the first place counts.
 #[test]
 fn a_piece_written_twice_lies_where_it_was_first() {
