@@ -153,6 +153,41 @@ fn the_shadow_over_words_is_as_deep_without_a_card() {
     }
 }
 
+/// Glass over fine lines that lie under its right half alone, on a card. On page 1 the card fades,
+/// so it is painted on a surface of its own that begins inside the window.
+fn card(state: &State) -> El {
+    let lines = (0..24_u8).map(|line| {
+        let line = rune::el().absolute(134.0 + f32::from(line) * 4.0, 40.0);
+        line.size(2.0, 60.0).fill(Color::BLACK)
+    });
+    let mut group = state.glass.group("one");
+    let glass = group.piece("one", state.quiet).size(200.0, 100.0);
+    let glass = glass.radius(28.0).el();
+    let glass = group.el(rune::row().child(glass));
+    let card = rune::el().absolute(100.0, 50.0).size(260.0, 170.0);
+    let card = card.fill(grey(0.9)).children(lines);
+    let card = card.child(glass.absolute(30.0, 20.0));
+    let card = card.opacity([1.0, 0.9][state.page % 2]);
+    rune::el().w_full().h_full().fill(grey(0.9)).child(card)
+}
+
+/// The glass looks for words where they are, also on a card that fades.
+#[test]
+fn the_shadow_over_words_is_as_deep_on_a_card_that_fades() {
+    for scale in [1.0, 2.0] {
+        let shadow = |page: usize| {
+            let mut rig = Rig::new((400.0, 260.0), scale, |s| (s.view, s.page) = (card, page))?;
+            rig.arrive();
+            let picture = rig.picture();
+            Some(picture.level(4.0, 4.0) - picture.level(230.0, 174.0))
+        };
+        let (Some(whole), Some(faded)) = (shadow(0), shadow(1)) else {
+            return;
+        };
+        assert!(whole > 10.0 && faded > 0.8 * whole, "{whole} and {faded}");
+    }
+}
+
 fn like_the_card(rig: &mut Rig, name: &str) {
     let card = rig.picture();
     let own = without_card(rig);

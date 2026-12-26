@@ -83,7 +83,7 @@ const BUSY: f32 = 0.09;
 
 // Encoded brightness of one pixel of the page.
 fn level_of(p: vec2<f32>) -> f32 {
-    let at = clamp(floor(p), g.copied.xy, g.copied.zw - 1.0) - g.origin;
+    let at = clamp(floor(p), g.copied.xy, g.copied.zw - 1.0);
     let c = textureLoad(page, vec2<i32>(at), 0).rgb;
     return dot(select(encode(c), c, g.encoded > 0.5), vec3(0.2126, 0.7152, 0.0722));
 }
