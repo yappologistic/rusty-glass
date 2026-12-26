@@ -573,9 +573,19 @@ impl<'a> IconButton<'a> {
         match self.part {
             Some([_, size]) => rune::icon(icon, size)
                 .rotate(if self.turned { PI } else { 0.0 })
-                .rotate_motion(MotionScheme::EXPRESSIVE.fast_spatial),
+                .rotate_motion(MotionScheme::EXPRESSIVE.fast_spatial)
+                .frame_motion(MotionScheme::EXPRESSIVE.fast_spatial),
             None => rune::icon(icon, size),
         }
+    }
+
+    /// `icon`, which has its ink, where it looks centred.
+    fn centred(sides: Option<[f32; 2]>, icon: El) -> El {
+        let Some(sides) = sides else {
+            return icon;
+        };
+        let off = 2.0 * optical(sides);
+        rune::row().pl(off.max(0.0)).pr((-off).max(0.0)).child(icon)
     }
 
     /// How wide it is, without the room of its target.
@@ -599,7 +609,9 @@ impl<'a> IconButton<'a> {
         let (width, height) = (self.across(), self.common.size.height());
         // Both parts of a split button are of one glass.
         let piece = (self.common.piece(group, self.part.is_some())).size(width, height);
-        reach(piece.inked(self.icon()), [width, height], |button| {
+        let ink = piece.ink();
+        let icon = Self::centred(self.common.sides, self.icon().live_text_color(&ink));
+        reach(piece.child(icon), [width, height], |button| {
             self.common.describe(button).help(&*self.common.label)
         })
     }
@@ -607,10 +619,12 @@ impl<'a> IconButton<'a> {
     /// The button on a piece of glass, in the way of an ordinary Material button.
     #[must_use = "an element is there only where the view lays it out"]
     pub fn on(self, ground: &Ground<'_>) -> El {
-        let (icon, width) = (self.icon(), self.across());
+        let (icon, width, sides) = (self.icon(), self.across(), self.common.sides);
         let label = self.common.label.clone();
         self.common
-            .on(ground, width, |ink| ink.paint(icon))
+            .on(ground, width, move |ink| {
+                Self::centred(sides, ink.paint(icon))
+            })
             .help(label)
     }
 }
@@ -641,6 +655,8 @@ impl<'a> IconButton<'a> {
 pub struct Button<'a> {
     common: Common<'a>,
     icon: Option<&'static Icon>,
+    /// Room at its end, for one that is a part of something.
+    end: Option<f32>,
 }
 
 common!(Button);
@@ -651,6 +667,7 @@ impl<'a> Button<'a> {
         Self {
             common: Common::new(scheme, key, label.into()),
             icon: None,
+            end: None,
         }
     }
 
@@ -662,10 +679,18 @@ impl<'a> Button<'a> {
     }
 
     /// The first part of a [`SplitButton`](super::SplitButton), with corners at the start and
-    /// the end.
-    pub(super) fn part(mut self, sides: [f32; 2]) -> Self {
+    /// the end, and `end` points between its words and the second part.
+    pub(super) fn part(mut self, sides: [f32; 2], end: f32) -> Self {
         self.common.sides = Some(sides);
+        self.end = Some(end);
         self
+    }
+
+    /// Room before what stands on it and after.
+    fn ends(&self) -> [f32; 2] {
+        let start = self.common.size.numbers().ends;
+        let off = self.common.sides.map_or(0.0, optical);
+        [start + off, self.end.unwrap_or(start) - off]
     }
 
     /// An ink of its own for one that lies on glass and has no colour.
@@ -680,9 +705,9 @@ impl<'a> Button<'a> {
         let height = self.common.size.height();
         let piece = self.common.piece(group, true);
         let ink = piece.ink();
-        let content = content(self.icon, &self.common.label, self.common.size, |el| {
-            el.live_text_color(&ink)
-        });
+        let ends = self.ends();
+        let (icon, label, size) = (self.icon, &self.common.label, self.common.size);
+        let content = content(icon, label, size, ends, |el| el.live_text_color(&ink));
         reach(piece.child(content), [0.0, height], |button| {
             let button = button.h(height).min_w(super::TARGET).shrink();
             self.common.describe(button)
@@ -694,21 +719,35 @@ impl<'a> Button<'a> {
     #[must_use = "an element is there only where the view lays it out"]
     pub fn on(self, ground: &Ground<'_>) -> El {
         let (icon, words, size) = (self.icon, self.common.label.clone(), self.common.size);
+        let ends = self.ends();
         self.common.on(ground, 0.0, move |ink| {
-            content(icon, &words, size, |el| ink.paint(el))
+            content(icon, &words, size, ends, |el| ink.paint(el))
         })
     }
 }
 
-/// What stands on a button with words.
-fn content(icon: Option<&'static Icon>, words: &str, size: Size, ink: impl Fn(El) -> El) -> El {
+/// How far toward its end what stands between two different `sides` looks centred: away from the
+/// rounder one (`HorizontalCenterOptically.kt`, `CenterOpticallyCoefficient`).
+fn optical([start, end]: [f32; 2]) -> f32 {
+    0.11 * (start - end)
+}
+
+/// What stands on a button with words, with room before it and after.
+fn content(
+    icon: Option<&'static Icon>,
+    words: &str,
+    size: Size,
+    [before, after]: [f32; 2],
+    ink: impl Fn(El) -> El,
+) -> El {
     let numbers = size.numbers();
     let [_, side] = numbers.icon;
     rune::row()
         .shrink()
         .items_center()
         .gap(numbers.gap)
-        .px(numbers.ends)
+        .pl(before)
+        .pr(after)
         .children(icon.map(|icon| ink(rune::icon(icon, side))))
         // Where a button gets less room than it asks for, its words end with dots.
         .child(ink(rune::text(words.to_owned())

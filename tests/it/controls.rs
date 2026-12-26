@@ -9,7 +9,7 @@ use rusty_glass::material3::{Role, Seed};
 
 use crate::components::{SIGN, click, click_at, focused, key, log, note, page, rect, rig, scheme};
 use crate::history::Bare;
-use crate::rig::{Rig, State, contrast, near};
+use crate::rig::{Picture, Rig, State, contrast, near};
 
 /// How much more blue than green there is: the scheme of these tests is violet.
 fn violet([_, g, b]: [u8; 3]) -> i32 {
@@ -209,7 +209,7 @@ fn a_slider_shows_its_steps_and_who_holds_it() {
     let track = picture.colour(x + 30.0, line);
     assert_eq!(track, picture.colour(x + 70.0, line));
     // The handle is 4 wide, and 2 while the keyboard has it, with a ring around it.
-    let dark = |picture: &crate::rig::Picture, at: f32| {
+    let dark = |picture: &Picture, at: f32| {
         contrast(
             picture.colour(x + 100.0 + at, y + 12.0),
             picture.colour(x + 30.0, y + 12.0),
@@ -816,6 +816,25 @@ fn a_finger_scrolls_past_a_slider_and_moves_it_only_along() {
     }
 }
 
+/// Middle of what in `rect` has nearly the strongest contrast to `ground` there is, and that
+/// contrast.
+fn mark(picture: &Picture, [x, y, w, h]: [f32; 4], ground: Color) -> ([f32; 2], f32) {
+    let steps = |length: f32| {
+        std::iter::successors(Some(0.25_f32), |at| Some(at + 0.5))
+            .take_while(move |at| *at < length)
+    };
+    let points: Vec<([f32; 2], f32)> = steps(w)
+        .flat_map(|dx| steps(h).map(move |dy| [x + dx, y + dy]))
+        .map(|at| (at, contrast(picture.colour(at[0], at[1]), ground)))
+        .collect();
+    let best = points.iter().map(|(_, seen)| *seen).fold(0.0, f32::max);
+    let strong = points.iter().filter(|(_, seen)| *seen > best * 0.8);
+    let (sum, count) = strong.fold(([0.0; 2], 0.0), |([a, b], n), ([x, y], _)| {
+        ([a + x, b + y], n + 1.0)
+    });
+    (sum.map(|v| v / count), best)
+}
+
 #[test]
 fn a_slider_and_a_switch_that_cannot_be_used_have_no_colour() {
     let view = |state: &State| {
@@ -849,6 +868,42 @@ fn a_slider_and_a_switch_that_cannot_be_used_have_no_colour() {
             let on = picture.at(x + 10.0, y + h * 0.5);
             for colour in [track, on] {
                 assert_eq!(violet(colour) < 18, out, "{colour:?}, {round}");
+            }
+        }
+    }
+}
+
+/// The arrow has the ink of the words beside it, and stands off the middle, away from the round
+/// end. While the menu is open that part is round on both sides, and the arrow is in the middle.
+#[test]
+fn the_arrow_of_a_split_button_is_in_ink_and_looks_centred() {
+    for (toward, view) in [
+        (-1.0, split as fn(&State) -> El),
+        (1.0, |state| split(state).dir(Direction::Rtl)),
+    ] {
+        for round in [0, 1] {
+            let Some(mut rig) = rig(view, |state| {
+                state.page = 4;
+                state.round = round;
+            }) else {
+                return;
+            };
+            // While the menu is open the button is out of reach, and its place is the same.
+            let [words, part] =
+                ["Send", "More ways to send"].map(|name| rect(&rig, "button", name));
+            for open in [false, true] {
+                rig.stepper.update(move |state, _| state.out = open);
+                rig.settle();
+                let picture = rig.picture();
+                let inner = |[x, y, w, h]: [f32; 4]| [x + w * 0.2, y + h * 0.25, w * 0.6, h * 0.5];
+                let ground = picture.colour(part[0] + part[2] * 0.5, part[1] + part[3] * 0.2);
+                let (_, said) = mark(&picture, inner(words), ground);
+                let (at, seen) = mark(&picture, inner(part), ground);
+                assert!(seen > said * 0.85, "{seen} beside {said}, {round} {open}");
+                // `ExtraLarge` has corners of 12 and 68.
+                let off = if open { 0.0 } else { toward * 0.11 * 56.0 };
+                let from = at[0] - part[0] - part[2] * 0.5;
+                assert!((from - off).abs() < 0.8, "{from} and not {off}, {round}");
             }
         }
     }
