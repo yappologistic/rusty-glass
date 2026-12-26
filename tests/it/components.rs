@@ -684,6 +684,51 @@ fn nothing_travels_where_motion_is_reduced() {
     }
 }
 
+/// The arrow of a split button turns round as its menu opens, and with reduced motion it has turned.
+#[test]
+fn an_arrow_turns_unless_the_app_asks_for_less_motion() {
+    for reduced_motion in [false, true] {
+        let Some(mut rig) = rig(crate::controls::split, |state| {
+            state.page = 2;
+            state.env = Some(Env {
+                reduced_motion,
+                ..Env::default()
+            });
+        }) else {
+            return;
+        };
+        let [x, y, w, h] = rect(&rig, "button", "More ways to send");
+        click(&mut rig, "button", "More ways to send");
+        let mut film = vec![];
+        for _ in 0..8 {
+            rig.frames(1);
+            film.push(rig.picture());
+        }
+        rig.settle();
+        let rest = rig.picture();
+        // Pixels of the arrow that are not where they come to rest.
+        let apart = |picture: &Picture| {
+            let (mut count, (x, y)) = (0_u32, (x + w * 0.5, y + h * 0.5));
+            for down in -8..=8_i16 {
+                for along in -8..=8_i16 {
+                    let at = (x + f32::from(along), y + f32::from(down));
+                    let pair = [picture, &rest].map(|p| p.level(at.0, at.1));
+                    count += u32::from((pair[0] - pair[1]).abs() > 60.0);
+                }
+            }
+            count
+        };
+        // The first frames hear of the click.
+        let most = film.iter().skip(2).map(apart).max().unwrap();
+        assert_eq!(
+            most > 0,
+            !reduced_motion,
+            "{:?}, {reduced_motion}",
+            film.iter().map(apart).collect::<Vec<_>>()
+        );
+    }
+}
+
 #[test]
 fn a_place_answers_the_pointer_before_it_is_pressed() {
     for round in [0, 1] {
