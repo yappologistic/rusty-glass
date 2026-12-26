@@ -4,6 +4,7 @@ use std::fmt;
 
 use rune::{El, HasPopup, Icon, IntoPressHandler, TextStyle, Tx, TxHandler};
 
+use super::ground::coloured;
 use super::menu::{Choose, chooser, home};
 use crate::Group;
 use crate::material3::{Role, Scheme, shape, type_scale};
@@ -195,9 +196,8 @@ impl<'a> Fab<'a> {
     #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, group: &mut Group) -> El {
         let numbers = self.size.numbers();
-        let fill = self.scheme.fill(self.color);
         let mut piece = group
-            .piece(&self.key, fill.glass().prominent())
+            .piece(&self.key, coloured(self.scheme, self.color))
             .radius(numbers.corner)
             .label(&*self.label)
             .shown(self.shown);
@@ -345,7 +345,7 @@ impl<'a> FabMenu<'a> {
     #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, group: &mut Group) -> El {
         let count = self.items.len();
-        let glass = self.scheme.fill(Role::PrimaryContainer).glass().prominent();
+        let glass = coloured(self.scheme, Role::PrimaryContainer);
         // The key of the button is its own in the group alone. These are so in the window.
         let home = home(group, &self.key);
         let lines = group.scoped(&format!("{}/lines", self.key));
@@ -419,7 +419,7 @@ impl<'a> FabMenu<'a> {
             (Role::PrimaryContainer, numbers.corner)
         };
         let mut button = group
-            .piece(&self.key, self.scheme.fill(role).glass().prominent())
+            .piece(&self.key, coloured(self.scheme, role))
             .size(numbers.side, numbers.side)
             .radius(corner)
             .label(&*self.label);
