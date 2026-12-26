@@ -294,6 +294,37 @@ fn half_float(bytes: [u8; 2]) -> f32 {
 mod tests {
     use super::*;
 
+    /// A card that is taken away, or a driver that is lost, may fail or never answer. The window
+    /// must not draw for ever because of it, and what was known stays known.
+    #[test]
+    fn an_answer_that_fails_or_never_comes_is_given_up() {
+        let Some(gpu) = rune::render::Gpu::test_headless() else {
+            return;
+        };
+        let known = vec![Reading {
+            piece: 7,
+            light: 0.5,
+        }];
+        for (come, frames) in [(0, PATIENCE), (1, 0)] {
+            let answers = Answers {
+                come: AtomicU32::new(come),
+                failed: AtomicU32::new(come),
+            };
+            let mut meter = Meter {
+                used: 1,
+                stage: Stage::Asked(Arc::new(answers)),
+                last: known.clone(),
+                ..Meter::default()
+            };
+            for frame in 0..frames {
+                assert!(meter.begin(&gpu.device, false, true).is_empty());
+                assert!(meter.waits(), "it gave up after {frame} frames");
+            }
+            assert_eq!(meter.begin(&gpu.device, false, true), known);
+            assert!(!meter.waits() && !meter.open, "it asks again by itself");
+        }
+    }
+
     #[test]
     fn half_floats_are_read() {
         for (bits, value) in [

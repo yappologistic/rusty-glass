@@ -845,6 +845,30 @@ fn a_parent_keeps_its_form_without_motion() {
     assert!(widest(true) < 1e-3);
 }
 
+/// The button that hides a whole row is a pill. With one of them out it is what the view asks for.
+#[test]
+fn one_that_is_still_out_keeps_the_row_open() {
+    let stage = Stage::new();
+    let mut window = row((0..3).map(plain).collect());
+    for piece in &mut window.groups[0].1[1..] {
+        piece.behind = Some("p0".to_owned());
+    }
+    for (out, radius) in [
+        ([false; 2], 20.0),
+        ([true, false], 8.0),
+        ([false, true], 8.0),
+    ] {
+        for (piece, out) in window.groups[0].1[1..].iter_mut().zip(out) {
+            piece.shown = out;
+        }
+        let _elements = window.view(&stage);
+        let draws = window.rest(&stage, "a row");
+        let button = draws[0].shapes.iter().find(|s| s.rect[0].abs() < 0.1);
+        let radii = button.unwrap().radii;
+        assert_eq!(radii.map(f32::round), [radius * 1.5; 4], "{out:?}");
+    }
+}
+
 /// Of a piece that is written twice the first place counts.
 #[test]
 fn a_piece_written_twice_lies_where_it_was_first() {
