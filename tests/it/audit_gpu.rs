@@ -240,6 +240,21 @@ mod screens {
         }
     }
 
+    /// The memory for a reading was made for a smaller one, on a screen of another density.
+    #[test]
+    fn a_page_is_read_as_well_on_a_denser_screen() {
+        let Some(mut rig) = bars(4) else { return };
+        rest(&mut rig);
+        for (scale, bright) in [(3.0, true), (1.0, false)] {
+            rig.stepper.resize((240.0, 200.0), scale).unwrap();
+            rig.stepper
+                .update(|state, _| state.page = 4 + usize::from(bright));
+            rest(&mut rig);
+            let found = [light(&rig, 0), light(&rig, 1)];
+            assert_eq!(found, [bright; 2], "at {scale}");
+        }
+    }
+
     #[test]
     fn a_piece_that_may_turn_again_starts_in_its_own_glass() {
         let Some(mut rig) = bars(3) else { return };
