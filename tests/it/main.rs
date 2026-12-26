@@ -6,6 +6,7 @@ mod audit_gaps;
 mod audit_gpu;
 mod audit_life;
 mod audit_sight;
+mod choices;
 mod components;
 mod conditions;
 mod controls;

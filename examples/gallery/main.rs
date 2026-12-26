@@ -3,8 +3,8 @@
 //! `cargo run --example gallery`
 //!
 //! Keys: `d` dark and light, `s` the next seed, `m` reduced motion, `t` reduced transparency,
-//! `c` more contrast, `l` leaves instead of covers, `-` and `=` less and more glass, `q` a question
-//! and `r` something longer to read, both in a dialog.
+//! `c` more contrast, `l` leaves instead of covers, `-` and `=` less and more glass, `q` a question,
+//! `o` an order to choose and `r` something longer to read, each in a dialog.
 //!
 //! Pictures without a window: `cargo run --example gallery -- --snap light.png --scene light
 //! --scale 2`. `--list-scenes` names the scenes. `phone` is made for `--size 412x860` and `banner`
@@ -53,6 +53,7 @@ enum Page {
 enum Asks {
     Nothing,
     Question,
+    Sorting,
     Terms,
 }
 
@@ -182,7 +183,8 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         Page::Sheet(sheet) => window.child(sheets::sheet(sheet, state, &scheme)),
         Page::Sizes => window.child(middle(parts::sizes(state, &scheme))),
     };
-    page.child(parts::question(state, &scheme))
+    page.child(parts::sorting(state, &scheme))
+        .child(parts::question(state, &scheme))
         .child(parts::terms(state, &scheme))
 }
 
@@ -271,6 +273,7 @@ fn key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
         "m" => state.still = !state.still,
         "t" => state.solid = !state.solid,
         "q" => state.asks = Asks::Question,
+        "o" => state.asks = Asks::Sorting,
         "r" => state.asks = Asks::Terms,
         "c" => state.contrast = !state.contrast,
         "-" => state.strength = (state.strength - 0.05).max(0.0),
@@ -336,6 +339,7 @@ fn main() {
             }),
             ("buttons", |s| s.page = Page::Sheet(Sheet::Buttons)),
             ("controls", |s| s.page = Page::Sheet(Sheet::Controls)),
+            ("choices", |s| s.page = Page::Sheet(Sheet::Choices)),
             ("places", |s| s.page = Page::Sheet(Sheet::Places)),
             ("menus", |s| {
                 s.page = Page::Sheet(Sheet::Menus);
@@ -360,6 +364,7 @@ fn main() {
                 s.asks = Asks::Question;
                 s.dark = true;
             }),
+            ("sorting", |s| s.asks = Asks::Sorting),
             ("terms", |s| s.asks = Asks::Terms),
             ("right-to-left", |s| {
                 hero(s);

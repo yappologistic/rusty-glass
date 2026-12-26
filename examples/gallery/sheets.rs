@@ -3,8 +3,9 @@
 
 use rune::{El, TextEdit};
 use rusty_glass::components::{
-    Button, ButtonGroup, Fab, Ground, IconButton, Menu, MenuItem, NavigationBar, NavigationRail,
-    Progress, SearchBar, Segments, Size, Slider, Snackbar, SplitButton, Switch, Toolbar, Width,
+    Button, ButtonGroup, Checkbox, Fab, Ground, IconButton, Menu, MenuItem, NavigationBar,
+    NavigationRail, Progress, RadioGroup, SearchBar, Segments, Size, Slider, Snackbar, SplitButton,
+    Switch, Toolbar, Width,
 };
 use rusty_glass::material3::{Fill, Role, Scheme};
 
@@ -15,6 +16,7 @@ use crate::{State, icons, parts};
 pub(crate) enum Sheet {
     Buttons,
     Controls,
+    Choices,
     Places,
     Menus,
     Messages,
@@ -29,6 +31,7 @@ pub(crate) fn sheet(sheet: Sheet, state: &State, scheme: &Scheme) -> El {
     let lines = match sheet {
         Sheet::Buttons => buttons(state, scheme),
         Sheet::Controls => controls(state, scheme),
+        Sheet::Choices => choices(state, scheme),
         Sheet::Places => places(state, scheme),
         Sheet::Menus => menus(state, scheme),
         Sheet::Messages => messages(state, scheme),
@@ -255,6 +258,54 @@ fn progress(state: &State, scheme: &Scheme) -> Vec<El> {
         .fill(page.color)
         .child(all("page", &solid));
     vec![line().child(group.el(rune::row().child(glass))).child(card)]
+}
+
+/// One of several and each by itself, on glass and on a card.
+fn choices(state: &State, scheme: &Scheme) -> Vec<El> {
+    let all = |name: &str, ground: &Ground<'_>| {
+        let radio = |key: &str| {
+            RadioGroup::new(&format!("{name} {key}"), "Sort by", state.span)
+                .item("Title")
+                .item("Date added")
+                .item(LONG)
+                .on_choose(|state: &mut State, span, _| state.span = span)
+        };
+        let check = |key: &str, words: &str, on: bool| {
+            Checkbox::new(&format!("{name} {key}"), words, on)
+                .on_press(|state: &mut State| state.liked = !state.liked)
+        };
+        let radios = rune::row()
+            .gap(24.0)
+            .items_start()
+            .child(radio("sort").on(ground))
+            .child(radio("greyed").disabled(true).on(ground).w(180.0));
+        let checks = rune::row()
+            .gap(24.0)
+            .child(check("on", "Liked", state.liked).on(ground))
+            .child(check("off", "Played", !state.liked).on(ground))
+            .child(check("greyed", "Mine", true).disabled(true).on(ground))
+            .child(check("none", "Lent", false).disabled(true).on(ground));
+        rune::col()
+            .padding(28.0)
+            .gap(16.0)
+            .child(radios)
+            .child(checks)
+    };
+    let mut group = state.glass.group("choices");
+    let piece = group.piece("card", scheme.glass()).radius(28.0);
+    let ground = Ground::of(scheme, &piece);
+    let content = all("glass", &ground);
+    let glass = piece.child(content).el();
+    let page = Fill {
+        color: scheme.surface,
+        ink: scheme.on_surface,
+    };
+    let solid = Ground::solid(scheme, &state.glass, page);
+    let card = rune::row()
+        .radius(28.0)
+        .fill(page.color)
+        .child(all("page", &solid));
+    vec![group.el(rune::row().child(glass)), card]
 }
 
 fn places(state: &State, scheme: &Scheme) -> Vec<El> {

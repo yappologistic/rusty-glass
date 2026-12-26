@@ -17,9 +17,10 @@ use crate::history::{Bare, FRAME};
 const ROOM: (f32, f32) = (1600.0, 1200.0);
 
 /// What a person can do something with.
-const CONTROLS: [&str; 8] = [
+const CONTROLS: [&str; 9] = [
     "button",
     "radio",
+    "checkbox",
     "tab",
     "switch",
     "slider",

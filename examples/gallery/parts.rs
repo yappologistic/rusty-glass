@@ -2,8 +2,9 @@
 
 use rune::{Color, Direction, El, Tx};
 use rusty_glass::components::{
-    Button, Dialog, Fab, FabMenu, FabSize, Ground, IconButton, Menu, MenuItem, NavigationBar,
-    NavigationRail, Segments, Size, Slider, Snackbar, Switch, Toolbar, Width,
+    Button, Checkbox, Dialog, Fab, FabMenu, FabSize, Ground, IconButton, Menu, MenuItem,
+    NavigationBar, NavigationRail, RadioGroup, Segments, Size, Slider, Snackbar, Switch, Toolbar,
+    Width,
 };
 use rusty_glass::material3::{Role, Scheme, type_scale};
 use rusty_glass::{Glass, Group};
@@ -393,6 +394,27 @@ pub(crate) fn question(state: &State, scheme: &Scheme) -> El {
         .text("Its twelve songs leave this device. What you have rated stays as it is.")
         .action(answer("keep", "Keep it"))
         .action(answer("remove", "Remove"))
+        .on_dismiss(|state: &mut State| state.asks = Asks::Nothing)
+        .el()
+}
+
+/// Choices that take effect with the answer.
+pub(crate) fn sorting(state: &State, scheme: &Scheme) -> El {
+    let by = RadioGroup::new("by", "Sort by", state.span)
+        .item("Title")
+        .item("Artist")
+        .item("Date added")
+        .on_choose(|state: &mut State, span, _| state.span = span);
+    let liked = Checkbox::new("first", "What I like comes first", state.liked)
+        .on_press(|state: &mut State| state.liked = !state.liked);
+    let done = Button::new(scheme, "sorted", "Done")
+        .color(Role::Primary)
+        .on_press(|state: &mut State| state.asks = Asks::Nothing);
+    let open = state.asks == Asks::Sorting;
+    Dialog::new(scheme, &state.glass, "sorting", "Sort by", open)
+        .child(|ground| by.on(ground))
+        .child(|ground| liked.on(ground))
+        .action(done)
         .on_dismiss(|state: &mut State| state.asks = Asks::Nothing)
         .el()
 }

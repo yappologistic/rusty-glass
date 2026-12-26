@@ -14,7 +14,7 @@
 //! |---|---|
 //! | [`IconButton`], [`Button`], [`Fab`] | [`IconButton`], [`Button`] in a [`Toolbar`] |
 //! | [`ButtonGroup`], [`SplitButton`], [`SearchBar`] | [`Slider`], [`Switch`] |
-//! | [`Toolbar`], [`NavigationBar`], [`NavigationRail`], [`Segments`] | [`Progress`] |
+//! | [`Toolbar`], [`NavigationBar`], [`NavigationRail`], [`Segments`] | [`RadioGroup`], [`Checkbox`], [`Progress`] |
 //! | [`Menu`], [`FabMenu`], [`Snackbar`] | [`tooltip`] |
 //!
 //! [`Dialog`] is neither: an opaque page over a scrim, for what has to be read and answered.
@@ -76,6 +76,7 @@
 
 mod button;
 mod button_group;
+mod choices;
 mod dialog;
 mod fab;
 mod ground;
@@ -97,6 +98,7 @@ use crate::Piece;
 
 pub use button::{Button, IconButton, Size, Width};
 pub use button_group::ButtonGroup;
+pub use choices::{Checkbox, RadioGroup};
 pub use dialog::Dialog;
 pub use fab::{Fab, FabMenu, FabSize};
 pub use ground::Ground;

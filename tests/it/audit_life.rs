@@ -3,9 +3,9 @@
 
 use rune::{Color, Cx, Direction, El, Icon, Key, ScrollSpec, TextEdit, TouchPhase};
 use rusty_glass::components::{
-    Button, ButtonGroup, Fab, FabMenu, FabSize, Ground, IconButton, Menu, MenuItem, NavigationBar,
-    NavigationRail, Progress, SearchBar, Segments, Size, Slider, Snackbar, SplitButton, Switch,
-    Toolbar, Width, tooltip,
+    Button, ButtonGroup, Checkbox, Fab, FabMenu, FabSize, Ground, IconButton, Menu, MenuItem,
+    NavigationBar, NavigationRail, Progress, RadioGroup, SearchBar, Segments, Size, Slider,
+    Snackbar, SplitButton, Switch, Toolbar, Width, tooltip,
 };
 use rusty_glass::material3::{Role, Scheme, Seed, Style};
 use rusty_glass::{Env, Stage};
@@ -50,9 +50,10 @@ pub(crate) enum Kind {
     Split,
     Search,
     Progress,
+    Choices,
 }
 
-pub(crate) const KINDS: [Kind; 13] = [
+pub(crate) const KINDS: [Kind; 14] = [
     Kind::Buttons,
     Kind::Fab,
     Kind::Actions,
@@ -66,6 +67,7 @@ pub(crate) const KINDS: [Kind; 13] = [
     Kind::Split,
     Kind::Search,
     Kind::Progress,
+    Kind::Choices,
 ];
 
 /// Whatever an app can say of a component. Each kind reads what it knows.
@@ -412,6 +414,28 @@ fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
             })
             .on_dismiss(move |state: &mut Window| state.change_part(id, |part| part.out = false))
             .el(&mut group)
+        }
+        Kind::Choices => {
+            let mut radios = RadioGroup::new("radios", "Sort by", part.selected);
+            for index in 0..part.count {
+                radios = radios.item(words(index));
+            }
+            let radios =
+                radios
+                    .disabled(part.disabled)
+                    .on_choose(move |state: &mut Window, index, _| {
+                        state.log.push((id, "item", index));
+                        state.change_part(id, |part| part.selected = index);
+                    });
+            let check = Checkbox::new("check", words(1), part.out)
+                .disabled(part.disabled)
+                .on_press(flip(id, "check"));
+            let piece = group.piece("card", scheme.glass()).shown(part.there);
+            let ground = Ground::of(scheme, &piece);
+            // Narrower than two are high, so that the words need more than one line.
+            let content = rune::col().padding(12.0).w(114.0);
+            let content = content.child(radios.on(&ground)).child(check.on(&ground));
+            piece.radius(20.0).child(content).el()
         }
         Kind::Search => {
             let which = id % 4;
