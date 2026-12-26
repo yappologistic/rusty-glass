@@ -154,7 +154,10 @@ fn cut(state: &State) -> El {
         part.fill(colour)
     };
     // What fades is painted on a surface of its own, and only there can the page be half there.
-    let layer = rune::el().w_full().h_full().absolute(0.0, 0.0).opacity(0.8);
+    let layer = rune::el()
+        .size(330.0, 180.0)
+        .absolute(9.0, 7.0)
+        .opacity(0.8);
     let layer = layer
         .child(part(0.0, 140.0, Color::srgb(0x0030_5a9c)))
         .child(part(140.0, 220.0, Color::srgb(0x00c0_8030).alpha(0.5)))

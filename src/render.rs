@@ -415,7 +415,7 @@ impl Painter {
         };
         let Plan { down, end, share } = plan(seen * site.scale);
         let deepest = down.max(far);
-        let (region, valid) = region(site, draw, float(1_u32 << deepest))?;
+        let (region, copied) = region(site, draw, float(1_u32 << deepest))?;
         let pipelines = self.pipelines.get_or_insert_with(|| Pipelines::of(device));
         pipelines.need(device, site.format);
         let half = |length: u32| (length / 2).next_multiple_of(ROOM);
@@ -429,7 +429,7 @@ impl Painter {
         self.block.clear();
         // The sizes of the textures that are shown, as shares of the region.
         let shares = [far, end + 1].map(|steps| 1.0 / float(1_u32 << steps));
-        pack(&mut self.block, site, draw, (region, valid), shares);
+        pack(&mut self.block, site, draw, (region, copied), shares);
 
         let mut steps = Steps {
             encoder,
@@ -444,12 +444,12 @@ impl Painter {
         // The window's picture is another one every time the window is resized, so what reads it is
         // not kept.
         let first = pipelines.reads(device, uniforms, [backdrop, backdrop]);
-        let offset = [region[0] - site.origin[0], region[1] - site.origin[1]];
+        let offset = [region[0], region[1]];
         let target = textures.down.first()?;
         steps.run(
             &pipelines.down,
             &first,
-            (valid, offset),
+            (copied, offset),
             (target, part(0)),
             1.0,
         );
@@ -586,8 +586,9 @@ fn fitting<'a>(
     Some(set)
 }
 
-/// The part of the window a group reads, and the part of the backdrop that is fresh, in the
-/// backdrop's own pixels.
+/// The part of the window a group reads, and the part of it that was copied into the backdrop. That
+/// is as large as the window and has every pixel where the window has it, also in a layer, which
+/// begins at `site.origin`.
 ///
 /// It starts and ends on a multiple of `grid`, the size of the coarsest texels of the blur, so that
 /// they stay where they are while a group moves and the frost does not crawl.
@@ -603,12 +604,10 @@ fn region(site: &EffectSite<'_>, draw: &Draw, grid: f32) -> Option<(Area, Area)>
     }
     // The copy covers the slot's clipped rectangle with its bleed, and nothing past the target.
     let [x, y, w, h] = site.scissor.map(float);
-    let valid = [x, y, w, h];
-    lo = [lo[0].max(x + site.origin[0]), lo[1].max(y + site.origin[1])];
-    hi = [
-        hi[0].min(x + site.origin[0] + w),
-        hi[1].min(y + site.origin[1] + h),
-    ];
+    let [x, y] = [x + site.origin[0], y + site.origin[1]];
+    let copied = [x, y, w, h];
+    lo = [lo[0].max(x), lo[1].max(y)];
+    hi = [hi[0].min(x + w), hi[1].min(y + h)];
     if hi[0] <= lo[0] || hi[1] <= lo[1] {
         return None;
     }
@@ -616,7 +615,7 @@ fn region(site: &EffectSite<'_>, draw: &Draw, grid: f32) -> Option<(Area, Area)>
     // is taken along.
     let lo = lo.map(|v| ((v - 2.0) / grid).floor() * grid);
     let hi = hi.map(|v| ((v + 2.0) / grid).ceil() * grid);
-    Some(([lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1]], valid))
+    Some(([lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1]], copied))
 }
 
 /// How far outside of a small piece its lens looks: the rim takes the picture from up to 2.4 times its
@@ -661,9 +660,7 @@ fn pack(
     write(out, &site.instance.clip);
     write(out, &site.instance.fade.map(f32::from_bits));
     let [x, y, w, h] = copied;
-    let corner = [x + site.origin[0], y + site.origin[1]];
-    write(out, &corner);
-    write(out, &[corner[0] + w, corner[1] + h]);
+    write(out, &[x, y, x + w, y + h]);
     write(out, &[frost, 0.0, 0.0, 0.0]);
     for shape in draw.shapes.iter().take(MAX_PIECES) {
         for part in [
