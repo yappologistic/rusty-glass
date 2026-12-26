@@ -194,7 +194,6 @@ pub(crate) struct Look {
     pub clear: f32,
     /// Share of the blurred picture in the flat middle.
     pub soft: f32,
-    /// Density added in the middle of the piece.
     /// Least contrast of the ink over any backdrop.
     pub floor: f32,
 }
