@@ -32,7 +32,9 @@
 //! sides, a dark line not a point wide lies just outside of the edge: Apple added a "darkened edge" in
 //! 2026 (<https://developer.apple.com/videos/play/wwdc2026/102/>, 22:40). A thick drop is a lens for
 //! light as well: the side where it enters lies in shade, and it is gathered on the inside of the
-//! other. That is what still says glass over an empty page.
+//! other. That is what still says glass over an empty page. All of this light goes through the glass
+//! and takes some of its colour along. On a page about as bright as itself it would only blur the edge,
+//! so dark glass has none there, nor the dark line.
 //!
 //! The shadow is that of a group and not of a pixel: faint over a plain page, and nearly four times as
 //! deep over words, where glass needs more to stand off. The vertex shader compares 192 pairs of

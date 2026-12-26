@@ -686,11 +686,17 @@ fn noise(p: vec2<f32>) -> f32 {
     if (inside < 14.0 * k) { beside = colour_of(look_up(frost, p + f.n * (inside + 6.0 * k), 0.5)); }
     let hue = encode(beside);
     let caught = mix(mix(0.55, 0.95, liquid), 1.3, clamp(dot(hue, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
-    let tint = mix(vec3(1.0), hue / max(max(hue.r, hue.g), max(hue.b, 0.2)), 0.3);
-    let light = line * lobe * caught * g.rim * m.more.y * presence * (1.0 - mix(0.75, 0.45, liquid) * drowned);
+    // It has some of the colour of what is beside the glass, and of the glass it runs through. Next to
+    // black there is less of it, and it is no grey.
+    let strongest = max(hue.r, max(hue.g, hue.b));
+    let some = min(strongest / 0.2, 1.0);
+    let own = mix(vec3(1.0), (e + 0.02) / (max(e.r, max(e.g, e.b)) + 0.02), 0.5);
+    let tint = own * mix(vec3(1.0), hue / max(strongest, 1e-3), 0.3 * some);
+    let light = line * lobe * caught * g.rim * m.more.y * presence * mix(0.7, 1.0, some) * (1.0 - mix(0.75, 0.95, liquid) * drowned);
     // Just inside the line the shoulder turns away from the light. White glass has no room for a
-    // brighter line, so there this shade is what the line stands out from.
-    let under = exp(-inside / (6.0 * k)) - exp(-inside / (1.2 * k));
+    // brighter line, so there this shade is what the line stands out from. It goes no deeper than the
+    // corners are round, or they would have a crease along their diagonal, like a picture frame.
+    let under = exp(-inside / (clamp(m.round / k, 1.3, 6.0) * k)) - exp(-inside / (1.2 * k));
     e -= mix(0.03, 0.13, pale) * under * (0.35 + 0.65 * lobe) * caught * g.rim * presence * (1.0 - 0.6 * liquid);
     // A drop is a thick lens for the light as well. It enters on the side that faces it, where the
     // body lies in the shade of its own shoulder, and is gathered on the inside of the other. Both
@@ -698,13 +704,13 @@ fn noise(p: vec2<f32>) -> f32 {
     // round: beyond that the outline faces another way at once, and the light would end in a crease.
     let dome = clamp(1.0 - inside / min(0.5 * m.half, max(m.round, 1.0)), 0.0, 1.0);
     let lit_side = facing * dome * liquid * presence * g.rim;
-    let shade_in = max(lit_side, 0.0) * dome * mix(0.10, 0.12, pale);
-    let gather = pow(max(-lit_side, 0.0), mix(3.0, 1.5, pale)) * mix(0.13, 0.45, pale) * (1.0 - 0.6 * drowned);
+    let shade_in = max(lit_side, 0.0) * dome * mix(0.10, 0.05, pale);
+    let gather = pow(max(-lit_side, 0.0), mix(3.0, 1.5, pale)) * mix(0.13, 0.45, pale) * (1.0 - 0.95 * drowned);
     e = max(e - shade_in, vec3(0.0));
-    e = e + (vec3(1.0) - e) * gather;
+    e = e + (own - e) * gather;
     // On a page as bright as the glass no light can be seen. What draws a real drop there is the
     // thin dark line in which it bends the page away.
-    let hairline = exp(-pow((inside - 0.4 * k) / (0.7 * k), 2.0)) * bright * pale * mix(0.6, 1.0, liquid) * g.rim * presence;
+    let hairline = exp(-pow((inside - mix(0.4, 0.3, liquid) * k) / (mix(0.7, 0.5, liquid) * k), 2.0)) * bright * pale * mix(0.6, 1.0, liquid) * g.rim * presence;
     e = e + (tint - e) * clamp(light * 1.25, 0.0, 1.0) * (1.0 - hairline);
     e -= 0.07 * hairline * (1.25 - 0.5 * facing);
 

@@ -776,7 +776,7 @@ impl<'a> Look<'a> {
         let line = fall(lerp(0.9, 1.0, liquid)) * lerp(0.66, lerp(0.5, 1.25, pale), liquid)
             + fall(wide) * lerp(0.15, 0.30, liquid);
         let gleam = self.style.rim * self.presence;
-        let shoulder = (fall(6.0) - fall(1.2)) * (0.35 + 0.65 * lobe);
+        let shoulder = (fall((self.round / k).clamp(1.3, 6.0)) - fall(1.2)) * (0.35 + 0.65 * lobe);
         let dome = (1.0 - inside / (0.5 * self.half).min(self.round.max(1.0))).clamp(0.0, 1.0);
         let lit_side = facing * dome * liquid * gleam;
         let gather = if lit_side < 0.0 {
@@ -784,13 +784,13 @@ impl<'a> Look<'a> {
         } else {
             0.0
         };
-        let edge = (inside - 0.4 * k) / (0.7 * k);
+        let edge = (inside - lerp(0.4, 0.3, liquid) * k) / (lerp(0.7, 0.5, liquid) * k);
         let border = self.style.border;
         Edge {
             brim: lerp(0.34, 0.5, liquid) * brim * brim * self.style.lens * (1.0 - clear),
             line: line * lobe * gleam * rim,
             shoulder: lerp(0.03, 0.13, pale) * shoulder * gleam * (1.0 - 0.6 * liquid),
-            entry: lit_side.max(0.0) * dome * lerp(0.10, 0.12, pale),
+            entry: lit_side.max(0.0) * dome * lerp(0.10, 0.05, pale),
             gather,
             fine: self::fall(edge * edge) * pale * lerp(0.6, 1.0, liquid) * gleam,
             facing,
@@ -823,13 +823,20 @@ impl<'a> Look<'a> {
         e = colour::mix(e, [tr, tg, tb], density * open);
 
         let caught = lerp(lerp(0.55, 0.95, liquid), 1.3, level);
-        let light = edge.line * caught * (1.0 - lerp(0.75, 0.45, liquid) * drowned);
+        let strongest = under.iter().fold(0.0_f32, |most, v| most.max(*v));
+        let some = (strongest / 0.2).min(1.0);
+        let light = edge.line * caught * lerp(0.7, 1.0, some);
+        let light = light * (1.0 - lerp(0.75, 0.95, liquid) * drowned);
+        let most = e.iter().fold(0.0_f32, |most, v| most.max(*v)) + 0.02;
+        let own = e.map(|v| lerp(1.0, (v + 0.02) / most, 0.5));
         let shade = edge.shoulder * caught + edge.entry;
         e = e.map(|v| (v - shade).max(0.0));
-        e = colour::mix(e, [1.0; 3], edge.gather * (1.0 - 0.6 * drowned));
+        e = colour::mix(e, own, edge.gather * (1.0 - 0.95 * drowned));
         let fine = edge.fine * bright;
-        let strongest = under.iter().fold(0.2_f32, |most, v| most.max(*v));
-        let tint = under.map(|v| lerp(1.0, v / strongest, 0.3));
+        let mut tint = own;
+        for (tint, beside) in tint.iter_mut().zip(under) {
+            *tint *= lerp(1.0, beside / strongest.max(1e-3), 0.3 * some);
+        }
         e = colour::mix(e, tint, (light * 1.25).clamp(0.0, 1.0) * (1.0 - fine));
         e = e.map(|v| v - 0.07 * fine * (1.25 - 0.5 * edge.facing));
         if glow > 0.0005 {

@@ -346,6 +346,66 @@ fn only_clear_glass_parts_the_colours_and_faintly() {
     }
 }
 
+/// The light in the rim goes through the glass and has its colour. White light on a page of black
+/// was a grey line around a coloured button.
+#[test]
+fn the_rim_of_coloured_glass_is_not_grey() {
+    let Some(mut rig) = rig(|state| over(state, BAR)) else {
+        return;
+    };
+    let lilac = Glass::regular(Color::srgb(0x00d0_bcff), Color::srgb(0x0038_1e72));
+    let violet = Glass::regular(Color::srgb(0x0067_50a4), Color::WHITE);
+    for glass in [lilac.prominent(), violet.prominent()] {
+        for page in [0, 2, 8] {
+            let picture = show(&mut rig, page, glass, 0.5);
+            let middle = colourful(picture.at(200.5, 180.5));
+            for y in [0.5, 1.5, 3.5, 44.5, 46.5, 47.5] {
+                let colour = picture.at(200.5, 156.0 + y);
+                assert!(
+                    f32::from(colourful(colour)) > 0.45 * f32::from(middle),
+                    "{colour:?} at {y} on page {page}, and {middle} in the middle"
+                );
+            }
+        }
+    }
+}
+
+const DISC: [f32; 3] = [32.0, 32.0, 16.0];
+
+/// White light in the rim of dark glass on a white page would only blur its edge, and a dark line at
+/// its sides would make a disc wider than it is high.
+#[test]
+fn a_dark_disc_on_a_bright_page_is_round_and_has_an_edge() {
+    let Some(mut rig) = rig(|state| over(state, DISC)) else {
+        return;
+    };
+    let (tone, ink) = dark();
+    for glass in [
+        Glass::regular(tone, ink),
+        Glass::icon(tone, ink),
+        Glass::clear(),
+    ] {
+        for page in [14, GREYS - 1] {
+            let picture = show(&mut rig, page, glass, 0.5);
+            let around = picture.level(4.5, 4.5);
+            let middle = picture.level(200.5, 180.5);
+            // How much of the way from the page to the glass is done.
+            let share = |x: f32, y: f32| (around - picture.level(x, y)) / (around - middle);
+            let length = |line: &dyn Fn(f32) -> f32| {
+                let line = (0..48_u8).map(|i| line(f32::from(i) - 23.5));
+                line.map(|v| v.clamp(0.0, 1.0)).sum::<f32>()
+            };
+            let wide = length(&|v| share(200.0 + v, 180.5));
+            let high = length(&|v| share(200.5, 180.0 + v));
+            assert!((wide - high).abs() < 1.6, "{wide} wide and {high} high");
+            for side in [-14.5, 14.5] {
+                let edge = share(200.5, 180.0 + side);
+                assert!(edge > 0.7, "{edge} of the glass 1.5 points inside");
+            }
+        }
+    }
+}
+
 /// A shadow so faint over a way so long would show as rings, each one level darker than the next.
 #[test]
 fn a_shadow_fades_without_rings() {
@@ -362,4 +422,27 @@ fn a_shadow_fades_without_rings() {
         contrast(&picture, [160.25, y], [0.5, 0.0], 64) > 0.0
     });
     assert!(mixed.count() > 24);
+}
+
+/// Glass with corners that are nearly square is no picture frame. A shade that reached farther in than
+/// the corner is round would have a crease from there to the middle.
+#[test]
+fn the_shade_inside_of_the_rim_is_no_wider_than_the_corner_is_round() {
+    let shade = |view: fn(&State) -> El| {
+        let mut rig = Rig::new(SIZE, 2.0, |state| state.view = view)?;
+        let (tone, ink) = light();
+        let picture = show(&mut rig, 14, Glass::regular(tone, ink), 0.5);
+        let top = (SIZE.1 - 120.0) * 0.5;
+        // Mean of a row in the middle third, where neither side is near.
+        let row = |down: f32| {
+            let row = (0..120_u8).map(|i| picture.level(170.25 + f32::from(i) * 0.5, top + down));
+            row.sum::<f32>() / 120.0
+        };
+        Some(row(40.25) - row(8.25))
+    };
+    let square = shade(|state| over(state, [200.0, 120.0, 4.0]));
+    let round = shade(|state| over(state, [200.0, 120.0, 28.0]));
+    if let (Some(square), Some(round)) = (square, round) {
+        assert!(square < 0.25 * round, "{square} against {round}");
+    }
 }

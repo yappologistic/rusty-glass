@@ -587,7 +587,8 @@ fn what_lies_on_glass_can_be_seen_over_white_and_over_black() {
 }
 
 /// Steps from what is drawn now to rest. Where both pictures are the same, the ones in between have
-/// to be so too: what fades keeps to its place, and what travels is seen on its way.
+/// to be so too: what fades keeps to its place, and what travels is seen on its way. A single pixel
+/// proves nothing: the rim of a dark button can have the colour of the light one that it becomes.
 fn fades(rig: &mut Rig, change: impl FnOnce(&mut State) + 'static, name: &str) {
     let before = rig.picture();
     rig.stepper.update(|state, _| change(state));
@@ -599,14 +600,17 @@ fn fades(rig: &mut Rig, change: impl FnOnce(&mut State) + 'static, name: &str) {
     rig.settle();
     let after = rig.picture();
     assert!(before != after, "{name}: nothing happens");
+    let same = |x: usize, y: usize| {
+        let mut around = (y - 1..=y + 1).flat_map(|y| (x - 1..=x + 1).map(move |x| (x, y)));
+        around.all(|(x, y)| near(before.pixel(x, y), after.pixel(x, y), 2))
+    };
     for (frame, picture) in film.iter().enumerate() {
         // Where `page` puts it.
         for y in 180..520 {
             for x in 180..600 {
-                let (a, b) = (before.pixel(x, y), after.pixel(x, y));
-                let now = picture.pixel(x, y);
+                let (a, now) = (before.pixel(x, y), picture.pixel(x, y));
                 assert!(
-                    !near(a, b, 2) || near(now, a, 30),
+                    near(now, a, 30) || !same(x, y),
                     "{name}: {a:?} was {now:?} at {x}, {y} in frame {frame}"
                 );
             }
