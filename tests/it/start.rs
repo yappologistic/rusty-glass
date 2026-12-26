@@ -137,7 +137,7 @@ fn lines(state: &State) -> El {
 /// nothing is bent or blurred, their shadows are the same.
 #[test]
 fn the_shadow_over_words_is_as_deep_without_a_card() {
-    for scale in [1.0, 1.5] {
+    for scale in [1.0, 1.5, 2.0] {
         let Some(mut rig) = Rig::new(SIZE, scale, |s| s.view = lines) else {
             return;
         };

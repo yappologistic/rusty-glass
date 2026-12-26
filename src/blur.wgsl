@@ -12,6 +12,9 @@ struct Step {
     // Texel centres that may be read. What lies outside is stale or belongs to no one.
     lo: vec2<f32>,
     hi: vec2<f32>,
+    // For `detail`: pixels from one place to the next, and from one end of a pair to the other.
+    every: f32,
+    apart: f32,
 }
 
 @group(0) @binding(0) var<uniform> pass_: Step;
@@ -53,4 +56,26 @@ fn tap(at: vec2<f32>) -> vec4<f32> {
     if (pass_.share >= 1.0) { return soft; }
     let sharp = textureLoad(base, vec2<i32>(pos.xy), 0);
     return mix(sharp, soft, pass_.share);
+}
+
+// Encoded brightness of the window.
+fn level_of(at: vec2<f32>) -> f32 {
+    let p = clamp(at, pass_.lo, pass_.hi) / vec2<f32>(textureDimensions(src));
+    let c = textureSampleLevel(src, smp, p, 0.0).rgb;
+    let e = select(1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3(0.0031308));
+    return dot(select(e, c, pass_.encoded > 0.5), vec3(0.2126, 0.7152, 0.0722));
+}
+
+// How much detail the window has: the mean difference of a pair of places, one down and across from
+// the other. A texel stands for 8 by 8 pairs. No pixel is left out, or a text that scrolls would beat
+// with the places. The second number is the share of the pairs that lie in the window.
+@fragment fn detail(@builtin(position) pos: vec4<f32>) -> @location(0) vec2<f32> {
+    var sum = vec2(0.0);
+    for (var i = 0u; i < 64u; i++) {
+        let place = floor(pos.xy) * 8.0 + vec2<f32>(f32(i & 7u), f32(i >> 3u)) + 0.5;
+        let p = pass_.offset + place * pass_.every;
+        if (any(p < pass_.lo) || any(p > pass_.hi)) { continue; }
+        sum += vec2(abs(level_of(p) - level_of(p + pass_.apart)), 1.0);
+    }
+    return sum / 64.0;
 }

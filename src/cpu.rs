@@ -10,10 +10,12 @@
 //! The formulas are those of `glass.wgsl`, where they are explained. Everything is in encoded
 //! values, which is what such a window is made of.
 
+use std::collections::HashMap;
+
 use rune::compose::{CpuBackdrop, CpuEffectSite};
 
 use crate::colour::{self, Encoded};
-use crate::render::{BLEED, Draw, MAX_PIECES, Shape, Style, float, pixels};
+use crate::render::{APART, BLEED, Draw, MAX_PIECES, Shape, Style, every, float, pixels};
 use crate::shape::{self, Body, Field};
 
 const WEIGHTS: Encoded = [0.2126, 0.7152, 0.0722];
@@ -50,11 +52,10 @@ const GLOW_RADIUS: f32 = 40.0;
 /// The longest way that a shadow falls down, in points.
 const DROP: f32 = 8.0;
 
-/// How much of the page is looked at to find out whether it is busy, and what that means for the
-/// shadow: the constants of these names in the shader.
-const PAIRS: u16 = 192;
-const APART: f32 = 2.0;
-const PLAIN: f32 = 0.015;
+/// Pairs of places across a cell in which detail is counted, what counts as plain and as full of words,
+/// and what that means for the shadow: the constants of these names in the shaders.
+const PAIRS: u32 = 8;
+const PLAIN: f32 = 0.01;
 const BUSY: f32 = 0.09;
 const CALM: f32 = 0.45;
 const CALM_FROST: f32 = 0.9;
@@ -101,39 +102,100 @@ pub(crate) fn paint(site: &mut CpuEffectSite<'_>, draw: &Draw) {
     }
 }
 
-/// Whether the group lies over words and other fine detail, `busy` in the shader.
+/// Whether the group lies over words and other fine detail, `busy` in the shader. What it reads from a
+/// texture is found here when it is first asked for.
 fn busy(looks: &[Look<'_>], page: CpuBackdrop<'_>, origin: [f32; 2], scale: f32) -> f32 {
+    let detail = Detail::new(page, scale);
     let [left, top, width, height] = page.rect().map(float);
-    let [left, top] = [left + origin[0], top + origin[1]];
-    let (right, bottom) = (left + width, top + height);
-    let level = |[x, y]: [f32; 2]| {
-        let column = x.floor().clamp(left, right - 1.0) - origin[0];
-        let line = y.floor().clamp(top, bottom - 1.0) - origin[1];
-        let found = page.get_bgra(pixels(column), pixels(line));
-        let [blue, green, red, _] = found.unwrap_or_default();
-        grey([red, green, blue].map(|v| f32::from(v) / 255.0))
+    let bleed = BLEED * scale;
+    let cells = |centre: f32, reach: f32, start: f32, length: f32| {
+        let from = ((centre - reach).max(start) / detail.cell).floor();
+        let to = ((centre + reach).min(start + length) / detail.cell).ceil();
+        pixels(from.max(0.0))..pixels(to.max(0.0))
     };
-    let pairs = PAIRS / u16::try_from(looks.len().max(1)).unwrap_or(PAIRS);
-    let (mut sum, mut all) = (0.0, 0.0);
-    for look in looks {
+    let mut known = HashMap::new();
+    let mut sum = [0.0; 2];
+    for look in looks.iter().filter(|look| look.presence > 0.0) {
         let Body { centre, half, .. } = look.body;
+        // The backdrop begins where the target does.
         let ([x, y], [half_w, half_h]) = (centre, half);
-        let weight = look.presence * half_w * half_h;
-        if weight <= 0.0 {
-            continue;
-        }
-        for n in (0..pairs).map(f32::from) {
-            let [across, down] =
-                [0.754_877_7, 0.569_840_3].map(|step| 2.0 * (0.5 + n * step).fract() - 1.0);
-            let p = [x + across * half_w, y + down * half_h];
-            if p[0] < left || p[1] < top || p[0] >= right || p[1] >= bottom {
-                continue;
+        let (x, y) = (x - origin[0], y - origin[1]);
+        let near = |cell: u32, centre: f32, half: f32| {
+            let away = ((float(cell) + 0.5) * detail.cell - centre).abs();
+            1.0 - smoothstep(half, half + bleed, away)
+        };
+        for row in cells(y, half_h + bleed, top, height) {
+            let weight = look.presence * near(row, y, half_h);
+            for column in cells(x, half_w + bleed, left, width) {
+                let weight = weight * near(column, x, half_w);
+                if weight <= 0.0 {
+                    continue;
+                }
+                let place = [column, row];
+                let found: [f32; 2] = *known.entry(place).or_insert_with(|| detail.at(place));
+                sum[0] += weight * found[0];
+                sum[1] += weight * found[1];
             }
-            sum += weight * (level(p) - level(p.map(|v| v + APART * scale))).abs();
-            all += weight;
         }
     }
+    let [sum, all] = sum;
     smoothstep(PLAIN, BUSY, sum / f32::max(all, 1e-3))
+}
+
+/// How much detail the page has, `detail` in the shader, in cells of 8 by 8 pairs of places.
+struct Detail<'a> {
+    page: CpuBackdrop<'a>,
+    /// Pixels across a cell.
+    cell: f32,
+    /// Pixels from one place to the next: one, or two and then a place is the mean of four pixels.
+    every: u32,
+    /// Pixels down and across from one place of a pair to the other.
+    apart: u32,
+}
+
+impl<'a> Detail<'a> {
+    fn new(page: CpuBackdrop<'a>, scale: f32) -> Self {
+        let every = every(scale);
+        Self {
+            page,
+            cell: every * float(PAIRS),
+            every: pixels(every),
+            apart: pixels((APART * scale).round()),
+        }
+    }
+
+    /// The mean difference of a pair, times the share of the pairs that lie on the page, and that share.
+    fn at(&self, [column, row]: [u32; 2]) -> [f32; 2] {
+        let [left, top, width, height] = self.page.rect();
+        let (right, bottom) = (left + width, top + height);
+        let side = PAIRS * self.every;
+        let (mut sum, mut count) = (0.0, 0);
+        for y in (row * side..(row + 1) * side).step_by(self.every as usize) {
+            for x in (column * side..(column + 1) * side).step_by(self.every as usize) {
+                if x < left || y < top || x >= right || y >= bottom {
+                    continue;
+                }
+                sum += (self.level(x, y) - self.level(x + self.apart, y + self.apart)).abs();
+                count += 1;
+            }
+        }
+        [sum, float(count)].map(|v| v / float(PAIRS * PAIRS))
+    }
+
+    /// Encoded brightness of a place.
+    fn level(&self, x: u32, y: u32) -> f32 {
+        let [left, top, width, height] = self.page.rect();
+        let (right, bottom) = (left + width, top + height);
+        let mut sum = 0.0;
+        for down in 0..self.every {
+            for across in 0..self.every {
+                let (x, y) = ((x + across).min(right - 1), (y + down).min(bottom - 1));
+                let [blue, green, red, _] = self.page.get_bgra(x, y).unwrap_or_default();
+                sum += grey([red, green, blue].map(f32::from));
+            }
+        }
+        sum / (255.0 * float(self.every * self.every))
+    }
 }
 
 /// A group and what lies behind it.

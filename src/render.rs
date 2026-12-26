@@ -37,10 +37,11 @@
 //! so dark glass has none there, nor the dark line.
 //!
 //! The shadow is that of a group and not of a pixel: faint over a plain page, and nearly four times as
-//! deep over words, where glass needs more to stand off. The vertex shader compares 192 pairs of
-//! pixels under the group, two points apart, which is 1536 reads for one piece and 24 576 for
-//! sixteen, and gives the same answer for every piece. Apple's glass does this too
-//! (<https://developer.apple.com/videos/play/wwdc2025/219/>, 11:32).
+//! deep over words, where glass needs more to stand off. Apple's glass does this too
+//! (<https://developer.apple.com/videos/play/wwdc2025/219/>, 11:32). One small pass more finds out
+//! how much detail there is: two reads for every pixel of the region, or for four of them on a dense
+//! screen. Fewer places, spread at random, made the shadow flicker under a text that scrolls. The
+//! vertex shader takes the mean of that around the pieces, so it is the same for all of them.
 //!
 //! # Frosted
 //!
@@ -99,18 +100,24 @@ const WIDTHS: [f32; LEVELS] = [1.7, 3.8, 7.7, 15.5, 31.1, 62.2];
 /// away from those of all steps. With 3 it is two.
 const FINE: usize = 4;
 const HALF_FLOAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// How much detail there is, and for how much of the texel that holds.
+const DETAIL: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+/// Pairs of places across a texel of that, and points between the two of a pair: about a stem of a
+/// letter and the gap beside it.
+const PAIRS: f32 = 8.0;
+pub(crate) const APART: f32 = 2.0;
 /// The largest alignment wgpu asks of a dynamic uniform offset.
 const ALIGN: u64 = 256;
 const ALIGN_BYTES: usize = 256;
-/// Eight floats.
-const STEP_BYTES: u64 = 32;
+/// Twelve floats.
+const STEP_BYTES: u64 = 48;
 const HEAD_FLOATS: usize = 36;
 const SHAPE_FLOATS: usize = 32;
 const GROUP_BYTES: u64 = ((HEAD_FLOATS + SHAPE_FLOATS * MAX_PIECES) * 4) as u64;
 /// Where the steps of a group begin, after its shapes.
 const STEPS: u64 = GROUP_BYTES.next_multiple_of(ALIGN);
-/// Room for one group: its shapes, then its steps.
-const STRIDE: u64 = STEPS + ALIGN * (2 * LEVELS as u64 - 1);
+/// Room for one group: its shapes, then its steps, of which one is no blur.
+const STRIDE: u64 = STEPS + ALIGN * (2 * LEVELS as u64);
 /// Frames for which textures are kept that no group uses, or only a much smaller one. A menu that
 /// opens again soon finds them.
 const IDLE_FRAMES: u32 = 240;
@@ -171,6 +178,7 @@ struct Pipelines {
     glass: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     glass_module: wgpu::ShaderModule,
     down: wgpu::RenderPipeline,
+    detail: wgpu::RenderPipeline,
     up: wgpu::RenderPipeline,
     glass_layout: wgpu::BindGroupLayout,
     step_layout: wgpu::BindGroupLayout,
@@ -223,6 +231,8 @@ struct Textures {
     /// Made when a step first ends in one: the first is three eighths of all, and a wide blur has no
     /// use for it.
     up: Vec<Option<wgpu::TextureView>>,
+    /// How much detail the window has, in texels of 8 pixels or more.
+    detail: wgpu::TextureView,
     /// One for each way they have been read. There are 14.
     groups: Vec<(Reads, wgpu::BindGroup)>,
     /// Frames since a group used them. 0 in the frame that does.
@@ -438,13 +448,27 @@ impl Painter {
         self.block.clear();
         // The sizes of the textures that are shown, as shares of the region.
         let shares = [far, end + 1].map(|steps| 1.0 / float(1_u32 << steps));
-        pack(&mut self.block, site, draw, (region, copied), shares);
+        // Without a shadow there is nothing to measure for.
+        let every = every(site.scale);
+        let cell = if draw.style.shadow > 0.0 {
+            PAIRS * every
+        } else {
+            0.0
+        };
+        pack(
+            &mut self.block,
+            site,
+            draw,
+            (region, copied),
+            (shares, cell),
+        );
 
         let mut steps = Steps {
             encoder,
             block: &mut self.block,
             start,
             encoded: site.srgb_blend,
+            pairs: [every, (APART * site.scale).round()],
         };
         let part = |level: usize| {
             let shrink = float(1_u32 << (level + 1));
@@ -454,6 +478,16 @@ impl Painter {
         // not kept.
         let first = pipelines.reads(device, uniforms, [backdrop, backdrop]);
         let offset = [region[0], region[1]];
+        if cell > 0.0 {
+            let part = [0.0, 0.0, region[2] / cell, region[3] / cell].map(f32::ceil);
+            steps.run(
+                &pipelines.detail,
+                &first,
+                (copied, offset),
+                (&textures.detail, part),
+                1.0,
+            );
+        }
         let target = textures.down.first()?;
         steps.run(
             &pipelines.down,
@@ -511,6 +545,7 @@ impl Painter {
             textures.view(frost)?,
             textures.view(ambient)?,
             backdrop,
+            &textures.detail,
         ];
         let bound = Bound {
             slot: site.index,
@@ -627,6 +662,12 @@ fn region(site: &EffectSite<'_>, draw: &Draw, grid: f32) -> Option<(Area, Area)>
     Some(([lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1]], copied))
 }
 
+/// Pixels from one place where detail is looked for to the next. Where a point has more than one pixel
+/// the mean of four stands for them, which is one read for the card.
+pub(crate) fn every(scale: f32) -> f32 {
+    if scale < 1.6 { 1.0 } else { 2.0 }
+}
+
 /// How far outside of a small piece its lens looks: the rim takes the picture from up to 2.4 times its
 /// depth away and more under a press, across the piece and out on the other side. `drop_shift` in the
 /// shader.
@@ -645,7 +686,7 @@ fn pack(
     site: &EffectSite<'_>,
     draw: &Draw,
     (region, copied): (Area, Area),
-    [ambient, frost]: [f32; 2],
+    ([ambient, frost], cell): ([f32; 2], f32),
 ) {
     let style = draw.style;
     let count = draw.shapes.len().min(MAX_PIECES);
@@ -670,7 +711,7 @@ fn pack(
     write(out, &site.instance.fade.map(f32::from_bits));
     let [x, y, w, h] = copied;
     write(out, &[x, y, x + w, y + h]);
-    write(out, &[frost, 0.0, 0.0, 0.0]);
+    write(out, &[frost, cell, 0.0, 0.0]);
     for shape in draw.shapes.iter().take(MAX_PIECES) {
         for part in [
             shape.rect,
@@ -720,6 +761,8 @@ struct Steps<'a> {
     /// Whether the source of the next step holds encoded values, as the picture of a window that
     /// blends in sRGB does. Light is blurred, not its encoding, so the first step decodes them.
     encoded: bool,
+    /// What only the look for detail wants to know: `every` and `apart` in the shader.
+    pairs: [f32; 2],
 }
 
 impl Steps<'_> {
@@ -744,6 +787,8 @@ impl Steps<'_> {
                 y + 0.5,
                 x + w - 0.5,
                 y + h - 0.5,
+                self.pairs[0],
+                self.pairs[1],
             ],
         );
         self.block
@@ -797,7 +842,12 @@ fn sampler(binding: u32, sampler: &wgpu::Sampler) -> wgpu::BindGroupEntry<'_> {
 }
 
 /// A texture of a chain whose first level has this `size`.
-fn blank(device: &wgpu::Device, size: [u32; 2], index: usize) -> wgpu::TextureView {
+fn blank(
+    device: &wgpu::Device,
+    size: [u32; 2],
+    index: usize,
+    format: wgpu::TextureFormat,
+) -> wgpu::TextureView {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("glass blur"),
         size: wgpu::Extent3d {
@@ -808,7 +858,7 @@ fn blank(device: &wgpu::Device, size: [u32; 2], index: usize) -> wgpu::TextureVi
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: HALF_FLOAT,
+        format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC,
@@ -822,16 +872,17 @@ impl Textures {
         Self {
             size,
             down: (0..LEVELS)
-                .map(|index| blank(device, size, index))
+                .map(|index| blank(device, size, index, HALF_FLOAT))
                 .collect(),
             up: vec![None; LEVELS - 1],
+            detail: blank(device, size, 2, DETAIL),
             groups: Vec::new(),
             idle: 0,
             loose: 0,
         }
     }
 
-    /// Eight bytes a texel, in every level that was made.
+    /// Eight bytes a texel, in every level that was made, and four for detail.
     fn bytes(&self) -> u64 {
         let level = |index: usize| -> u64 {
             let sides = self.size.map(|v| u64::from((v >> index).max(1)));
@@ -843,6 +894,7 @@ impl Textures {
             .enumerate()
             .filter(|(_, made)| made.is_some());
         (0..self.down.len()).map(level).sum::<u64>()
+            + level(2) / 2
             + up.map(|(index, _)| level(index)).sum::<u64>()
     }
 
@@ -850,7 +902,7 @@ impl Textures {
     fn target(&mut self, device: &wgpu::Device, index: usize) -> Option<&wgpu::TextureView> {
         let size = self.size;
         let made = self.up.get_mut(index)?;
-        Some(made.get_or_insert_with(|| blank(device, size, index)))
+        Some(made.get_or_insert_with(|| blank(device, size, index, HALF_FLOAT)))
     }
 
     fn view(&self, level: Level) -> Option<&wgpu::TextureView> {
@@ -912,7 +964,7 @@ impl Pipelines {
         };
         let sampling = |binding| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             count: None,
         };
@@ -931,6 +983,7 @@ impl Pipelines {
                 texture(3),
                 sampling(4),
                 texture(5),
+                texture(6),
             ],
         );
         let step_layout = layout(
@@ -948,11 +1001,12 @@ impl Pipelines {
             [rune::render::CLIP_WGSL, include_str!("glass.wgsl")].concat(),
         );
         let blur = module("glass blur", include_str!("blur.wgsl").to_owned());
-        let step = |entry| pipeline(device, &blur, entry, &step_layout, HALF_FLOAT, false);
+        let step = |entry, format| pipeline(device, &blur, entry, &step_layout, format, false);
         Self {
             glass: Vec::new(),
-            down: step("down"),
-            up: step("up"),
+            down: step("down", HALF_FLOAT),
+            up: step("up", HALF_FLOAT),
+            detail: step("detail", DETAIL),
             glass_module: glass,
             glass_layout,
             step_layout,
@@ -1011,7 +1065,7 @@ impl Pipelines {
         &self,
         device: &wgpu::Device,
         uniforms: &wgpu::Buffer,
-        [sharp, frost, ambient, page]: [&wgpu::TextureView; 4],
+        [sharp, frost, ambient, page, detail]: [&wgpu::TextureView; 5],
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("glass"),
@@ -1023,6 +1077,7 @@ impl Pipelines {
                 view(3, ambient),
                 sampler(4, &self.sampler),
                 view(5, page),
+                view(6, detail),
             ],
         })
     }
