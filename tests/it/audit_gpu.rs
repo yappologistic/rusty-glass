@@ -255,6 +255,25 @@ mod screens {
         }
     }
 
+    /// With increased contrast nothing is seen through the glass, and the blur is left out. The
+    /// steps down that the light behind it is read from are not.
+    #[test]
+    fn glass_that_nobody_sees_through_still_turns_with_the_page() {
+        let Some(mut rig) = bars(2) else { return };
+        rig.stepper.update(|state, _| {
+            state.env = Some(Env {
+                increased_contrast: true,
+                ..Env::default()
+            });
+        });
+        for bright in [true, false, true] {
+            rig.stepper
+                .update(|state, _| state.page = 2 + usize::from(bright));
+            rest(&mut rig);
+            assert_eq!(light(&rig, 0), bright);
+        }
+    }
+
     #[test]
     fn a_piece_that_may_turn_again_starts_in_its_own_glass() {
         let Some(mut rig) = bars(3) else { return };
