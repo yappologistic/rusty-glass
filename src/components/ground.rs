@@ -8,7 +8,7 @@ use crate::colour::{self, Encoded};
 use crate::env::{Air, Env};
 use crate::group::Piece;
 use crate::material::{BODY_CONTRAST, Film, Glass, Look, SYMBOL_CONTRAST};
-use crate::material3::{Fill, Role, Scheme, state};
+use crate::material3::{Fill, Hct, Role, Scheme, state};
 use crate::stage::Stage;
 
 /// The glass that solid controls lie on: its ink, and opaque colours that can be told from it and
@@ -161,22 +161,35 @@ impl<'a> Ground<'a> {
 
     /// The surface under what is chosen, and the ink on it. With increased contrast it is the ink
     /// of the glass, and what stands on it has the tone. The ink has 4.5 to 1, for words.
+    ///
+    /// On a page the two are the scheme's own. On glass they may be another tone of the same colour,
+    /// because Material tells what is chosen from what is not by a quieter ink on the rest, and
+    /// glass has no room for a quieter ink. So the ink here has 7 to 1 where the fill leaves room
+    /// for it, and a dark surface is lighter than its glass over any backdrop, or it
+    /// would be a hole in it.
     pub fn chosen(&self, role: Role) -> (Color, Color) {
         if self.env.increased_contrast {
             let look = self.look();
             return (colour::decode(look.ink), colour::decode(look.tone));
         }
-        let fill = self.scheme.fill(role);
-        // Below the usual contrast the scheme's own pair has as little as 3 to 1.
-        let (under, ink) = (colour::encode(fill.color), colour::encode(fill.ink));
-        if colour::contrast(under, ink) >= BODY_CONTRAST {
-            return (fill.color, fill.ink);
+        let Fill { mut color, ink } = self.scheme.fill(role);
+        let mut wanted = BODY_CONTRAST;
+        if self.page.is_none() {
+            wanted = STRONG;
+            let look = self.look();
+            if look.side() < 0.5 {
+                let [_, lightest] = look.extremes().map(colour::luminance);
+                let raised =
+                    |under: Encoded| colour::luminance(under) + 0.05 >= (lightest + 0.05) * RAISED;
+                color = shade(color, Hct::of(color).tone.max(DEEPEST), raised);
+            }
         }
-        let pole = colour::pole(under);
-        let ink = (1..=100_u8)
-            .map(|percent| colour::mix(ink, pole, f32::from(percent) / 100.0))
-            .find(|ink| colour::contrast(under, *ink) >= BODY_CONTRAST);
-        (fill.color, colour::decode(ink.unwrap_or(pole)))
+        let under = colour::encode(color);
+        let pole = colour::decode(colour::pole(under));
+        let ink = shade(ink, Hct::of(pole).tone, |ink| {
+            colour::contrast(under, ink) >= wanted
+        });
+        (color, ink)
     }
 
     /// `color` for a thing that lies on the bare glass and has to be seen there, such as the track
@@ -206,16 +219,19 @@ impl<'a> Ground<'a> {
         let hovered = look.beneath(Some(hover));
         let held = hovered.map(|under| press.over(under));
         let under = hovered.iter().chain(held.as_flattened());
-        let color = colour::encode(color);
-        (0..=100_u8)
-            .map(|percent| colour::mix(color, look.ink, f32::from(percent) / 100.0))
-            .find(|color| {
-                look.worst(*color) >= floor
-                    && under
-                        .clone()
-                        .all(|under| colour::contrast(*under, *color) >= least)
-            })
-            .map_or(colour::decode(look.ink), colour::decode)
+        let holds = |color: Encoded| {
+            look.worst(color) >= floor
+                && under
+                    .clone()
+                    .all(|under| colour::contrast(*under, color) >= least)
+        };
+        let end = f64::from(100.0 * (1.0 - look.side()));
+        let color = shade(color, end, holds);
+        if holds(colour::encode(color)) {
+            color
+        } else {
+            colour::decode(look.ink)
+        }
     }
 }
 
@@ -291,6 +307,28 @@ impl Ground<'_> {
     }
 }
 
+/// The tone of `color` that is nearest to its own on the way to the tone `end` and `holds`, or that
+/// of the end. Hue and chroma stay as far as the tone has them: mixed with an ink, a colour would
+/// turn grey.
+fn shade(color: Color, end: f64, holds: impl Fn(Encoded) -> bool) -> Color {
+    if holds(colour::encode(color)) {
+        return color;
+    }
+    let own = Hct::of(color);
+    let at = |tone: f64| Hct { tone, ..own }.color();
+    let (mut short, mut far) = (own.tone, end);
+    // Seven halves are less than one tone.
+    for _ in 0..7 {
+        let middle = f64::midpoint(short, far);
+        if holds(colour::encode(at(middle))) {
+            far = middle;
+        } else {
+            short = middle;
+        }
+    }
+    at(far)
+}
+
 /// The quiet ink, the film under the pointer, and that of a press over it.
 fn layers(look: &Look) -> (Encoded, [Film; 2]) {
     let quiet = colour::encode(look.ink_at(QUIET, &[look.fill(state::PRESSED)]));
@@ -304,6 +342,18 @@ const LIGHT: f32 = 1.04;
 
 /// How far coloured words stay above the least contrast of text. They are few, and say what to do.
 const READ_WELL: f32 = 1.25;
+
+/// Contrast of the ink on what is chosen, where the fill leaves room for it: WCAG 2.2 success
+/// criterion 1.4.6 (<https://www.w3.org/TR/WCAG22/#contrast-enhanced>).
+const STRONG: f32 = 7.0;
+
+/// Contrast of a dark surface to its glass over white, where that is lightest. It is seen, and
+/// leaves room for the ink on it.
+const RAISED: f32 = 1.3;
+
+/// The lightest tone such a surface gets. Above 49 light ink can no longer be read well
+/// (`color_spec_2025.ts`, `primary`).
+const DEEPEST: f64 = 49.0;
 
 /// The share of the ink in the part of a track beyond the value.
 const TRACK: f32 = 0.24;
@@ -366,6 +416,56 @@ mod tests {
             }
         }
         assert!(kept > 60, "only {kept} accents are the scheme's own");
+    }
+
+    /// What is chosen is never darker than dark glass, and its ink is strong. The hue stays.
+    #[test]
+    fn what_is_chosen_stands_out_from_glass_in_every_scheme() {
+        let roles = [
+            Role::Primary,
+            Role::Secondary,
+            Role::SecondaryContainer,
+            Role::TertiaryContainer,
+            Role::Error,
+        ];
+        for style in Style::ALL {
+            for seed in [0x0067_50a4, 0x00ff_e000, 0x0000_7a3d, 0x00ff_ffff] {
+                for dark in [false, true] {
+                    for strength in [0.0, 0.5, 1.0] {
+                        let scheme = Seed::new(Color::srgb(seed)).style(style).scheme(dark);
+                        let stage = Stage::new();
+                        let env = Env {
+                            strength,
+                            ..Env::default()
+                        };
+                        stage.set_env(env);
+                        let glass = scheme.glass();
+                        let live = Live::new(glass.ink());
+                        let ground = Ground::new(&scheme, &stage, glass, &live);
+                        let [_, bright] = Air::from(&env).look(&glass).extremes();
+                        for role in roles {
+                            let name = format!("{style:?} {seed:x} {dark} {strength} {role:?}");
+                            let own = scheme.fill(role).color;
+                            let (fill, ink) = ground.chosen(role);
+                            let [under, on] = [fill, ink].map(colour::encode);
+                            let seen = colour::contrast(under, on);
+                            assert!(seen >= BODY_CONTRAST - 0.05, "{name}: ink {seen}");
+                            if dark {
+                                let [fill, glass] = [under, bright].map(colour::luminance);
+                                assert!(fill > glass, "{name}: a hole, {fill} in {glass}");
+                            } else {
+                                assert_eq!(fill.hex(), own.hex(), "{name}");
+                            }
+                            let [had, has] = [own, fill].map(Hct::of);
+                            if had.chroma > 12.0 && has.chroma > 12.0 {
+                                let turned = (had.hue - has.hue).abs();
+                                assert!(turned.min(360.0 - turned) < 6.0, "{name}: {turned}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
