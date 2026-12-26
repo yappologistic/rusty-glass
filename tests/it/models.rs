@@ -347,7 +347,7 @@ mod screens {
             rig.stepper.update(|state, _| {
                 (state.quiet, state.env, state.page) = (glass, Some(env), page);
             });
-            rig.settle();
+            rig.arrive();
             let card = rig.picture();
             let start = State {
                 quiet: glass,

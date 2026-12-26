@@ -564,7 +564,7 @@ fn the_parts_of_a_split_button_stay_two() {
         }) else {
             return;
         };
-        rig.settle();
+        rig.arrive();
         let send = rect(&rig, "button", "Send");
         let more = rect(&rig, "button", "More ways to send");
         let edge = send[0] + send[2];
@@ -577,7 +577,7 @@ fn the_parts_of_a_split_button_stay_two() {
                 let runtime = rig.stepper.runtime_mut();
                 runtime.pointer_move(x + w * 0.5, y + h * 0.5);
                 runtime.pointer_down(x + w * 0.5, y + h * 0.5);
-                rig.settle();
+                rig.arrive();
             }
             // The page is a darker grey than the glass on it. A part that is held is larger, the
             // other makes room, and the gap goes with the two.
@@ -593,7 +593,7 @@ fn the_parts_of_a_split_button_stay_two() {
             if let Some(name) = name {
                 rig.release(if name == "Send" { "send" } else { "send/more" });
                 rig.stepper.update(|state, _| state.out = false);
-                rig.settle();
+                rig.arrive();
             }
         }
     }

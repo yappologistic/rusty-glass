@@ -182,6 +182,19 @@ mod screens {
         assert!(held <= chains(80 + 2 * 64, 40 + 2 * 64), "{held}");
     }
 
+    /// The last step up is the dearest, and behind a large piece on a dense screen nobody sees it.
+    #[test]
+    fn a_wide_blur_does_without_its_largest_texture() {
+        let Some(mut rig) = Rig::new(SIZE, 2.0, |s| (s.view, s.out) = (menu, true)) else {
+            return;
+        };
+        rig.arrive();
+        // With it the second chain would be as large as the first.
+        let both = chains(2 * 200 + 2 * 64, 2 * 236 + 2 * 64);
+        let held = bytes(&rig);
+        assert!(held > both / 2 && held <= both * 5 / 8, "{held} of {both}");
+    }
+
     /// A window at rest draws no frame in which textures could go by themselves.
     #[test]
     fn a_window_at_rest_gives_back_what_it_does_not_show() {

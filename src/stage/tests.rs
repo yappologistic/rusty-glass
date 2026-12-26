@@ -845,6 +845,71 @@ fn a_parent_keeps_its_form_without_motion() {
     assert!(widest(true) < 1e-3);
 }
 
+/// The button that hides a whole row is a pill. With one of them out it is what the view asks for.
+#[test]
+fn one_that_is_still_out_keeps_the_row_open() {
+    let stage = Stage::new();
+    let mut window = row((0..3).map(plain).collect());
+    for piece in &mut window.groups[0].1[1..] {
+        piece.behind = Some("p0".to_owned());
+    }
+    for (out, radius) in [
+        ([false; 2], 20.0),
+        ([true, false], 8.0),
+        ([false, true], 8.0),
+    ] {
+        for (piece, out) in window.groups[0].1[1..].iter_mut().zip(out) {
+            piece.shown = out;
+        }
+        let _elements = window.view(&stage);
+        let draws = window.rest(&stage, "a row");
+        let button = draws[0].shapes.iter().find(|s| s.rect[0].abs() < 0.1);
+        let radii = button.unwrap().radii;
+        assert_eq!(radii.map(f32::round), [radius * 1.5; 4], "{out:?}");
+    }
+}
+
+/// What comes out first goes back last, so that no piece goes home through another.
+#[test]
+fn the_last_one_out_goes_back_first() {
+    let stage = Stage::new();
+    let mut window = row((0..4).map(plain).collect());
+    for (index, piece) in window.groups[0].1[1..].iter_mut().enumerate() {
+        piece.behind = Some("p0".to_owned());
+        piece.turn = (index, 3);
+        piece.shown = false;
+    }
+    let _elements = window.view(&stage);
+    window.rest(&stage, "a row that is away");
+    for shown in [true, false] {
+        for piece in &mut window.groups[0].1[1..] {
+            piece.shown = shown;
+        }
+        let _elements = window.view(&stage);
+        let places = || -> Vec<f32> {
+            let inner = stage.0.borrow();
+            let mut pieces: Vec<_> = inner.groups[0].pieces.iter().collect();
+            pieces.sort_by_key(|p| p.id);
+            let away = pieces.iter().skip(1);
+            away.map(|p| p.lives.offset.get()[0]).collect()
+        };
+        let start = places();
+        let mut began = Vec::new();
+        for _ in 0..30 {
+            window.frame(&stage, FRAME / 4.0);
+            let now = places();
+            for (at, (now, start)) in now.iter().zip(&start).enumerate() {
+                if now.to_bits() != start.to_bits() && !began.contains(&at) {
+                    began.push(at);
+                }
+            }
+        }
+        let wanted = if shown { [0, 1, 2] } else { [2, 1, 0] };
+        assert_eq!(began, wanted, "shown: {shown}");
+        window.rest(&stage, "a row on its way");
+    }
+}
+
 /// Of a piece that is written twice the first place counts.
 #[test]
 fn a_piece_written_twice_lies_where_it_was_first() {
