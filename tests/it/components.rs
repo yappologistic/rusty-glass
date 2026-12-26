@@ -230,10 +230,10 @@ fn navigation_counts_from_the_side_reading_starts_at() {
         ) else {
             return;
         };
-        let home = rect(&rig, "radio", "Home")[0];
-        let you = rect(&rig, "radio", "You")[0];
+        let home = rect(&rig, "tab", "Home")[0];
+        let you = rect(&rig, "tab", "You")[0];
         assert_eq!(home > you, backward);
-        click(&mut rig, "radio", "You");
+        click(&mut rig, "tab", "You");
         rig.settle();
         assert_eq!(rig.stepper.runtime_mut().state.page, 2);
         key(&mut rig, if backward { Key::Right } else { Key::Left });
@@ -243,7 +243,7 @@ fn navigation_counts_from_the_side_reading_starts_at() {
         rig.settle();
         let picture = rig.picture();
         let corner = |name: &str| {
-            let [x, y, _, h] = rect(&rig, "radio", name);
+            let [x, y, _, h] = rect(&rig, "tab", name);
             picture.at(x + 10.0, y + h * 0.5)
         };
         assert_ne!(corner("Search"), corner("You"));
@@ -313,9 +313,9 @@ fn a_choice_sees_the_direction_it_is_laid_out_in() {
     assert!(told.picture() == sees.picture(), "at rest");
     let day = rect(&sees, "radio", "Day")[0];
     assert!(day > rect(&sees, "radio", "Whole month")[0]);
-    for name in ["You", "Day", "Whole month"] {
+    for (role, name) in [("tab", "You"), ("radio", "Day"), ("radio", "Whole month")] {
         for rig in [&mut told, &mut sees] {
-            click(rig, "radio", name);
+            click(rig, role, name);
         }
         for frame in 0..30 {
             told.frames(1);
@@ -698,7 +698,7 @@ fn a_place_answers_the_pointer_before_it_is_pressed() {
             };
             let before = rig.picture();
             let spot = |rig: &Rig, name: &str| {
-                let [x, y, _, h] = rect(rig, "radio", name);
+                let [x, y, _, h] = rect(rig, "tab", name);
                 (x + 10.0, y + h * 0.5)
             };
             let (home, search) = (spot(&rig, "Home"), spot(&rig, "Search"));
@@ -714,7 +714,7 @@ fn a_place_answers_the_pointer_before_it_is_pressed() {
             }
             // The icon is a square of the ink, and is still read.
             let picture = rig.picture();
-            let [x, y, w, _] = rect(&rig, "radio", "Search");
+            let [x, y, w, _] = rect(&rig, "tab", "Search");
             let seen = stands_out(
                 &picture,
                 [x + w * 0.5, y + 18.0],

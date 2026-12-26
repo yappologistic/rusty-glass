@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use rune::a11y::Role;
+use rune::a11y::{Orientation, Role, Toggled};
 use rune::{ElementInfo, Key};
 use rusty_glass::Env;
 use rusty_glass::components::TARGET;
@@ -17,9 +17,10 @@ use crate::history::{Bare, FRAME};
 const ROOM: (f32, f32) = (1600.0, 1200.0);
 
 /// What a person can do something with.
-const CONTROLS: [&str; 7] = [
+const CONTROLS: [&str; 8] = [
     "button",
     "radio",
+    "tab",
     "switch",
     "slider",
     "menuitem",
@@ -134,7 +135,12 @@ fn what_holds_controls_has_a_name() {
             let role = node.role();
             if !matches!(
                 role,
-                Role::Menu | Role::Navigation | Role::Toolbar | Role::RadioGroup | Role::Dialog
+                Role::Menu
+                    | Role::Navigation
+                    | Role::Toolbar
+                    | Role::RadioGroup
+                    | Role::TabList
+                    | Role::Dialog
             ) {
                 continue;
             }
@@ -148,7 +154,43 @@ fn what_holds_controls_has_a_name() {
             }
         }
     });
-    assert_eq!(seen.len(), 4, "{seen:?}");
+    assert_eq!(seen.len(), 5, "{seen:?}");
+}
+
+/// A row says that it lies and a column that it stands, and each choice whether it is in force, in
+/// the words of its kind: a place in the app is selected, and a value is checked.
+#[test]
+fn a_screen_reader_hears_the_direction_and_the_choice() {
+    let mut seen = [0; 4];
+    every(|about, part| {
+        let rig = window(part, false);
+        for (_, node) in rig.runtime.accessibility_tree().nodes {
+            let on = part.count > part.selected;
+            match node.role() {
+                Role::Toolbar | Role::TabList | Role::RadioGroup | Role::Slider => {
+                    let bounds = node.bounds().unwrap();
+                    let [wide, high] = [bounds.x1 - bounds.x0, bounds.y1 - bounds.y0];
+                    // One of a kind is about as wide as high.
+                    if part.count > 1 && (wide - high).abs() > 1.0 {
+                        let stands = node.orientation() == Some(Orientation::Vertical);
+                        assert_eq!(stands, high > wide, "{:?} in {about}", node.role());
+                        assert!(node.orientation().is_some(), "{about}");
+                        seen[usize::from(stands)] += 1;
+                    }
+                }
+                Role::Tab => {
+                    assert!(node.is_selected().is_some() && node.toggled().is_none());
+                    seen[2] += usize::from(on && node.is_selected() == Some(true));
+                }
+                Role::RadioButton => {
+                    assert!(node.toggled().is_some(), "{about}");
+                    seen[3] += usize::from(on && node.toggled() == Some(Toggled::True));
+                }
+                _ => {}
+            }
+        }
+    });
+    assert!(seen.iter().all(|count| *count > 3), "{seen:?}");
 }
 
 /// Tab goes from one to the next and the arrow keys go through what is one stop.

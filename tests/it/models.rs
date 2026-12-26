@@ -1,6 +1,7 @@
 //! Windows beside a plain model of what they ought to be. The histories elsewhere compare a window
 //! with a fresh one, and a fault that both have does not show there.
 
+use rune::a11y::Toggled;
 use rune::{Color, Cx, Direction, El, Key};
 use rusty_glass::components::{NavigationBar, NavigationRail, Segments};
 use rusty_glass::material3::Hct;
@@ -249,15 +250,16 @@ fn keys_go_through_choices_as_through_a_list() {
                     assert_eq!(focused(&rig).as_deref(), Some(&*name), "{story}");
                     // What a reader says is chosen is what the app holds.
                     let nodes = rig.runtime.accessibility_tree().nodes;
-                    let checked = nodes.iter().filter(|(_, node)| {
-                        node.toggled().is_some_and(|t| format!("{t:?}") == "True")
+                    let chosen = nodes.iter().filter(|(_, node)| {
+                        node.toggled() == Some(Toggled::True) || node.is_selected() == Some(true)
                     });
-                    let checked: Vec<_> = checked.filter_map(|(_, node)| node.label()).collect();
-                    assert_eq!(checked, [&*name], "{story}");
+                    let chosen: Vec<_> = chosen.filter_map(|(_, node)| node.label()).collect();
+                    assert_eq!(chosen, [&*name], "{story}");
                 }
                 if kind < 2 && count > 1 {
-                    let first = rect(&rig, "radio", "choice 0")[0];
-                    let second = rect(&rig, "radio", "choice 1")[0];
+                    let role = ["radio", "tab"][kind];
+                    let first = rect(&rig, role, "choice 0")[0];
+                    let second = rect(&rig, role, "choice 1")[0];
                     assert_eq!(first > second, mirrored);
                 }
             }

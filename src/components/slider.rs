@@ -3,7 +3,7 @@
 use std::fmt;
 use std::rc::Rc;
 
-use rune::{Color, Direction, Drag, El, Phase, Tx};
+use rune::{Color, Direction, Drag, El, Orientation, Phase, Tx};
 
 use super::{Ground, RING, TARGET};
 use crate::material3::{MotionScheme, state};
@@ -320,6 +320,11 @@ impl Slider {
         let mut slider = sized(rune::row(), self.width, TARGET)
             .key(&*self.key)
             .role("slider")
+            .orientation(if stands {
+                Orientation::Vertical
+            } else {
+                Orientation::Horizontal
+            })
             .label(self.label)
             .range_value(
                 f64::from(self.scale.fit(self.value)),

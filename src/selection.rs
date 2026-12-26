@@ -12,7 +12,7 @@
 use std::fmt;
 use std::rc::{Rc, Weak};
 
-use rune::{Color, Direction, El, Live, Tx};
+use rune::{Color, Direction, El, Live, Orientation, Tx};
 
 use crate::env::Env;
 use crate::group::opposite;
@@ -67,6 +67,8 @@ pub struct Selection {
     selected: Option<usize>,
     axis: Axis,
     follows: bool,
+    /// The role of the row and that of a choice.
+    roles: [&'static str; 2],
     thickness: f32,
     target: f32,
     radius: Option<f32>,
@@ -100,6 +102,7 @@ impl Selection {
             selected,
             axis: Axis::X,
             follows: false,
+            roles: ["radiogroup", "radio"],
             thickness: 40.0,
             target: 0.0,
             radius: None,
@@ -118,6 +121,13 @@ impl Selection {
         self
     }
 
+    /// The choices are places to go to, and not values: what Material says to a screen reader for
+    /// its bar and its rail (`Role.Tab` in Compose's `NavigationBar.kt` and `NavigationRail.kt`).
+    pub(crate) fn places(mut self) -> Self {
+        self.roles = ["tablist", "tab"];
+        self
+    }
+
     /// Name of the whole bar for screen readers.
     #[must_use]
     pub fn label(mut self, label: impl Into<String>) -> Self {
@@ -133,8 +143,8 @@ impl Selection {
     }
 
     /// The row begins where a line does: with the first choice at the right where the view is laid
-    /// out from right to left ([`El::dir`]). The keys turn with it. `make` of a [`cell`](Self::cell)
-    /// is called three times then.
+    /// out from right to left ([`El::dir`](rune::El::dir)). The keys turn with it. `make` of a
+    /// [`cell`](Self::cell) is called three times then.
     #[must_use]
     pub fn follows_direction(mut self) -> Self {
         self.follows = true;
@@ -311,7 +321,9 @@ impl Selection {
             tx.live_only();
         });
         // One stop for Tab. The arrow keys go from choice to choice and choose, which is what a
-        // group of radio buttons does everywhere.
+        // group of radio buttons does everywhere, and tabs whose page is there at once
+        // (https://www.w3.org/WAI/ARIA/apg/patterns/tabs/).
+        let [group, choice] = self.roles;
         let target = self.target.max(thickness);
         let beyond = (thickness - target) * 0.5;
         let mut keys = match axis {
@@ -319,7 +331,11 @@ impl Selection {
             Axis::Y => rune::col().absolute(beyond, 0.0).size(target, total),
         };
         keys = keys
-            .role("radiogroup")
+            .role(group)
+            .orientation(match axis {
+                Axis::X => Orientation::Horizontal,
+                Axis::Y => Orientation::Vertical,
+            })
             .focus_group()
             .children(self.cells.iter().enumerate().map(|(index, cell)| {
                 let choose = choose.clone();
@@ -346,15 +362,20 @@ impl Selection {
                 } else {
                     reach
                 };
+                let chosen = self.selected == Some(index);
+                let reach = if choice == "radio" {
+                    reach.checked(chosen)
+                } else {
+                    reach
+                };
                 reach
                     .items_center()
                     .justify_center()
                     .child(ringed)
                     .key(key)
                     .label(cell.label.clone())
-                    .role("radio")
-                    .checked(self.selected == Some(index))
-                    .focus_selected(self.selected == Some(index))
+                    .role(choice)
+                    .focus_selected(chosen)
                     .focusable(true)
                     .press_on_return()
                     .no_focus_ring()

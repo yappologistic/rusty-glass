@@ -78,6 +78,7 @@ impl<'a> Places<'a> {
         let selected = self.selected.filter(|index| *index < count);
         let mut marks = Selection::new(&stage, &self.key, selected, ground.ink())
             .known_as(known)
+            .places()
             .label(&*self.label)
             .thickness(thickness)
             .marker(fill, ink)

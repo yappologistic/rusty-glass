@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use rune::El;
+use rune::{El, Orientation};
 
 use super::{Fab, Ground, IconButton, TARGET};
 use crate::Group;
@@ -116,6 +116,11 @@ impl<'a> Toolbar<'a> {
             .items_center()
             .gap(BETWEEN)
             .role("toolbar")
+            .orientation(if self.vertical {
+                Orientation::Vertical
+            } else {
+                Orientation::Horizontal
+            })
             .label(self.label)
             .children(self.items.into_iter().map(|make| make(&ground)));
         if self.plain {
