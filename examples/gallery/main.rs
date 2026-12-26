@@ -26,6 +26,9 @@ use wall::{Pictures, Wall};
 
 /// Between the edge of the window and what floats at it.
 const EDGE: f32 = 24.0;
+/// The same in a narrow window: Material's margin there (`WindowClass::margin`), at which the
+/// covers begin as well.
+const NARROW_EDGE: f32 = 16.0;
 
 /// Seeds to choose from.
 const SEEDS: [(u32, &str); 5] = [
@@ -185,9 +188,9 @@ fn middle(content: El) -> El {
 }
 
 /// At the end of the line, right in most languages.
-fn end(top: Option<f32>, bottom: Option<f32>, content: El) -> El {
+fn end(edge: f32, top: Option<f32>, bottom: Option<f32>, content: El) -> El {
     rune::row()
-        .pin(None, top, Some(EDGE), bottom)
+        .pin(None, top, Some(edge), bottom)
         .child(content)
 }
 
@@ -202,12 +205,14 @@ fn narrow(window: El, state: &State, scheme: &Scheme) -> El {
         .child(
             rune::row()
                 .key("spans place")
-                .absolute(16.0, 28.0)
+                .absolute(NARROW_EDGE, 28.0)
                 .child(parts::spans(state, scheme)),
         )
         .child(across(None, Some(EDGE), parts::bar(state, scheme)).key("bar place"))
-        .child(end(None, Some(above), parts::create(state, scheme)).key("create place"))
-        .child(end(Some(EDGE), None, parts::more(state, scheme)).key("more place"))
+        .child(
+            end(NARROW_EDGE, None, Some(above), parts::create(state, scheme)).key("create place"),
+        )
+        .child(end(NARROW_EDGE, Some(EDGE), None, parts::more(state, scheme)).key("more place"))
 }
 
 /// A desktop. Everything stands on the lines through the middle of the window, or at its edge and
@@ -231,8 +236,8 @@ fn wide(window: El, state: &State, scheme: &Scheme) -> El {
                 .pin(Some(EDGE), None, None, Some(28.0))
                 .child(parts::expand(state, scheme)),
         )
-        .child(end(None, Some(28.0), parts::create(state, scheme)).key("create place"))
-        .child(end(Some(EDGE), None, parts::more(state, scheme)).key("more place"))
+        .child(end(EDGE, None, Some(28.0), parts::create(state, scheme)).key("create place"))
+        .child(end(EDGE, Some(EDGE), None, parts::more(state, scheme)).key("more place"))
 }
 
 /// For the head of a page: few things, and one quiet picture.
