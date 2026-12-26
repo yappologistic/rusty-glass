@@ -1051,38 +1051,72 @@ fn reduced_motion_takes_away_the_travel_and_keeps_the_fade() {
     assert_eq!(rig.picture().centre(is_mark).1, 3 * 256);
 }
 
+/// How much of a card on a black page can still be seen, so many points below the top of a bar: read
+/// from Apple's picture of a soft end, where the card has 28 levels above it and a bar 48 points
+/// high ends 28 points above the end of the picture
+/// (<https://developer.apple.com/tutorials/images/com.apple.SwiftUI/ScrollEdgeEffectStyle-1~dark@2x.png>).
+const APPLE: [(f32, f32); 10] = [
+    (-42.0, 28.0),
+    (-31.0, 27.0),
+    (-21.0, 26.0),
+    (-11.0, 23.3),
+    (-1.0, 20.3),
+    (9.0, 16.4),
+    (19.0, 12.7),
+    (29.0, 9.0),
+    (39.0, 7.0),
+    (48.0, 5.0),
+];
+
+/// Words and cards, on a light page and a dark one.
 #[test]
-fn a_soft_end_calms_the_list_under_a_bar_and_hides_it_beyond() {
-    let Some(mut rig) = rig(1.0, |s| {
-        s.view = |_| {
-            rune::el()
-                .w_full()
-                .h_full()
-                .child(page(Color::BLACK))
-                .child(scroll_edge(Edge::Bottom, Color::WHITE, 104.0, 16.0))
+fn a_soft_end_lets_a_list_go_as_apples_does() {
+    fn ended(paper: Color, content: f32, beyond: f32) -> El {
+        let fade = scroll_edge(Edge::Bottom, paper, 116.0 + beyond, beyond);
+        rune::el()
+            .w_full()
+            .h_full()
+            .child(page(grey(content)))
+            .child(fade)
+    }
+    let views: [fn(&State) -> El; 4] = [
+        |_| ended(Color::BLACK, 0.5, 0.0),
+        |_| ended(Color::WHITE, 0.5, 0.0),
+        |_| ended(Color::BLACK, 1.0, 20.0),
+        |_| ended(Color::WHITE, 0.0, 20.0),
+    ];
+    for (which, view) in views.into_iter().enumerate() {
+        let paper = [0.0, 1.0][which % 2];
+        let Some(mut rig) = rig(1.0, |s| s.view = view) else {
+            return;
         };
-    }) else {
-        return;
-    };
-    // The window is 160 high: the fade starts at 56, the bar would stand from 80 to 144.
-    let picture = rig.picture();
-    let levels: Vec<f32> = (50..160_u8)
-        .map(|y| picture.level(160.0, f32::from(y)))
-        .collect();
-    let at = |y: usize| levels[y - 50];
-    assert!(at(54) < 2.0, "nothing before it starts: {}", at(54));
-    for y in 82..126 {
-        assert!(
-            (50.0..100.0).contains(&at(y)),
-            "under the bar {y}: {}",
-            at(y)
-        );
-    }
-    for y in 146..160 {
-        assert!(at(y) > 253.0, "beyond the bar {y}: {}", at(y));
-    }
-    for pair in levels.windows(2) {
-        assert!(pair[1] >= pair[0] - 1.0 && pair[1] - pair[0] < 30.0);
+        let picture = rig.picture();
+        let level = |y: f32| picture.level(160.0, y) / 255.0;
+        let content = level(10.0);
+        let seen = |y: f32| (level(y) - paper) / (content - paper);
+        let beyond = if which < 2 { 0.0 } else { 20.0 };
+        // The window is 160 high, and the bar begins 40 points after the fade.
+        let bar = SIZE.1 - beyond - 76.0;
+        for (at, card) in APPLE {
+            let (seen, apple) = (seen(bar + at + 0.5), card / 28.0);
+            assert!(
+                (seen - apple).abs() < 0.06,
+                "{which}: {seen} and {apple} at {at}"
+            );
+        }
+        // Nowhere does it go away at once: no point takes more than 3 of the 116 parts.
+        let whole: Vec<f32> = (0..160_u8).map(|y| seen(f32::from(y) + 0.5)).collect();
+        for (y, pair) in whole.windows(2).enumerate() {
+            let step = pair[0] - pair[1];
+            assert!(
+                (-0.005..3.0 / 116.0).contains(&step),
+                "{which}: {step} at {y}"
+            );
+        }
+        let past = whole.iter().rev().take(if which < 2 { 0 } else { 20 });
+        for (y, seen) in past.enumerate() {
+            assert!(*seen < 0.005, "{which}: {seen}, {y} before the end");
+        }
     }
 }
 

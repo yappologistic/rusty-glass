@@ -4,7 +4,7 @@ use std::fmt;
 
 use rune::{Direction, El, Icon, Live, Tx};
 
-use super::Ground;
+use super::{Badge, Ground};
 use crate::material3::{Role, Scheme, type_scale};
 use crate::piece::length;
 use crate::{Group, Selection};
@@ -25,6 +25,7 @@ struct Item {
     icon: &'static Icon,
     chosen: &'static Icon,
     label: String,
+    badge: Option<Badge>,
 }
 
 /// What a bar and a rail have in common.
@@ -96,11 +97,11 @@ impl<'a> Places<'a> {
             .marker(fill, ink)
             .hover(ground.hovered())
             .ring(ground.line());
-        marks = if vertical {
-            marks.vertical()
-        } else {
-            marks.follows_direction()
-        };
+        // Under each other they stand as they do, and only the badge on each changes sides.
+        marks = marks.follows_direction();
+        if vertical {
+            marks = marks.vertical();
+        }
         // The words stay clear of the round ends of the marker.
         let ends = AROUND
             + if vertical {
@@ -114,8 +115,13 @@ impl<'a> Places<'a> {
             } else {
                 item.icon
             };
-            let name = item.label.clone();
-            marks = marks.cell(length, item.label, move |ink| place(icon, &name, ends, ink));
+            let (name, badge) = (item.label, item.badge);
+            let (scheme, spoken) = (*self.scheme, Badge::named(badge.as_ref(), &name));
+            marks = marks.cell(length, spoken, move |ink| {
+                let icon = rune::icon(icon, ICON).live_text_color(ink);
+                let icon = Badge::on(badge.as_ref(), icon, [ICON, length], &scheme);
+                place(icon, &name, ends, ink)
+            });
         }
         let marks = rune::row()
             .role("navigation")
@@ -146,13 +152,13 @@ pub(super) fn direction(backward: bool) -> Direction {
 }
 
 /// An icon over its name.
-fn place(icon: &'static Icon, name: &str, ends: f32, ink: &Live<rune::Color>) -> El {
+fn place(icon: El, name: &str, ends: f32, ink: &Live<rune::Color>) -> El {
     rune::col()
         .w_full()
         .px(ends)
         .items_center()
         .gap(GAP)
-        .child(rune::icon(icon, ICON).live_text_color(ink))
+        .child(icon)
         .child(
             rune::text(name.to_owned())
                 .font(type_scale::LABEL_MEDIUM)
@@ -187,7 +193,17 @@ macro_rules! places {
                     icon,
                     chosen,
                     label: label.into(),
+                    badge: None,
                 });
+                self
+            }
+
+            /// Says on the icon of the place that was added last that something waits there.
+            #[must_use]
+            pub fn badge(mut self, badge: Badge) -> Self {
+                if let Some(item) = self.places.items.last_mut() {
+                    item.badge = Some(badge);
+                }
                 self
             }
         }

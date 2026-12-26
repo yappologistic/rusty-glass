@@ -6,7 +6,7 @@ use std::fmt;
 use rune::{Color, El, HasPopup, Icon, IntoPressHandler, TextStyle, TxHandler};
 
 use super::ground::coloured;
-use super::{Ground, RING, reach};
+use super::{Badge, Ground, RING, reach};
 use crate::Group;
 use crate::group::Piece;
 use crate::material::Glass;
@@ -513,6 +513,7 @@ pub struct IconButton<'a> {
     common: Common<'a>,
     icon: &'static Icon,
     icon_checked: Option<&'static Icon>,
+    badge: Option<Badge>,
     width: Width,
     /// How wide it is and how large its icon, for one that is a part of something.
     part: Option<[f32; 2]>,
@@ -535,6 +536,7 @@ impl<'a> IconButton<'a> {
             common: Common::new(scheme, key, label.into()),
             icon,
             icon_checked: None,
+            badge: None,
             width: Width::default(),
             part: None,
             turned: false,
@@ -552,6 +554,13 @@ impl<'a> IconButton<'a> {
     #[must_use]
     pub fn icon_checked(mut self, icon: &'static Icon) -> Self {
         self.icon_checked = Some(icon);
+        self
+    }
+
+    /// Says on its icon that something waits. Its tooltip stays its name.
+    #[must_use]
+    pub fn badge(mut self, badge: Badge) -> Self {
+        self.badge = Some(badge);
         self
     }
 
@@ -577,6 +586,12 @@ impl<'a> IconButton<'a> {
                 .frame_motion(MotionScheme::EXPRESSIVE.fast_spatial),
             None => rune::icon(icon, size),
         }
+    }
+
+    /// Has its name say what the badge says too, and returns the name for the tooltip.
+    fn spoken(&mut self) -> String {
+        let spoken = Badge::named(self.badge.as_ref(), &self.common.label);
+        std::mem::replace(&mut self.common.label, spoken)
     }
 
     /// `icon`, which has its ink, where it looks centred.
@@ -605,27 +620,44 @@ impl<'a> IconButton<'a> {
 
     /// The button as a piece of glass in `group`.
     #[must_use = "an element is there only where the view lays it out"]
-    pub fn el(self, group: &mut Group) -> El {
+    pub fn el(mut self, group: &mut Group) -> El {
         let (width, height) = (self.across(), self.common.size.height());
+        let help = self.spoken();
         // Both parts of a split button are of one glass.
         let piece = (self.common.piece(group, self.part.is_some())).size(width, height);
         let ink = piece.ink();
-        let icon = Self::centred(self.common.sides, self.icon().live_text_color(&ink));
+        let [size, _] = self.common.size.numbers().icon;
+        let icon = self.icon().live_text_color(&ink);
+        let icon = Badge::on(
+            self.badge.as_ref(),
+            icon,
+            [size, width.max(super::TARGET)],
+            self.common.scheme,
+        );
+        let icon = Self::centred(self.common.sides, icon);
         reach(piece.child(icon), [width, height], |button| {
-            self.common.describe(button).help(&*self.common.label)
+            self.common.describe(button).help(help)
         })
     }
 
     /// The button on a piece of glass, in the way of an ordinary Material button.
     #[must_use = "an element is there only where the view lays it out"]
-    pub fn on(self, ground: &Ground<'_>) -> El {
+    pub fn on(mut self, ground: &Ground<'_>) -> El {
         let (icon, width, sides) = (self.icon(), self.across(), self.common.sides);
-        let label = self.common.label.clone();
+        let help = self.spoken();
+        let (badge, size, scheme) = (self.badge, self.common.size, *self.common.scheme);
         self.common
             .on(ground, width, move |ink| {
-                Self::centred(sides, ink.paint(icon))
+                let [size, _] = size.numbers().icon;
+                let icon = Badge::on(
+                    badge.as_ref(),
+                    ink.paint(icon),
+                    [size, width.max(super::TARGET)],
+                    &scheme,
+                );
+                Self::centred(sides, icon)
             })
-            .help(label)
+            .help(help)
     }
 }
 

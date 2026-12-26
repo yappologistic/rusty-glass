@@ -213,7 +213,7 @@ fn narrow(window: El, state: &State, scheme: &Scheme) -> El {
     // The button makes way for the message.
     let above = if state.told { 168.0 } else { 112.0 };
     window
-        .child(scroll_edge(Edge::Top, scheme.surface, 88.0, EDGE).key("top"))
+        .child(scroll_edge(Edge::Top, scheme.surface, 116.0, 0.0).key("top"))
         .child(across(Some(320.0), None, parts::transport(state, scheme)).key("transport place"))
         .child(
             rune::row()
@@ -232,7 +232,7 @@ fn narrow(window: El, state: &State, scheme: &Scheme) -> El {
 /// always as far from it.
 fn wide(window: El, state: &State, scheme: &Scheme) -> El {
     window
-        .child(scroll_edge(Edge::Top, scheme.surface, 88.0, EDGE).key("top"))
+        .child(scroll_edge(Edge::Top, scheme.surface, 116.0, 0.0).key("top"))
         .child(
             rune::col()
                 .key("rail place")

@@ -1,6 +1,6 @@
 //! Glass that turns light and dark with the page behind it.
 
-use rune::{Color, El};
+use rune::{Color, El, ScrollSpec};
 use rusty_glass::components::{Button, IconButton};
 use rusty_glass::material3::{Role, Seed};
 use rusty_glass::{Env, Glass};
@@ -268,5 +268,61 @@ fn a_button_turns_with_all_that_stands_on_it() {
         let now = rig.picture().level(33.0, 33.0);
         assert!((now - last).abs() > 100.0, "it did not turn on page {page}");
         last = now;
+    }
+}
+
+/// Three groups over a page that is white, then black and white again, in stretches of 600 points.
+fn over_a_list(state: &State) -> El {
+    let page = rune::col().children((0..9).map(|n| {
+        let part = rune::el().w_full().h(600.0);
+        part.fill(grey([1.0, 0.0][n % 2]))
+    }));
+    let list = rune::col().key("list").w_full().h_full();
+    let mut window = rune::el()
+        .w_full()
+        .h_full()
+        .child(list.scroll(ScrollSpec::default()).child(page));
+    for (key, y) in [("bar", 20.0), ("middle", 90.0), ("low", 160.0)] {
+        let mut group = state.glass.group(key);
+        let glass = Glass::regular(grey(DARK), grey(0.95));
+        let piece = group.piece("bar", glass).size(200.0, 56.0).pill();
+        let piece = piece.adapts(Glass::regular(grey(LIGHT), grey(0.08)));
+        let piece = piece.el();
+        let glass = group.el(rune::el().child(piece));
+        window = window.child(rune::el().absolute(20.0, y).child(glass));
+    }
+    window
+}
+
+/// Nothing writes the view while a page scrolls. The glass turns with what comes under it all the
+/// same: within 8 frames, and
+/// once for each stretch.
+#[test]
+fn it_turns_with_a_page_that_scrolls_and_no_view_is_written() {
+    let Some(mut rig) = Rig::new((240.0, 240.0), 1.0, |s| {
+        s.view = over_a_list;
+        s.env = Some(Env::default());
+    }) else {
+        return;
+    };
+    settle(&mut rig);
+    assert!(dark(ink(&rig)), "light glass over white");
+    let views = rig.stepper.runtime().state.views.get();
+    let (mut turns, mut last) = (Vec::new(), true);
+    for frame in 0..150 {
+        rig.stepper.runtime_mut().wheel(120.0, 230.0, -8.0);
+        rig.frames(1);
+        rig.collect();
+        let now = dark(ink(&rig));
+        if now != last {
+            turns.push(frame);
+        }
+        last = now;
+    }
+    assert_eq!(rig.stepper.runtime().state.views.get(), views);
+    // The next stretch begins under the middle of the bar 69 and 144 frames later.
+    assert_eq!(turns.len(), 2, "{turns:?}");
+    for (turn, under) in turns.iter().zip([69, 144]) {
+        assert!((under - 2..under + 8).contains(turn), "{turns:?}");
     }
 }
