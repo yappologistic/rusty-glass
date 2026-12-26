@@ -122,6 +122,17 @@ fn shifted(state: &State) -> El {
     striped(vec![piece], group)
 }
 
+/// A large panel over a page that is black on the left and white on the right.
+fn halves(state: &State) -> El {
+    let mut group = state.glass.group("halves");
+    let panel = group.piece("panel", state.quiet).size(380.0, 260.0);
+    let panel = panel.radius(24.0).el();
+    let page = rune::el().w_full().h_full().fill(Color::WHITE);
+    let dark = rune::el().size(210.0, SIZE.1).fill(Color::BLACK);
+    page.child(dark.absolute(0.0, 0.0))
+        .child(group.el(panel).absolute(20.0, 20.0))
+}
+
 const SIZE: (f32, f32) = (420.0, 300.0);
 
 mod screens {
@@ -172,7 +183,7 @@ mod screens {
         };
         let mut shot = |round: usize| {
             rig.stepper.update(|state, _| state.round = round);
-            rig.settle();
+            rig.arrive();
             rig.picture()
         };
         let first = shot(0);
@@ -186,6 +197,41 @@ mod screens {
         }
     }
 
+    /// The number of steps follows the scale, and a wide blur leaves out some of them. None of that
+    /// may show: an edge behind the glass is as soft in points on every screen.
+    #[test]
+    fn frost_is_as_wide_at_every_scale() {
+        let slope = |scale: u8| {
+            let mut rig = Rig::new(SIZE, f32::from(scale), |s| {
+                s.view = halves;
+                s.env = Some(Env {
+                    strength: 0.25,
+                    ..Env::default()
+                });
+            })?;
+            rig.arrive();
+            let picture = rig.picture();
+            let pixels = usize::from(scale);
+            // The mean of the pixels that make up a point.
+            let at = |point: usize| {
+                let all = (point * pixels..).take(pixels);
+                let sum: u16 = all
+                    .map(|x| u16::from(picture.pixel(x, 150 * pixels)[1]))
+                    .sum();
+                f32::from(sum) / f32::from(scale)
+            };
+            Some((60..360).map(at).collect::<Vec<_>>())
+        };
+        let Some(first) = slope(1) else { return };
+        for scale in [2, 3] {
+            let next = slope(scale).unwrap();
+            let apart = first.iter().zip(&next).map(|(a, b)| (a - b).abs());
+            let most = apart.fold(0.0, f32::max);
+            println!("{scale}: {most}");
+            assert!(most <= 5.0, "{most} levels at {scale}");
+        }
+    }
+
     #[test]
     fn a_page_that_changes_as_the_card_goes_is_read() {
         let Some(mut rig) = bars(2) else { return };
@@ -196,6 +242,40 @@ mod screens {
             rig.pass.borrow_mut().release_gpu();
             rest(&mut rig);
             assert_eq!(light(&rig, 0), bright, "it did not see the page change");
+        }
+    }
+
+    /// The memory for a reading was made for a smaller one, on a screen of another density.
+    #[test]
+    fn a_page_is_read_as_well_on_a_denser_screen() {
+        let Some(mut rig) = bars(4) else { return };
+        rest(&mut rig);
+        for (scale, bright) in [(3.0, true), (1.0, false)] {
+            rig.stepper.resize((240.0, 200.0), scale).unwrap();
+            rig.stepper
+                .update(|state, _| state.page = 4 + usize::from(bright));
+            rest(&mut rig);
+            let found = [light(&rig, 0), light(&rig, 1)];
+            assert_eq!(found, [bright; 2], "at {scale}");
+        }
+    }
+
+    /// With increased contrast nothing is seen through the glass, and the blur is left out. The
+    /// steps down that the light behind it is read from are not.
+    #[test]
+    fn glass_that_nobody_sees_through_still_turns_with_the_page() {
+        let Some(mut rig) = bars(2) else { return };
+        rig.stepper.update(|state, _| {
+            state.env = Some(Env {
+                increased_contrast: true,
+                ..Env::default()
+            });
+        });
+        for bright in [true, false, true] {
+            rig.stepper
+                .update(|state, _| state.page = 2 + usize::from(bright));
+            rest(&mut rig);
+            assert_eq!(light(&rig, 0), bright);
         }
     }
 

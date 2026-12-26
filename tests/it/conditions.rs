@@ -66,9 +66,7 @@ fn show(rig: &mut Rig, page: usize, glass: Glass, env: Env) -> Picture {
         state.quiet = glass;
         state.env = Some(env);
     });
-    rig.frames(2);
-    rig.stepper.runtime_mut().state.glass.settle();
-    rig.frames(2);
+    rig.arrive();
     rig.picture()
 }
 

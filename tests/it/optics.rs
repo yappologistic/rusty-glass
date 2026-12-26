@@ -81,9 +81,7 @@ fn show(rig: &mut Rig, round: usize, glass: Glass, strength: f32) -> Picture {
             ..Env::default()
         });
     });
-    rig.frames(2);
-    rig.stepper.runtime_mut().state.glass.settle();
-    rig.frames(2);
+    rig.arrive();
     rig.picture()
 }
 
