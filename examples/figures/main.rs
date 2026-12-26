@@ -90,9 +90,9 @@ const FIGURES: [Figure; 4] = [
         size: (168.0, 128.0),
         tiles: &[
             (Subject::Leaving(2), "33 ms", ""),
-            (Subject::Leaving(14), "233 ms", ""),
-            (Subject::Leaving(26), "433 ms", ""),
-            (Subject::Leaving(29), "483 ms", ""),
+            (Subject::Leaving(10), "167 ms", ""),
+            (Subject::Leaving(18), "300 ms", ""),
+            (Subject::Leaving(20), "333 ms", ""),
             (Subject::Leaving(60), "1 s", ""),
         ],
     },
@@ -295,7 +295,8 @@ fn pieces(tile: &Tile, scheme: &Scheme, env: &Env, group: &mut Group) -> El {
             let tools = tools.map(|sign| rune::icon(sign, 22.0).live_text_color(&ink));
             let bar = bar.child(row().gap(18.0).children(tools)).el();
             let main = group
-                .piece("main", scheme.glass_icon_prominent())
+                // As a button of the components has it: enough of the accent to know it by.
+                .piece("main", scheme.glass_prominent())
                 .size(56.0, 56.0)
                 .radius(shape::LARGE_INCREASED);
             row()
