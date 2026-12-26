@@ -146,7 +146,7 @@ impl Progress {
             let bar = |at: usize| bar(&form, &lives, at, [accent, track]);
             rune::el()
                 .size(self.size, THICK)
-                .child(either([self.size, THICK], [bar(0), bar(1)]))
+                .child(either([self.size, THICK], [bar(0), bar(1)]).inert())
         };
         let (stage, key) = (ground.stage().clone(), self.key.clone());
         let mut indicator = face
