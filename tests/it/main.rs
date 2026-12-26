@@ -10,6 +10,7 @@ mod components;
 mod conditions;
 mod controls;
 mod every;
+mod hands;
 mod history;
 mod large;
 mod material;
