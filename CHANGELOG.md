@@ -12,6 +12,8 @@ Versioning](https://semver.org/spec/v2.0.0.html).
   `Toolbar`, `NavigationBar`, `NavigationRail`, `Segments`, `Menu`, `Snackbar`, `Slider` and
   `Switch`, and `Ground` for controls that an app puts on a piece of its own, or on a solid page
   with `Ground::solid`.
+- `Badge`, a dot or a count on an icon, with `badge` on `NavigationBar`, `NavigationRail` and
+  `IconButton`.
 - `Dialog`: a question or a few settings, solid and over a scrim, as Material has it.
 - `ButtonGroup`, whose buttons give way to the one that is pressed, `SplitButton`, `SearchBar` and
   `tooltip`.
@@ -79,6 +81,9 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - Bars, choices and a search bar become as narrow as their parent, and the tools of a toolbar scroll.
   `item_width` and `SearchBar::width` are now the most they take, and a message is as narrow too.
 - `SearchBar`, `Slider` and `Menu` have a least width.
+- `scroll_edge` fades the page along one long curve, as Apple's does, and no longer cuts it off before
+  the bar. Give it a height of 40 points, the bar and the room behind it, and 0 for `beyond`.
+- `Selection::follows_direction` also lays out what stands in a column in the direction of the window.
 - The places of a `NavigationBar` and a `NavigationRail` are tabs for screen readers, not radio
   buttons. Tests that look them up by role have to follow. Standing bars and sliders say that they
   stand.
@@ -115,6 +120,8 @@ Versioning](https://semver.org/spec/v2.0.0.html).
   shifted, and glass over a half-transparent page no longer too dark.
 - Pressed glass lets go while the pointer is elsewhere, and a button that was disabled for a moment
   is lit again under the pointer.
+- A press on glass beside its controls no longer reaches the page behind it. `inert` on what
+  `Piece::el` returns lets it through.
 - A marker is no longer held for good when a dialog takes the press away.
 - A piece without room draws no line of glass.
 - `Progress` goes on when an app begins again with a new `Stage`.

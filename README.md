@@ -187,6 +187,7 @@ glass on glass.
 | `Fab`, `FabMenu` | the main action of a page, and a few more that come out of it |
 | `Toolbar` | actions for what is on screen, with a floating button that can part from it |
 | `NavigationBar`, `NavigationRail` | the places of an app, at the foot or at the side |
+| `Badge` | news at a place or a button: a dot or a count on its icon |
 | `Segments` | one of two to five choices |
 | `SearchBar` | a field to search from, with room for an action at its end |
 | `Menu` | a list of actions or choices that opens out of its button |
