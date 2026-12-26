@@ -20,12 +20,10 @@ use rune::{
     text_input,
 };
 use rusty_glass::components::{
-    Button, Fab, Ground, IconButton, Menu, MenuItem, Segments, Size, Slider, Snackbar, Switch,
+    Button, Dialog, Fab, IconButton, Menu, MenuItem, Segments, Size, Slider, Snackbar, Switch,
     Toolbar,
 };
-use rusty_glass::material3::{
-    Elevation, Fill, Role, Scheme, Seed, WindowClass, shape, state, type_scale,
-};
+use rusty_glass::material3::{Fill, Role, Scheme, Seed, WindowClass, shape, state, type_scale};
 use rusty_glass::{Edge, Env, GlassCompositor, Stage, hard_scroll_edge, scroll_edge};
 
 /// What a note can be coloured in.
@@ -210,7 +208,7 @@ pub(crate) fn view(app: &Notebook, cx: &mut Cx<Notebook>) -> El {
     el().w_full()
         .h_full()
         .child(page)
-        .children(app.settings.then(|| settings(app, scheme, dark, width)))
+        .child(settings(app, scheme, dark, width))
 }
 
 /// Every note has fields and a page of its own. With one name for all of them the next note would
@@ -480,65 +478,36 @@ fn tools(app: &Notebook, scheme: &Scheme, note: &Note) -> El {
 
 /// A dialog asks for attention and is read, so it is solid, over a scrim.
 fn settings(app: &Notebook, scheme: &Scheme, dark: bool, width: f32) -> El {
-    let width = (width - 32.0).min(360.0);
-    let fill = Fill {
-        color: scheme.surface_container_high,
-        ink: scheme.on_surface,
-    };
-    let ground = Ground::solid(scheme, &app.glass, fill);
     let line = |name: &'static str, control: El| {
+        let name = text(name)
+            .font(type_scale::BODY_LARGE)
+            .color(scheme.on_surface)
+            .wrap()
+            .grow(1.0)
+            .min_w(0.0);
         row()
             .w_full()
             .min_h(56.0)
             .items_center()
-            .child(
-                text(name)
-                    .font(type_scale::BODY_LARGE)
-                    .color(fill.ink)
-                    .wrap()
-                    .grow(1.0)
-                    .min_w(0.0),
-            )
+            .child(name)
             .child(control)
     };
     let theme = Switch::new("dark", "Dark theme", dark)
         .on_press(move |app: &mut Notebook| app.dark = Some(!dark));
     let strength = Slider::new("strength", "How much glass", app.strength)
-        .width(width * 0.45)
+        .width((width - 142.0).min(176.0))
         .on_change(|app: &mut Notebook, strength, _| app.strength = strength);
     let done = Button::new(scheme, "done", "Done")
         .color(Role::Primary)
         .on_press(|app: &mut Notebook| app.settings = false);
-    let title = text("Settings").font(type_scale::HEADLINE_SMALL);
-    let mut dialog = col()
-        .key("settings")
-        .w(width)
-        .padding(24.0)
-        .gap(8.0)
-        .radius(shape::EXTRA_LARGE)
-        .fill(fill.color)
-        .role("dialog")
-        .label("Settings")
-        .modal(true, |app: &mut Notebook| app.settings = false)
+    Dialog::new(scheme, &app.glass, "settings", "Settings", app.settings)
+        .child(move |ground| line("Dark theme", theme.on(ground)))
+        .child(move |ground| line("Glass", strength.on(ground)))
+        .action(done)
         // What opened it went with the menu, so the keyboard goes back to the menu's button.
-        .on_unmount_any(|tx| {
-            let ring = tx.focus_visible();
-            tx.return_focus("more", ring);
-        })
-        .child(title.color(fill.ink).pb(8.0))
-        .child(line("Dark theme", theme.on(&ground)))
-        .child(line("Glass", strength.on(&ground)))
-        .child(row().w_full().pt(8.0).justify_end().child(done.on(&ground)));
-    for shadow in Elevation::Level3.shadows(scheme.shadow) {
-        dialog = dialog.box_shadow(shadow);
-    }
-    row()
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .center()
-        .fill(scheme.scrim.alpha(state::SCRIM))
-        .child(dialog)
+        .returns_to("more")
+        .on_dismiss(|app: &mut Notebook| app.settings = false)
+        .el()
 }
 
 fn scrolled(key: &str, content: El) -> El {
