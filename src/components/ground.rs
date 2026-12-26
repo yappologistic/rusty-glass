@@ -266,6 +266,19 @@ impl Ground<'_> {
         press.color()
     }
 
+    /// A `fill` under the pointer and pressed: Material's state layers of the `ink` on it. Where
+    /// they would leave the ink less than 4.5 to 1 they are of its opposite, black or white.
+    pub(super) fn answers((fill, ink): (Color, Color)) -> [Color; 2] {
+        let layers = |of: Color| [state::HOVER, state::PRESSED].map(|v| state::layer(fill, of, v));
+        let on = colour::encode(ink);
+        let [hover, pressed] = layers(ink);
+        if colour::contrast(colour::encode(pressed), on) >= BODY_CONTRAST {
+            [hover, pressed]
+        } else {
+            layers(colour::decode(colour::pole(on)))
+        }
+    }
+
     /// The ground of a bar that stands if `standing`.
     pub(super) fn standing(mut self, standing: bool) -> Self {
         self.standing = standing;
@@ -455,6 +468,15 @@ mod tests {
                             let [under, on] = [fill, ink].map(colour::encode);
                             let seen = colour::contrast(under, on);
                             assert!(seen >= BODY_CONTRAST - 0.05, "{name}: ink {seen}");
+                            let states = Ground::answers((fill, ink)).map(colour::encode);
+                            for state in states {
+                                let seen = colour::contrast(state, on);
+                                assert!(seen >= BODY_CONTRAST - 0.05, "{name}: layer {seen}");
+                                assert_ne!(state, under, "{name}: no answer");
+                            }
+                            let [rest, hover, press] =
+                                [under, states[0], states[1]].map(colour::luminance);
+                            assert_eq!(hover > rest, press > hover, "{name}: two ways");
                             if dark {
                                 let [fill, glass] = [under, bright].map(colour::luminance);
                                 assert!(fill > glass, "{name}: a hole, {fill} in {glass}");

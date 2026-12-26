@@ -446,7 +446,7 @@ fn line(
         (None, false) => el.live_text_color(ground.ink()),
     };
     let [hover, pressed] = match chosen {
-        Some((fill, ink)) => [state::HOVER, state::PRESSED].map(|v| state::layer(fill, ink, v)),
+        Some(chosen) => Ground::answers(chosen),
         None => [ground.hovered(), ground.pressed()],
     };
     let ring = chosen.map_or_else(|| ground.quiet(), |(_, ink)| ink);

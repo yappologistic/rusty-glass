@@ -236,7 +236,7 @@ impl<'a> Common<'a> {
         let line = own.map_or_else(|| ground.line(), |(_, ink)| ink);
         // A fill of its own changes, and on bare glass a film lies over it.
         let [hover, pressed] = match own {
-            Some((fill, ink)) => [state::HOVER, state::PRESSED].map(|v| state::layer(fill, ink, v)),
+            Some(own) => Ground::answers(own),
             None => [ground.hovered(), ground.pressed()],
         };
         // `DisabledContainerOpacity`: what had a fill keeps a grey one.
