@@ -14,6 +14,11 @@ use crate::render::Shape;
 const GROWTH: f32 = 0.12;
 /// Growth never passes this many points per side, so that a wide bar does not lurch.
 const GROWTH_CAP: f32 = 8.0;
+/// How much farther the side of a held piece goes that the finger moved toward, as a share of the
+/// growth, and how much less it grows across. In Apple's film a button of 1.17 times its size is
+/// 1.24 by 1.10 while a finger drags on it (<https://developer.apple.com/videos/play/wwdc2025/219/>,
+/// 3:51).
+const STRETCH: f32 = 0.4;
 /// A neighbour gives up at most this share of its size.
 const YIELD_CAP: f32 = 0.4;
 /// Pieces farther apart than this, in points, do not push each other.
@@ -32,6 +37,9 @@ const REACH: f32 = 1.6;
 /// The same for a piece that unrolls. Rows lie close to each other and are of different lengths on
 /// the way: a longer reach would span a sail between their ends.
 const ROW_REACH: f32 = 0.8;
+/// Where a piece that unrolled goes past its end as far as its spring: about as far as that ever
+/// is.
+const PAST: f32 = 1.03;
 /// Opacity of what stands on a disabled piece. Material 3's disabled content.
 const DISABLED: f32 = 0.38;
 /// Extra density under the pointer, and extra light on the rim.
@@ -237,6 +245,10 @@ pub(crate) struct Piece {
     /// What `round` was made from.
     asked: [f32; 4],
     grow: Value,
+    /// Where the finger was when it took hold, in points like `touch`.
+    grip: Option<[f32; 2]>,
+    /// Which way it has gone since, -1 to 1 on each axis: the glass leans after it.
+    lean: [Value; 2],
     /// A press ended before the growth could be seen: it still grows to this much.
     tapped: bool,
     corner: Value,
@@ -341,6 +353,8 @@ impl Piece {
             round: [Value::resting(0.0); 4],
             asked: spec.radii,
             grow: Value::resting(0.0),
+            grip: None,
+            lean: [Value::resting(0.0); 2],
             tapped: false,
             corner: Value::resting(0.0),
             glow: Value::resting(0.0),
@@ -555,6 +569,7 @@ impl Piece {
             && self.homing.rests()
             && self.round.iter().all(Value::rests)
             && self.grow.rests()
+            && self.lean.iter().all(Value::rests)
             && self.corner.rests()
             && self.glow.rests()
             && self.hover.rests()
@@ -608,7 +623,9 @@ impl Piece {
         self.delay -= wait;
         self.presence.step(self.pace(air), dt - wait, 0.0003);
         if !self.spec.shown {
-            if self.presence.at <= 0.0 && self.presence.rests() {
+            if self.presence.at <= 0.0 {
+                // Home hides it, and there is nothing behind that.
+                self.presence.snap();
                 self.blind = WAIT;
             }
         } else if self.blind > 0.0 && self.spec.other.is_some() && self.presence.at > PEEK {
@@ -645,6 +662,7 @@ impl Piece {
         let pressed = if held || self.tapped { 1.0 } else { 0.0 };
         self.grow.to = if grown { pressed } else { 0.0 };
         self.grow.step(motion::GROW, dt, 0.001);
+        self.follow(held && grown, dt);
         self.corner.to = pressed;
         // A press ends in the corners the piece has.
         let own = self.round.iter().fold(0.0, |most: f32, v| most.max(v.to));
@@ -657,7 +675,16 @@ impl Piece {
             self.corner.snap();
         }
         self.glow.to = pressed * air.glow;
-        self.glow.step(motion::EFFECT, dt, 0.002);
+        let light = if pressed > 0.0 {
+            motion::EFFECT
+        } else {
+            motion::DIM
+        };
+        self.glow.step(light, dt, 0.002);
+        // The next press may be one of a key, and has its light in the middle.
+        if !self.hovered && !held && self.glow.rests() {
+            self.touch = None;
+        }
         self.hover.to = if self.hovered && !self.spec.disabled {
             1.0
         } else {
@@ -677,6 +704,22 @@ impl Piece {
         self.turn(dt);
         self.to = air.look(self.glass());
         self.change.step(motion::EFFECT, dt, 0.002);
+    }
+
+    /// Leans after the finger that holds it, and back when it lets go.
+    fn follow(&mut self, held: bool, dt: f32) {
+        self.grip = self.grip.or(self.touch).filter(|_| held);
+        let way = match (self.grip, self.touch) {
+            (Some(from), Some(to)) => sub(to, from),
+            _ => [0.0; 2],
+        };
+        // The first points count most, and no way is so long that it comes away from its place.
+        let near = self.place.map_or(1.0, |place| place.short().max(1.0));
+        let far = way[0].hypot(way[1]).hypot(near);
+        for (value, way) in self.lean.iter_mut().zip(way) {
+            value.to = way / far;
+            value.step(motion::GROW, dt, 0.001);
+        }
     }
 
     /// Writes what Rune draws on the glass. It is presented in the next frame, together with the
@@ -794,12 +837,19 @@ impl Piece {
         ((1.0 - half / across.of(parent.half).max(1.0)) / ALIKE).clamp(0.0, 1.0)
     }
 
-    /// The place with what a press adds: size, and tighter corners.
+    /// The place with what a press adds: size, tighter corners, and the lean toward the finger. The
+    /// side it leans away from stays where it is.
     fn pressed_place(&self, rest: &Place, mut place: Place) -> Place {
-        let growth = Self::growth(rest).map(|v| v * self.grow.at);
+        let [x, y] = self.lean.map(|value| value.at);
+        let longer = (x * x - y * y) * STRETCH;
+        let growth = Self::growth(rest);
         place.half = [
-            (place.half[0] + growth[0]).max(0.5),
-            (place.half[1] + growth[1]).max(0.5),
+            (place.half[0] + growth[0] * (self.grow.at + longer)).max(0.5),
+            (place.half[1] + growth[1] * (self.grow.at - longer)).max(0.5),
+        ];
+        place.centre = [
+            place.centre[0] + growth[0] * STRETCH * x,
+            place.centre[1] + growth[1] * STRETCH * y,
         ];
         let short = place.short();
         let pressed = motion::pressed_radius(rest.short() * 2.0);
@@ -920,9 +970,9 @@ impl Piece {
         };
         let mut tucked = seed;
         let depth = way.of(now.half) - way.of(hidden);
-        way.set(&mut tucked, way.of(parent.centre) + side * depth);
+        way.set(&mut tucked, way.of(now.centre) + side * depth);
         let room = (across.of(now.half) - across.of(hidden)).max(0.0);
-        let home = across.of(parent.centre);
+        let home = across.of(now.centre);
         across.set(
             &mut tucked,
             axis_clamp(across.of(seed), home - room, home + room),
@@ -939,13 +989,13 @@ impl Piece {
                 rest.high(long),
                 plan.unroll,
             );
-            // Past the end the whole piece moves on, at its full length.
+            // Past the end the whole piece moves on, at its full length. It has stood for a moment,
+            // and so it starts softly.
             let past = if way == long {
-                long.of(centre) - long.of(seed)
+                (long.of(centre) - long.of(seed)) * motion::range(progress, 1.0, PAST)
             } else {
                 0.0
             };
-            let past = if progress > 1.0 { past } else { 0.0 };
             long.set(&mut centre, f32::midpoint(low, high) + past);
             long.set(&mut half, (high - low) * 0.5);
             long.set(&mut lead, long.of(rest.half) - long.of(half));

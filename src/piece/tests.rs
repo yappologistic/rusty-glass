@@ -159,8 +159,12 @@ fn interrupting_and_reversing_never_jumps() {
                             // A stiffness of 800 at 60 frames: up to a fifth of the way.
                             (Travel::Opens, 3) => (80.0, 80.0),
                             (Travel::Opens, _) => (45.0, 30.0),
-                            (_, 3) => (30.0, 30.0),
-                            _ => (20.0, 9.0),
+                            // Speed goes with the root of the stiffness: 30 and 20 at one of 50
+                            // are 42.4 and 28.2 at one of 100. What a frame may differ from the one
+                            // before goes with the stiffness itself, but needs less. Words may end
+                            // within a frame, and lose all their speed in it.
+                            (_, 3) => (42.4, 42.4),
+                            _ => (28.2, 14.0),
                         };
                         assert!(moved.abs() < most, "{i} jumped {moved} at {frame}");
                         assert!(
@@ -667,7 +671,9 @@ fn no_speed_changes_at_once() {
                 // that began at full speed would show as more than a thousand.
                 let most = match travel {
                     Travel::Opens => [100.0, 100.0, 100.0, 300.0, 100.0],
-                    _ => [25.0, 25.0, 25.0, 120.0, 25.0],
+                    // A spring turns a speed in proportion to its stiffness, and 25 and 120 were
+                    // right for one of 50.
+                    _ => [50.0, 50.0, 50.0, 240.0, 50.0],
                 };
                 assert!(
                     worst.iter().zip(most).all(|(worst, most)| *worst < most),
@@ -839,6 +845,213 @@ fn a_layout_that_has_gone_wrong_is_an_empty_place() {
                 let sides = body.map_or([0.0; 2], |body| body.place.half);
                 assert!(sides.iter().all(|side| side.is_finite()), "{sides:?}");
             }
+        }
+    }
+}
+
+/// The film that [`motion::GROW`] is measured from: there within 0.2 s, back in its size within as
+/// much, a little under it once, and still soon after.
+#[test]
+fn a_press_is_quick_and_springs_back_once() {
+    let env = Air::from(&Env::default());
+    let mut piece = piece(0.0, [32.0, 32.0], spec(None, true));
+    let grown = Piece::growth(&piece.place.unwrap())[0];
+    let mut film = |held: bool| -> Vec<f32> {
+        let mut frame = || {
+            piece.step(&env, 0.001, held, [0.0; 4]);
+            let body = piece.body(None, Pull::default(), &env).unwrap();
+            (body.place.half[0] - 32.0) / grown
+        };
+        (0..800).map(|_| frame()).collect()
+    };
+    let (down, up) = (film(true), film(false));
+    let first = |seen: &[f32], past: &dyn Fn(f32) -> bool| seen.iter().position(|v| past(*v));
+    let there = first(&down, &|v| v >= 1.0).expect("it never grows");
+    let back = first(&up, &|v| v <= 0.0).expect("it never comes back");
+    assert!((100..=200).contains(&there) && (100..=200).contains(&back));
+    let least = up.iter().copied().fold(0.0, f32::min);
+    assert!((-0.25..-0.1).contains(&least), "it swings back by {least}");
+    let again = up.iter().skip(back).copied().fold(0.0, f32::max);
+    assert!(again < 0.04, "and forth by {again}");
+    assert!(up.iter().skip(600).all(|v| v.abs() < 0.02), "for long");
+}
+
+/// The side that the finger goes toward follows it, the one across from it stays, and the piece
+/// gets thinner for it. A finger that has gone far does not pull it off its place.
+#[test]
+fn a_held_piece_leans_after_the_finger() {
+    let env = Air::from(&Env::default());
+    let calm = Air::from(&Env {
+        reduced_motion: true,
+        ..Env::default()
+    });
+    let held = |to: Option<[f32; 2]>, env: &Air| {
+        let mut piece = piece(0.0, [32.0, 32.0], spec(None, true));
+        piece.touch = Some([30.0, 30.0]);
+        piece.step(env, FRAME, true, [0.0; 4]);
+        piece.touch = to;
+        for _ in 0..90 {
+            piece.step(env, FRAME, true, [0.0; 4]);
+        }
+        let place = piece.body(None, Pull::default(), env).unwrap().place;
+        for _ in 0..90 {
+            piece.step(env, FRAME, false, [0.0; 4]);
+        }
+        assert!(piece.rests(env));
+        assert_eq!(piece.touch, None, "the next press may be one of a key");
+        let after = piece.body(None, Pull::default(), env).unwrap().place;
+        assert_eq!(Some(after), piece.place);
+        place
+    };
+    let still = held(Some([30.0, 30.0]), &env);
+    assert_eq!(held(None, &env), still, "a press without a pointer leans");
+    let right = held(Some([60.0, 30.0]), &env);
+    assert!(right.high(Axis::X) > still.high(Axis::X) + 1.0, "{right:?}");
+    assert!((right.low(Axis::X) - still.low(Axis::X)).abs() < 1.0);
+    assert!(right.half[1] < still.half[1] - 0.5, "{right:?}");
+    let left = held(Some([0.0, 30.0]), &env);
+    assert!((left.low(Axis::X) + right.high(Axis::X)).abs() < 0.01);
+    let far = held(Some([9e4, 9e4]), &env);
+    let grown = Piece::growth(&far)[0];
+    assert!(far.high(Axis::X) - still.high(Axis::X) < grown, "{far:?}");
+    assert_eq!(held(Some([60.0, 30.0]), &calm).half, [32.0; 2]);
+}
+
+/// Neighbours of a pressed piece never come close to it, and are not on their way when it stands.
+#[test]
+fn neighbours_give_way_in_time() {
+    let env = Air::from(&Env::default());
+    let mut middle = piece(0.0, [64.0, 48.0], spec(None, true));
+    let mut side = piece(104.0, [32.0, 48.0], spec(None, true));
+    let give = Piece::yields_to(&side.place.unwrap(), &middle.place.unwrap());
+    for held in [true, false] {
+        for tick in 0..1000 {
+            middle.step(&env, 0.001, held, [0.0; 4]);
+            side.step(&env, 0.001, false, if held { give } else { [0.0; 4] });
+            let [middle, side] = [&middle, &side]
+                .map(|piece| piece.body(None, Pull::default(), &env).unwrap().place);
+            let gap = side.low(Axis::X) - middle.high(Axis::X);
+            assert!((6.0..10.0).contains(&gap), "{gap} after {tick} ms, {held}");
+            assert!(tick < 500 || (gap - 8.0).abs() < 0.3, "{gap} at {tick}");
+        }
+    }
+}
+
+/// The same story at the rates of four displays, and at one of a computer that is busy: at the same
+/// moment everything is at the same place, to a point.
+#[test]
+fn a_movement_is_the_same_at_any_rate() {
+    let env = Air::from(&Env::default());
+    let parent = piece(0.0, [64.0, 48.0], spec(None, true));
+    let parent = parent.as_parent(Pull::default());
+    // In thirtieths of a second, which all of them have.
+    let story = |travel: Travel, half: [f32; 2], turn: u16, rate: u16| {
+        let at = |shown| Spec {
+            travel,
+            turn: (2, 4),
+            ..spec(Some("parent"), shown)
+        };
+        let mut side = piece(170.0, half, at(false));
+        let mut seen = Vec::new();
+        for tick in 0..60 {
+            side.update(at(tick < turn || tick > turn + 7), &env);
+            side.touch = Some([f32::from(tick), 0.0]);
+            for _ in 0..rate / 30 {
+                let held = (20..24).contains(&tick);
+                side.step(&env, 1.0 / f32::from(rate), held, [0.0; 4]);
+            }
+            let body = side.body(parent.as_ref(), Pull::default(), &env);
+            let glow = body.map_or(0.0, |body| side.shape(&body, 1.0).fx[2] * 100.0);
+            let tucked = [44.0, 32.0];
+            let numbers = numbers(body, tucked);
+            seen.push((numbers, glow));
+        }
+        seen
+    };
+    for (travel, half) in [
+        (Travel::Slides, [32.0, 48.0]),
+        (Travel::Unrolls, [98.0, 24.0]),
+        (Travel::Opens, [100.0, 40.0]),
+    ] {
+        for turn in [3, 6, 11, 40] {
+            let true_one = story(travel, half, turn, 960);
+            for rate in [30, 60, 120, 240] {
+                let seen = story(travel, half, turn, rate);
+                for (tick, (now, exact)) in seen.iter().zip(&true_one).enumerate() {
+                    let apart = now.0.iter().zip(exact.0).map(|(a, b)| (a - b).abs());
+                    let apart = apart.fold((now.1 - exact.1).abs(), f32::max);
+                    assert!(
+                        apart < 1.0,
+                        "{travel:?} turned at {turn}, {rate} a second: {apart} at {tick}, \
+                         {now:?} for {exact:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The film that [`motion::EMERGE`] and [`motion::TUCK`] are measured from: in shape after 0.35 s and
+/// still after 0.5, and gone after 0.5 but for what the other piece hides.
+#[test]
+fn a_piece_comes_and_goes_at_the_pace_of_the_film() {
+    let env = Air::from(&Env::default());
+    let mut side = piece(170.0, [32.0, 48.0], spec(Some("parent"), false));
+    let mut film = |shown: bool| -> Vec<f32> {
+        side.update(spec(Some("parent"), shown), &env);
+        let mut frame = || {
+            side.step(&env, 0.001, false, [0.0; 4]);
+            side.presence.at
+        };
+        (0..1000).map(|_| frame()).collect()
+    };
+    let (out, home) = (film(true), film(false));
+    assert!((0.9..1.0).contains(&out[350]), "{} is out", out[350]);
+    assert!(out[500..].iter().all(|at| (at - 1.0).abs() < 0.03));
+    assert!((0.0..0.05).contains(&home[500]), "{} is left", home[500]);
+    let gone = home.iter().position(|at| *at <= 0.0);
+    assert!(gone.is_some_and(|gone| gone < 750), "gone after {gone:?}");
+}
+
+/// The light of a press comes at once and goes out slowly, as in the film: it is seen 0.1 s after
+/// the release and not after 0.4.
+#[test]
+fn the_light_of_a_press_fades() {
+    let env = Air::from(&Env::default());
+    let mut piece = piece(0.0, [32.0, 32.0], spec(None, true));
+    let mut after = |held: bool, time: u16| {
+        for _ in 0..time {
+            piece.step(&env, 0.001, held, [0.0; 4]);
+        }
+        piece.glow.at / env.glow
+    };
+    assert!(after(true, 150) > 0.95);
+    let (soon, late) = (after(false, 100), after(false, 300));
+    assert!(soon > 0.3 && late < 0.02, "{soon} and then {late}");
+}
+
+/// A piece that waits behind another is as far to its side as that one is, also while a finger
+/// draws the other one over.
+#[test]
+fn a_piece_stays_hidden_behind_one_that_leans() {
+    let env = Air::from(&Env::default());
+    let mut front = piece(0.0, [48.0, 48.0], spec(None, true));
+    let mut side = piece(104.0, [32.0, 48.0], spec(Some("front"), true));
+    side.presence.at = 0.001;
+    for to in [-200.0, 200.0] {
+        front.touch = Some([48.0, 48.0]);
+        front.step(&env, FRAME, true, [0.0; 4]);
+        front.touch = Some([to, 48.0]);
+        for _ in 0..90 {
+            front.step(&env, FRAME, true, [0.0; 4]);
+        }
+        let parent = front.as_parent(Pull::default()).unwrap();
+        assert!(parent.now.centre[0].abs() > 2.0, "it does not lean");
+        let body = side.body(Some(&parent), Pull::default(), &env).unwrap();
+        let sticks = body.place.high(Axis::X) - parent.now.high(Axis::X);
+        assert!(sticks < 0.5, "it sticks out by {sticks}");
+        for _ in 0..90 {
+            front.step(&env, FRAME, false, [0.0; 4]);
         }
     }
 }

@@ -202,12 +202,13 @@ fn frames_to_come(quick: bool) -> Option<usize> {
 }
 
 #[test]
-fn a_quick_piece_is_there_in_half_the_time() {
+fn a_quick_piece_is_there_in_two_thirds_of_the_time() {
     let (Some(quick), Some(slow)) = (frames_to_come(true), frames_to_come(false)) else {
         return;
     };
-    // The square root of the stiffnesses, 380 against 50, is 2.8.
-    assert!(quick * 2 < slow, "{quick} against {slow}");
+    // The square root of the stiffnesses, 380 against 100, is 1.9, and both begin with the frames
+    // that the view and the layout take.
+    assert!(quick * 3 < slow * 2, "{quick} against {slow}");
     assert!((12..36).contains(&quick), "{quick}");
 }
 
