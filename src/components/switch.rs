@@ -126,10 +126,14 @@ impl Switch {
             .stage()
             .grip(&self.key, |grip| grip.hold(at, [side, PRESSED], calm));
         let face_of = |color| {
-            rune::el()
-                .fill(color)
+            let face = rune::el()
                 .radius(PRESSED * 0.5)
-                .motion(MotionScheme::EXPRESSIVE.fast_effects)
+                .motion(MotionScheme::EXPRESSIVE.fast_effects);
+            if self.on {
+                ground.filled_over(face, color, track)
+            } else {
+                ground.filled(face, color)
+            }
         };
         let grip = face_of(handle)
             .size(PRESSED, PRESSED)
@@ -156,10 +160,14 @@ impl Switch {
             .size(width, height)
             .radius(height * 0.5)
             .motion(MotionScheme::EXPRESSIVE.fast_effects)
-            .fill(track)
-            .border(OUTLINE, outline)
             .focus_ring(RING[0], RING[0], ground.line())
             .child(grip);
+        face = ground.edged(face, OUTLINE, outline);
+        face = if self.on {
+            ground.filled(face, track)
+        } else {
+            face.fill(track)
+        };
         if self.disabled {
             face = face.layer_opacity(state::DISABLED);
         }

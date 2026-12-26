@@ -7,11 +7,14 @@
 )]
 
 use rune::{Color, Direction, El, Key, KeyEvent, Mods, TouchPhase};
-use rusty_glass::components::{Ground, Slider, Switch};
+use rusty_glass::components::{
+    Ground, IconButton, Menu, MenuItem, Progress, SearchBar, Slider, Snackbar, Switch, Toolbar,
+};
 use rusty_glass::material3::{Fill, Scheme, Seed};
 
+use crate::components::{SIGN, rect};
 use crate::history::{Bare, FRAME};
-use crate::rig::{Dice, Picture, Rig, State};
+use crate::rig::{Dice, Picture, Rig, State, contrast, grey};
 
 fn scheme() -> Scheme {
     Seed::new(Color::srgb(0x0067_50a4)).scheme(false)
@@ -355,6 +358,198 @@ fn a_handle_keeps_to_its_track_and_its_colour() {
                 let places = [x - 10.0, x + 10.0];
                 let most = places.map(|x| (before.level(x, y) - picture.level(x, y)).abs());
                 assert!(most.iter().all(|by| *by < 60.0), "{ways:?}: {most:?}");
+            }
+        }
+    }
+}
+
+/// Everything on glass that has a colour of its own, over white, or over black where `page` is 1.
+/// Every other `round` is dark.
+fn coloured(state: &State) -> El {
+    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(state.round % 2 == 1);
+    let mut group = state.glass.group("coloured");
+    let message = Snackbar::new(&scheme, "message", "Moved", true)
+        .action("Undo", |_: &mut State| {})
+        .el(&mut group);
+    let bar = Toolbar::new(&scheme, "bar", "Controls")
+        .child(|ground| {
+            rune::row()
+                .px(12.0)
+                .gap(12.0)
+                .items_center()
+                .child(Slider::new("slider", "Volume", 0.5).width(80.0).on(ground))
+                .child(Switch::new("on", "On", true).on(ground))
+                .child(Switch::new("off", "Off", false).on(ground))
+                .child(
+                    Progress::linear("copy", "Copied")
+                        .value(0.5)
+                        .size(60.0)
+                        .on(ground),
+                )
+        })
+        .el(&mut group);
+    let more = IconButton::new(&scheme, "more", &SIGN, "More").on_press(|_: &mut State| {});
+    let menu = Menu::new(&scheme, "menu", more, state.out)
+        .item(MenuItem::new("Name").hint("F2"))
+        .on_choose(|_: &mut State, _, _| {})
+        .on_dismiss(|_: &mut State| {})
+        .el(&mut group);
+    let search = SearchBar::new(&scheme, "search", "Find", &state.words)
+        .width(240.0)
+        .el(&mut group);
+    let all = rune::col().gap(24.0).child(message).child(bar);
+    let all = all.child(if state.out { menu } else { search });
+    rune::el()
+        .w_full()
+        .h_full()
+        .fill(if state.page == 1 {
+            Color::BLACK
+        } else {
+            Color::WHITE
+        })
+        .child(rune::el().absolute(24.0, 24.0).child(group.el(all)))
+}
+
+/// The most contrast that something between the two corners has to the glass at `bare`.
+fn stands_out(picture: &Picture, bare: [f32; 2], from: [f32; 2], to: [f32; 2]) -> f32 {
+    let bare = picture.colour(bare[0], bare[1]);
+    let [left, top, right, bottom] =
+        [from[0], from[1], to[0], to[1]].map(|v| (v * picture.scale) as usize);
+    let mut most = 0.0_f32;
+    for y in top..=bottom {
+        for x in left..=right {
+            let at = [x, y].map(|v| (v as f32 + 0.5) / picture.scale);
+            most = most.max(contrast(bare, picture.colour(at[0], at[1])));
+        }
+    }
+    most
+}
+
+/// The theme changes under everything that has a colour of its own, and in no frame on the way is
+/// one of them lost: words keep 4.5 to 1, and what is no word 3 to 1.
+#[test]
+fn colours_can_be_seen_in_every_frame_of_a_change_of_theme() {
+    for (page, dark, out) in [
+        (0, 0, false),
+        (0, 1, false),
+        (1, 0, false),
+        (1, 1, false),
+        (0, 0, true),
+        (0, 1, true),
+        (1, 0, true),
+        (1, 1, true),
+    ] {
+        let Some(mut rig) = Rig::new((400.0, 260.0), 3.0, |s| {
+            s.view = coloured;
+            (s.page, s.round, s.out) = (page, dark, out);
+        }) else {
+            return;
+        };
+        rig.settle();
+        let find = |role: &str, name: &str| rect(&rig, role, name);
+        // What it is, a place on the glass beside it, where it is, and what it needs.
+        let mut parts = vec![];
+        if out {
+            let [x, y, w, h] = find("menuitem", "Name");
+            let (from, to) = ([x + w - 34.0, y + 10.0], [x + w - 6.0, y + h - 10.0]);
+            parts.push(("hint", [x + w * 0.5, y + 6.0], from, to, 4.5));
+        } else {
+            let [x, y, w, h] = find("button", "Undo");
+            let (from, to) = ([x + 6.0, y + 10.0], [x + w - 6.0, y + h - 10.0]);
+            parts.push(("words", [x + w * 0.5, y + 6.0], from, to, 4.5));
+            let [x, y, h] = [24.0, 24.0, 48.0];
+            parts.push((
+                "message",
+                [x + 10.0, y + 24.0],
+                [x + 14.0, y + 10.0],
+                [x + 60.0, y + h - 10.0],
+                4.5,
+            ));
+            let [x, y, w, h] = find("searchbox", "Find");
+            let (from, to) = ([x, y + 6.0], [x + 40.0, y + h - 6.0]);
+            parts.push(("prompt", [x + w * 0.5, y + h * 0.5], from, to, 4.5));
+            let mut point = |name, bare, at| parts.push((name, bare, at, at, 3.0));
+            let [x, y, w, h] = find("slider", "Volume");
+            let middle = y + h * 0.5;
+            point("slider", [x + 12.0, y + 3.0], [x + 12.0, middle]);
+            point("handle", [x + 12.0, y + 3.0], [x + w * 0.5, middle]);
+            point("stop", [x + w - 20.0, middle], [x + w - 8.0, middle]);
+            let [x, y, w, h] = find("switch", "On");
+            let middle = y + h * 0.5;
+            point("switch", [x + w * 0.5, y + 3.0], [x + 10.0, middle]);
+            point("its handle", [x + 10.0, middle], [x + w - 16.0, middle]);
+            let [x, y, _, h] = find("switch", "Off");
+            point("off", [x + 26.0, y + 3.0], [x + 16.0, y + h * 0.5]);
+            let [x, y, _, h] = find("progressbar", "Copied");
+            point("progress", [x + 8.0, y - 6.0], [x + 8.0, y + h * 0.5]);
+        }
+        let mut least = vec![f32::MAX; parts.len()];
+        rig.stepper.update(|state, _| state.round += 1);
+        for _ in 0..20 {
+            rig.frames(1);
+            let picture = rig.picture();
+            for ((_, bare, from, to, _), least) in parts.iter().zip(&mut least) {
+                let now = stands_out(&picture, *bare, *from, *to);
+                *least = now.min(*least);
+            }
+        }
+        for ((name, .., needs), least) in parts.iter().zip(&least) {
+            assert!(
+                *least >= *needs,
+                "{name} has {least:.2} on {page} from {dark}"
+            );
+        }
+    }
+}
+
+/// The prompt of a search is other words while the glass changes, and they stand where it stood.
+#[test]
+fn the_prompt_of_a_search_stays_in_its_place() {
+    for backward in [false, true] {
+        let view = |state: &State| {
+            let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(state.round % 2 == 1);
+            let mut group = state.glass.group("search");
+            let search = SearchBar::new(&scheme, "search", "Find a song", &state.words)
+                .width(240.0)
+                .el(&mut group);
+            let turn = if state.out {
+                Direction::Rtl
+            } else {
+                Direction::Ltr
+            };
+            let page = rune::row().w_full().h_full().center().fill(grey(0.6));
+            page.dir(turn).child(group.el(rune::row().child(search)))
+        };
+        let Some(mut rig) = Rig::new((288.0, 104.0), 2.0, |s| {
+            (s.view, s.out) = (view, backward);
+        }) else {
+            return;
+        };
+        rig.settle();
+        let [x, y, w, h] = rect(&rig, "searchbox", "Find a song");
+        let ends = |picture: &Picture| {
+            let bare = picture.colour(x + w * 0.5, y + 3.0);
+            let columns = (0..(w * 2.0) as usize).filter(|at| {
+                let at = x + *at as f32 * 0.5 + 0.25;
+                (0..(h * 2.0) as usize).any(|row| {
+                    contrast(bare, picture.colour(at, y + row as f32 * 0.5 + 0.25)) > 2.0
+                })
+            });
+            let columns: Vec<usize> = columns.collect();
+            (columns.first().copied(), columns.last().copied())
+        };
+        let still = ends(&rig.picture());
+        assert!(still.1 > still.0, "there is no prompt: {still:?}");
+        rig.stepper.update(|state, _| state.round += 1);
+        for frame in 0..20 {
+            rig.frames(1);
+            let now = ends(&rig.picture());
+            let apart = |a: Option<usize>, b: Option<usize>| a.zip(b).map(|(a, b)| a.abs_diff(b));
+            for off in [apart(now.0, still.0), apart(now.1, still.1)] {
+                assert!(
+                    off.is_some_and(|off| off <= 1),
+                    "{now:?} at {frame}, not {still:?}"
+                );
             }
         }
     }

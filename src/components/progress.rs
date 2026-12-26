@@ -143,7 +143,7 @@ impl Progress {
         let face = if self.ring {
             ring(self.size, &form, &lives, [accent, track])
         } else {
-            let bar = |at: usize| bar(&form, &lives, at, [accent, track]);
+            let bar = |at: usize| bar(ground, &form, &lives, at);
             rune::el()
                 .size(self.size, THICK)
                 .child(either([bar(0), bar(1)]).inert())
@@ -202,15 +202,16 @@ fn see(stage: &Stage, key: &str, seen: bool) {
 }
 
 /// A bar that runs to the right, or `at` 1 to the left.
-fn bar(form: &Form, lives: &ProgressLives, at: usize, [accent, track]: [Color; 2]) -> El {
-    let part = |rect: &Live<[f32; 4]>, color: Color| {
+fn bar(ground: &Ground<'_>, form: &Form, lives: &ProgressLives, at: usize) -> El {
+    let accent = ground.accent(ground.scheme().primary);
+    let track = ground.track();
+    let part = |rect: &Live<[f32; 4]>| {
         rune::el()
             .pin(Some(0.0), Some(0.0), None, None)
             .unmirrored()
             .pixel_snap(false)
             .live_rect(rect)
             .radius(form.thick * 0.5)
-            .fill(color)
     };
     let end = if at == 0 { form.length - STOP } else { 0.0 };
     let stop = rune::el()
@@ -218,17 +219,19 @@ fn bar(form: &Form, lives: &ProgressLives, at: usize, [accent, track]: [Color; 2
         .unmirrored()
         .size(STOP, STOP)
         .radius(STOP * 0.5)
-        .fill(accent)
         .live_opacity(&lives.known);
+    let stop = ground.filled(stop, accent);
     let parts = lives.bars.get(at).into_iter().flatten().enumerate();
     rune::el()
         .size(form.length, form.thick)
         .children(parts.map(|(place, rect)| {
             // The track comes first, in three parts, and then the two lines.
             if place + 2 < PARTS {
-                part(rect, track)
+                part(rect).fill(track)
             } else {
-                part(rect, accent).live_opacity(&lives.strength)
+                ground
+                    .filled(part(rect), accent)
+                    .live_opacity(&lives.strength)
             }
         }))
         .child(stop)

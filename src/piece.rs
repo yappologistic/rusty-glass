@@ -1,12 +1,13 @@
 //! What the stage remembers about one piece, and where the piece is drawn at this moment.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use rune::{Color, Live};
 
 use crate::colour;
 use crate::env::Air;
-use crate::material::{Glass, Look};
+use crate::material::{Glass, Look, SYMBOL_CONTRAST};
 use crate::motion::{self, Value};
 use crate::render::Shape;
 
@@ -102,6 +103,35 @@ pub(crate) struct Lives {
     pub opacity: Live<f32>,
     pub ink: Live<Color>,
 }
+
+/// A colour of something on the glass that is not its ink, such as an accent.
+#[derive(Debug)]
+struct Tint {
+    wanted: Color,
+    /// The least contrast to the glass, whatever that is on its way through.
+    floor: f32,
+    /// The colour of the thing it lies on, where that is not the glass itself. That has the
+    /// contrast then, and this is seen on it.
+    on: Option<Color>,
+    live: Live<Color>,
+}
+
+impl Tint {
+    fn over(&self, look: &Look) -> Color {
+        let Some(under) = self.on else {
+            return look.readable(self.wanted, self.floor);
+        };
+        let under = colour::encode(look.readable(under, self.floor));
+        if colour::contrast(under, colour::encode(self.wanted)) >= SYMBOL_CONTRAST {
+            self.wanted
+        } else {
+            colour::decode(colour::pole(under))
+        }
+    }
+}
+
+/// So many colours of a piece follow it. Those that no view asked for the longest go first.
+const TINTS: usize = 16;
 
 /// Beyond any window, in points. Numbers up to here can be squared and scaled without a thought.
 const FAR: f32 = 1e5;
@@ -270,6 +300,9 @@ pub(crate) struct Piece {
     from: Look,
     to: Look,
     change: Value,
+    /// The look the glass was drawn with last, and what follows it.
+    drawn: Cell<Look>,
+    tints: Vec<Tint>,
     outlined: bool,
     /// Not written by the view yet: the first time it stands still.
     fresh: bool,
@@ -372,6 +405,8 @@ impl Piece {
             from: look,
             to: look,
             change: Value::resting(1.0),
+            drawn: Cell::new(look),
+            tints: Vec::new(),
             outlined: air.contrast,
             fresh: true,
             spec,
@@ -382,7 +417,10 @@ impl Piece {
     pub(crate) fn update(&mut self, spec: Spec, air: &Air) {
         if self.fresh {
             let comes = spec.arrives && spec.shown;
+            let tints = std::mem::take(&mut self.tints);
             *self = Self::at_rest(self.id, self.key.clone(), self.lives.clone(), spec, air);
+            self.tints = tints;
+            self.colour(self.drawn.get());
             self.fresh = false;
             if comes {
                 self.presence.at = 0.0;
@@ -786,6 +824,54 @@ impl Piece {
         }
         let look = body.map_or_else(|| self.look(), |body| self.worn(body));
         self.lives.ink.set(colour::decode(look.ink));
+        if self.drawn.replace(look) != look {
+            self.colour(look);
+        }
+    }
+
+    /// `color` as it can be seen in every frame on the glass, or on a thing on the glass that has
+    /// the colour `on`, with this contrast at least. `None` if the glass has the look already that
+    /// it is `meant` for.
+    pub(crate) fn tint(
+        &mut self,
+        meant: &Look,
+        color: Color,
+        on: Option<Color>,
+        floor: f32,
+    ) -> Option<Live<Color>> {
+        let look = self.drawn.get();
+        if look == *meant {
+            self.tints.clear();
+            return None;
+        }
+        let same =
+            |t: &Tint| t.wanted == color && t.on == on && t.floor.to_bits() == floor.to_bits();
+        let tint = if let Some(at) = self.tints.iter().position(same) {
+            self.tints.remove(at)
+        } else {
+            let live = Live::new(color);
+            let tint = Tint {
+                wanted: color,
+                floor,
+                on,
+                live,
+            };
+            tint.live.set(tint.over(&look));
+            tint
+        };
+        if self.tints.len() >= TINTS {
+            self.tints.remove(0);
+        }
+        let live = tint.live.clone();
+        self.tints.push(tint);
+        Some(live)
+    }
+
+    /// Moves what follows the glass to where it can be seen on `look`.
+    fn colour(&self, look: Look) {
+        for tint in &self.tints {
+            tint.live.set(tint.over(&look));
+        }
     }
 
     /// Points a pressed piece gains on each side when it is fully grown.

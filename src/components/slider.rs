@@ -301,12 +301,14 @@ impl Slider {
         let longest = if self.fills { LONGEST } else { self.width };
         let ticks: Vec<f32> = self.scale.ticks(longest).collect();
         let apart = self.scale.least();
-        let dot = |color: Color| {
-            rune::el()
-                .size(STOP, STOP)
-                .radius(STOP * 0.5)
-                .fill(color)
-                .a11y_hidden()
+        // One on the track that is filled lies on the accent, and the others on the glass.
+        let dot = |color: Color, high: bool| {
+            let dot = rune::el().size(STOP, STOP).radius(STOP * 0.5).a11y_hidden();
+            if high {
+                ground.filled(dot, color)
+            } else {
+                ground.filled_over(dot, color, accent)
+            }
         };
         // All that moves with a new value does so on one spring, or a key would send the handle over
         // the track ahead of it.
@@ -351,9 +353,9 @@ impl Slider {
             let on = on.map(|tick| {
                 let (low, across) = (Some(*tick), Some(low_edge / TRACK));
                 if stands {
-                    dot(color).pin_frac(across, None, None, low)
+                    dot(color, high).pin_frac(across, None, None, low)
                 } else {
-                    dot(color).pin_frac(low, across, None, None)
+                    dot(color, high).pin_frac(low, across, None, None)
                 }
             });
             let ends = [round - STOP * 0.5, round + STOP * 0.5];
@@ -382,8 +384,9 @@ impl Slider {
         let shows = |part: f32| !ticks.is_empty() && part > 1.0 / LONGEST;
         // Each part of the track keeps the gap from the handle, and is gone where there is no room
         // for more than that.
-        let before = pinned(rune::el(), Some(0.0), Some(GAP), 0.0)
-            .fill(accent)
+        let before = pinned(rune::el(), Some(0.0), Some(GAP), 0.0);
+        let before = ground
+            .filled(before, accent)
             .children(shows(share).then(|| {
                 let color = Ground::over(accent, ground.scheme().on_primary);
                 marks(share, false, color)
@@ -394,7 +397,7 @@ impl Slider {
         let after = pinned(rune::el(), Some(GAP), Some(0.0), 0.0)
             .fill(ground.track())
             .children(shows(1.0 - share).then(|| marks(1.0 - share, true, ground.line())))
-            .child(pinned(dot(ground.line()), None, end, low_edge));
+            .child(pinned(dot(ground.line(), true), None, end, low_edge));
         // Its sides are a border, which goes while it has the keyboard, and reaches under the
         // middle so that no line shows between the two.
         let side = (handle - HELD) * 0.5;
@@ -403,15 +406,16 @@ impl Slider {
         } else {
             rune::el().absolute(side, 0.0)
         };
-        let grip = sized(rune::row(), handle, height)
+        let core = sized(rib, HELD, height).radius(HELD * 0.5);
+        let grip = ground
+            .edged(sized(rune::row(), handle, height), side + 0.5, accent)
             .shrink_by(0.0)
             .center()
             .radius(handle * 0.5)
-            .border(side + 0.5, accent)
             .focus_border(Color::TRANSPARENT)
             .focus_ring(RING[0], RING[0], ground.line())
             .motion(together)
-            .child(sized(rib, HELD, height).radius(HELD * 0.5).fill(accent));
+            .child(ground.filled(core, accent));
         let (low, high) = (self.scale.low, self.scale.high);
         let narrow = HELD / handle;
         let grip = ground.squeezed(grip, if stands { [1.0, narrow] } else { [narrow, 1.0] });

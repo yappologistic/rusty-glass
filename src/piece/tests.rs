@@ -112,6 +112,42 @@ fn ink_can_be_read_at_every_moment_of_a_colour_change() {
     }
 }
 
+/// A colour that follows the glass has its contrast at every moment, or that of the ink where even
+/// this has less. A piece keeps no more than it has room for, and none once the glass rests.
+#[test]
+fn colours_follow_a_change_of_the_glass_and_are_dropped_after_it() {
+    let mut dice = Dice(11);
+    for _ in 0..40 {
+        let [from, to] = [(); 2].map(|()| Glass::regular(dice.colour(), dice.colour()));
+        let own = Spec {
+            glass: from,
+            ..spec(None, true)
+        };
+        let mut piece = piece(100.0, [40.0, 20.0], own);
+        assert!(piece.tint(&from.look, dice.colour(), None, 4.5).is_none());
+        for step in 0..=40_u16 {
+            let look = blend(&from.look, &to.look, f32::from(step) / 40.0);
+            piece.drawn.set(look);
+            piece.colour(look);
+            if look == to.look {
+                break;
+            }
+            let live = piece.tint(&to.look, dice.colour(), None, 4.5).unwrap();
+            for tint in &piece.tints {
+                let has = look.worst(colour::encode(tint.live.get()));
+                assert!(
+                    has >= look.worst(look.ink).min(4.5) - 0.02,
+                    "{has} at {step}"
+                );
+            }
+            assert_eq!(live.get(), piece.tints.last().unwrap().live.get());
+            assert!(piece.tints.len() <= TINTS);
+        }
+        assert!(piece.tint(&to.look, dice.colour(), None, 4.5).is_none());
+        assert!(piece.tints.is_empty());
+    }
+}
+
 /// The most that each of the [`numbers`] changes for a way of 1, by how far the piece is and by how
 /// far it has turned home, over a grid so fine that a phase that starts at once shows.
 fn slopes(spec: &Spec, half: [f32; 2], parent: &Piece, env: &Air) -> [[f32; 5]; 2] {
