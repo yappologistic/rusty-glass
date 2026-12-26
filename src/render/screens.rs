@@ -9,30 +9,30 @@ const POINTS: usize = 4096;
 const PROBE: &str = "
 @group(1) @binding(0) var<storage, read_write> cells: array<vec4<f32>>;
 @compute @workgroup_size(64) fn outline(@builtin(global_invocation_id) id: vec3<u32>) {
-let f = field(cells[id.x].xy);
-cells[id.x] = vec4(f.d, f.n, 0.0);
+    let f = field(cells[id.x].xy);
+    cells[id.x] = vec4(f.d, f.n, 0.0);
 }
 @compute @workgroup_size(64) fn mixture(@builtin(global_invocation_id) id: vec3<u32>) {
-let p = cells[id.x].xy;
-let f = field(p);
-cells[id.x] = vec4(matter(p).tone.r, toward_light(f.n), f.d, 0.0);
+    let p = cells[id.x].xy;
+    let f = field(p);
+    cells[id.x] = vec4(matter(p).tone.r, toward_light(f.n), f.d, 0.0);
 }
 @compute @workgroup_size(64) fn mirror(@builtin(global_invocation_id) id: vec3<u32>) {
-cells[id.x] = vec4(mirrored(cells[id.x].xy), 0.0, 0.0);
+    cells[id.x] = vec4(mirrored(cells[id.x].xy), 0.0, 0.0);
 }
 @compute @workgroup_size(64) fn lens(@builtin(global_invocation_id) id: vec3<u32>) {
-let c = cells[id.x];
-var m = Matter();
-m.fx.y = 1.0;
-m.half = c.y;
-m.round = c.z;
-m.swell = c.w;
-cells[id.x] = vec4(shift_at(c.x, m), shoulder(m), 0.0, 0.0);
+    let c = cells[id.x];
+    var m = Matter();
+    m.fx.y = 1.0;
+    m.half = c.y;
+    m.round = c.z;
+    m.swell = c.w;
+    cells[id.x] = vec4(shift_at(c.x, m), shoulder(m), 0.0, 0.0);
 }
 @compute @workgroup_size(64) fn landing(@builtin(global_invocation_id) id: vec3<u32>) {
-let p = cells[id.x].xy;
-let f = field(p);
-cells[id.x] = vec4(p + pull(f, matter(p)) * cells[id.x].z, f.d, 0.0);
+    let p = cells[id.x].xy;
+    let f = field(p);
+    cells[id.x] = vec4(p + pull(f, matter(p)) * cells[id.x].z, f.d, 0.0);
 }
 ";
 

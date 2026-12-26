@@ -848,6 +848,14 @@ fn choices(state: &State) -> El {
 /// layer covers the whole marker, leaves with the pointer, and goes on to where the marker goes.
 #[test]
 fn what_is_chosen_answers_the_pointer_too() {
+    // Rune's own movements in ten steps, and then the glass at once.
+    let rest = |rig: &mut Rig| {
+        for _ in 0..10 {
+            rig.stepper.step_by(0.05).unwrap();
+        }
+        rig.arrive();
+        rig.frames(2);
+    };
     for round in 0..2 {
         let Some(mut rig) = rig(choices, |state| state.round = round) else {
             return;
@@ -859,27 +867,26 @@ fn what_is_chosen_answers_the_pointer_too() {
             for (index, name) in names.into_iter().enumerate() {
                 rig.stepper.update(move |state, _| state.page = index);
                 rig.stepper.runtime_mut().pointer_move(700.0, 700.0);
-                rig.settle();
-                rig.frames(30);
-                let rest = rig.picture();
+                rest(&mut rig);
+                let still = rig.picture();
                 let [x, y, w, h] = rect(&rig, role, name);
                 rig.stepper
                     .runtime_mut()
                     .pointer_move(x + w * 0.5, y + h * 0.5);
-                rig.frames(30);
+                rest(&mut rig);
                 let over = rig.picture();
                 // Inside the marker, beside what stands on it, at both of its ends.
                 for along in [0.12, 0.88] {
                     let at = (x + w * along, y + h * 0.5);
-                    let seen = contrast(rest.colour(at.0, at.1), over.colour(at.0, at.1));
+                    let seen = contrast(still.colour(at.0, at.1), over.colour(at.0, at.1));
                     assert!(
                         (1.05..1.5).contains(&seen),
                         "{round} {name} at {along}: {seen}"
                     );
                 }
                 rig.stepper.runtime_mut().pointer_move(700.0, 700.0);
-                rig.frames(30);
-                assert!(rig.picture() == rest, "{round} {name} does not go back");
+                rest(&mut rig);
+                assert!(rig.picture() == still, "{round} {name} does not go back");
             }
         }
     }
