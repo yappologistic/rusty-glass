@@ -583,3 +583,175 @@ fn the_prompt_of_a_search_stays_in_its_place() {
         }
     }
 }
+
+/// What becomes of the switch and the slider that `held` shows on a page that scrolls.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Fate {
+    Free,
+    Disabled,
+    Gone,
+    Calm,
+}
+
+const FATES: [Fate; 4] = [Fate::Free, Fate::Disabled, Fate::Gone, Fate::Calm];
+
+fn held(state: &State) -> El {
+    let fate = FATES[state.page];
+    let mut env = state.glass.env();
+    env.reduced_motion = fate == Fate::Calm;
+    state.glass.set_env(env);
+    let scheme = scheme();
+    let page = Fill {
+        color: Color::WHITE,
+        ink: scheme.on_surface,
+    };
+    let ground = Ground::solid(&scheme, &state.glass, page);
+    let level = state.round as f32 / 100.0;
+    let switch = Switch::new("switch", "Grid", state.out)
+        .disabled(fate == Fate::Disabled)
+        .on_press(|state: &mut State| state.out = !state.out)
+        .on(&ground);
+    let slider = Slider::new("slider", "Volume", level)
+        .width(100.0)
+        .disabled(fate == Fate::Disabled)
+        .on_change(|state: &mut State, level, _| state.round = (level * 100.0).round() as usize)
+        .on(&ground);
+    let list = rune::col()
+        .w_full()
+        .h_full()
+        .scroll(rune::ScrollSpec::default())
+        .child(
+            rune::col()
+                .children((fate != Fate::Gone).then(|| rune::col().child(switch).child(slider)))
+                .child(rune::el().size(20.0, 400.0)),
+        );
+    rune::el().w_full().h_full().fill(Color::WHITE).child(list)
+}
+
+/// Whatever becomes of a control while a hand has it, once the hand has gone it looks like one that
+/// nobody ever touched, and it can be used again.
+#[test]
+fn a_control_that_is_taken_from_a_hand_forgets_it() {
+    let window = |state: State| {
+        let mut rig = Bare::sized(
+            (120.0, 120.0),
+            State {
+                view: held,
+                ..state
+            },
+            |state, _| (state.view)(state),
+            |state| &state.glass,
+        );
+        rig.rest();
+        rig
+    };
+    for key in ["switch", "slider"] {
+        for (way_out, fate) in FATES.into_iter().enumerate().skip(1) {
+            for again in [false, true] {
+                for finger in [false, true] {
+                    let case = format!("{key} {fate:?} {again} {finger}");
+                    let mut rig = window(State::default());
+                    let (x, y) = rig.runtime.find(key).unwrap();
+                    if finger {
+                        rig.runtime.touch(1, TouchPhase::Started, x, y, 1.0);
+                    } else {
+                        rig.runtime.pointer_move(x, y);
+                        rig.runtime.pointer_down(x, y);
+                    }
+                    rig.frame(FRAME);
+                    let go = |rig: &mut Bare<State>, way: f32, clock: f64| {
+                        if finger {
+                            rig.runtime.touch(1, TouchPhase::Moved, x + way, y, clock);
+                        } else {
+                            rig.runtime.pointer_move(x + way, y);
+                        }
+                        rig.frame(FRAME);
+                    };
+                    go(&mut rig, 9.0, 1.02);
+                    go(&mut rig, 14.0, 1.04);
+                    rig.runtime.update(|state, _| state.page = way_out);
+                    go(&mut rig, 15.0, 1.06);
+                    if again {
+                        rig.runtime.update(|state, _| state.page = 0);
+                        rig.frame(FRAME);
+                    }
+                    go(&mut rig, 16.0, 1.08);
+                    if finger {
+                        rig.runtime.touch(1, TouchPhase::Ended, x + 16.0, y, 1.1);
+                    } else {
+                        rig.runtime.pointer_up(x + 16.0, y);
+                    }
+                    rig.runtime.pointer_move(110.0, 118.0);
+                    rig.rest();
+                    if matches!(fate, Fate::Disabled | Fate::Gone) {
+                        let state = &rig.runtime.state;
+                        assert_eq!((state.out, state.round), (false, 0), "{case}");
+                    }
+                    for page in [rig.runtime.state.page, 0] {
+                        rig.runtime.update(|state, _| state.page = page);
+                        rig.rest();
+                        let (out, round) = (rig.runtime.state.out, rig.runtime.state.round);
+                        let mut fresh = window(State {
+                            out,
+                            page,
+                            round,
+                            ..State::default()
+                        });
+                        assert!(
+                            rig.paint(0.0, true) == fresh.paint(0.0, true),
+                            "{case}, {page}, {out} {round}"
+                        );
+                    }
+                    let before = rig.runtime.state.out;
+                    let (x, y) = rig.runtime.find("switch").unwrap();
+                    rig.runtime.pointer_move(x, y);
+                    rig.runtime.pointer_down(x, y);
+                    rig.frame(FRAME);
+                    rig.runtime.pointer_up(x, y);
+                    rig.rest();
+                    assert_ne!(rig.runtime.state.out, before, "{case}");
+                }
+            }
+        }
+    }
+}
+
+/// Two bars with a switch each. An even `page` gives the two the same key.
+fn two_bars(state: &State) -> El {
+    let scheme = scheme();
+    let mut row = rune::row()
+        .w_full()
+        .h_full()
+        .center()
+        .gap(20.0)
+        .fill(Color::WHITE);
+    for (name, on) in [("one", false), ("two", true)] {
+        let mut group = state.glass.group(name);
+        let key = if state.page == 0 { "grid" } else { name };
+        let switch = Switch::new(key, name, on).on_press(|_: &mut State| {});
+        let bar = Toolbar::new(&scheme, "bar", name).child(|ground| switch.on(ground));
+        let bar = bar.el(&mut group);
+        row = row.child(group.el(rune::row().child(bar)));
+    }
+    row
+}
+
+/// A key tells a switch from the others of its group, and need not be the only one in the window.
+#[test]
+fn two_groups_may_have_a_switch_of_one_key() {
+    let [same, other] = [0, 1].map(|page| {
+        let mut rig = Bare::sized(
+            (240.0, 100.0),
+            State {
+                view: two_bars,
+                page,
+                ..State::default()
+            },
+            |state, _| (state.view)(state),
+            |state| &state.glass,
+        );
+        rig.rest();
+        rig.paint(0.0, true)
+    });
+    assert!(same == other, "one handle follows the other switch");
+}

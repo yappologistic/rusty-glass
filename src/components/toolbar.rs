@@ -111,11 +111,10 @@ impl<'a> Toolbar<'a> {
             }
         };
         let glass = self.scheme.glass();
-        let stage = group.stage().clone();
         group.yields(self.vertical);
         let runs = group.scoped(&format!("{}/tools", self.key));
         let piece = group.piece(&self.key, glass).pill().shown(self.shown);
-        let ground = Ground::new(self.scheme, &stage, glass, &piece.ink()).standing(self.vertical);
+        let ground = Ground::of(self.scheme, &piece).standing(self.vertical);
         let mut tools = line()
             .items_center()
             .gap(BETWEEN)

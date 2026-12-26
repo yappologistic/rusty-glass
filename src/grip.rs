@@ -37,7 +37,7 @@ pub(crate) struct Grip {
     at: Value,
     /// Where the hand found it, for as long as one has it.
     held: Option<f32>,
-    /// Whether the hand that has it, or had it last, went far enough for a drag.
+    /// Whether the hand that has it went far enough for a drag.
     dragged: bool,
     pressed: bool,
     /// Whether the last hand has let go.
@@ -115,9 +115,9 @@ impl Grip {
         self.aim(false);
     }
 
-    /// A hand takes hold of it.
+    /// A hand takes hold of it, if it has not yet.
     pub(crate) fn take(&mut self) {
-        (self.held, self.dragged) = (Some(self.at.at), false);
+        self.held.get_or_insert(self.at.at);
     }
 
     /// The hand went `way` points since then, and the handle can go from 0 to `end`.
@@ -140,7 +140,7 @@ impl Grip {
         }
         let there = self.at.at;
         self.aim(false);
-        self.dragged.then_some(there)
+        std::mem::take(&mut self.dragged).then_some(there)
     }
 
     /// Whether the last hand that pressed has let go, and [`Self::let_go`] was told.

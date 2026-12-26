@@ -3,6 +3,8 @@
 use rune::compose::{Compositor as _, CpuFrame};
 use rune::render::cpu_boot::CpuPainter;
 use rune::{App, AppSpec, Color, Cx, El};
+use rusty_glass::components::{Button, Menu, MenuItem};
+use rusty_glass::material3::Seed;
 use rusty_glass::{Edge, Env, Glass, GlassCompositor, GlassPass, scroll_edge, warm};
 
 use crate::rig::{Picture, Rig, State, grey};
@@ -307,6 +309,38 @@ fn glass_that_is_cut_off_looks_the_same_without_a_card() {
         };
         rig.arrive();
         like_the_card(&mut rig, &format!("glass cut off on page {page}"));
+    }
+}
+
+/// A button near an end of the window, with a menu that lies outside of its group.
+fn reaching(state: &State) -> El {
+    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+    let mut group = state.glass.group("group");
+    let button = Button::new(&scheme, "opener", "Sort").on_press(|_: &mut State| {});
+    let menu = Menu::new(&scheme, "menu", button, state.out).width(150.0);
+    let menu = menu.item(MenuItem::new("Name").checked(true));
+    let menu = menu.item(MenuItem::new("Age").checked(false));
+    let row = rune::row().child(menu.el(&mut group));
+    let [x, y] = [[4.0, 4.0], [250.0, 140.0]][state.page];
+    let page = rune::el().w_full().h_full().fill(grey(0.3));
+    page.child(group.el(row).absolute(x, y))
+}
+
+/// Its surface begins far from its container and is cut off by the window.
+#[test]
+fn a_menu_looks_the_same_without_a_card() {
+    for (page, scale) in [(0, 1.0), (1, 1.5)] {
+        let Some(mut rig) = Rig::new(SIZE, scale, |s| {
+            (s.view, s.page) = (reaching, page);
+        }) else {
+            return;
+        };
+        rig.arrive();
+        for out in [false, true, false] {
+            rig.stepper.update(|state, _| state.out = out);
+            rig.settle();
+            like_the_card(&mut rig, &format!("a menu, {out}, at place {page}"));
+        }
     }
 }
 

@@ -6,7 +6,7 @@ use rune::{Color, El, Live};
 
 use crate::colour::{self, Encoded};
 use crate::env::{Air, Env};
-use crate::group::Piece;
+use crate::group::{self, Piece};
 use crate::material::{BODY_CONTRAST, Film, Glass, Look, SYMBOL_CONTRAST};
 use crate::material3::{Fill, Hct, Role, Scheme, state};
 use crate::stage::Stage;
@@ -54,12 +54,17 @@ pub struct Ground<'a> {
     layers: OnceCell<(Encoded, [Film; 2])>,
     /// Whether it is a bar that stands, which has no room for anything long that lies.
     standing: bool,
+    /// The group of its piece, whose keys are its own.
+    group: Option<u32>,
 }
 
 impl<'a> Ground<'a> {
     /// The ground that `piece` is. Make it before the piece gets the controls as its content.
     pub fn of(scheme: &'a Scheme, piece: &Piece<'_>) -> Self {
-        Self::new(scheme, piece.stage(), piece.glass(), &piece.ink())
+        Self {
+            group: Some(piece.group()),
+            ..Self::new(scheme, piece.stage(), piece.glass(), &piece.ink())
+        }
     }
 
     /// An opaque surface in the colours of `fill`, such as a page, a card or a dialog: Material's
@@ -111,6 +116,15 @@ impl<'a> Ground<'a> {
             page: None,
             layers: OnceCell::new(),
             standing: false,
+            group: None,
+        }
+    }
+
+    /// `key` for the stage, which knows all controls of the window.
+    pub(super) fn scoped(&self, key: &str) -> String {
+        match self.group {
+            Some(group) => group::scoped(group, key),
+            None => key.to_owned(),
         }
     }
 
