@@ -332,7 +332,8 @@ its numbers only with others from the same computer.
 - A group shows at most 16 pieces as glass. Any more are painted opaque.
 - The heights of components are Material's and do not grow with the text in them. Hand the text size
   of the system to Rune's `Cx::zoom`, which enlarges everything together. A narrow window has fewer
-  points then, and bars and choices do not shrink by themselves: `item_width` makes them fit.
+  points then. Bars, choices and a search bar become as narrow as their parent, and the tools of a
+  toolbar scroll. A slider keeps its `width`, and below 48 points for each choice nothing gives way.
 - Light glass stays light and dark glass dark, unless a piece or a button is told to turn with the
   page, with `adapts`. It learns how bright the page is a frame or two late, so a new one first
   stands there in its own glass. Where the app knows the colour behind, `Glass::suited` chooses at

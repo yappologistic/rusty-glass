@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use rune::{El, Orientation};
+use rune::{El, Orientation, ScrollSpec};
 
 use super::{Fab, Ground, IconButton, TARGET};
 use crate::Group;
@@ -19,6 +19,8 @@ type Make<'a> = Box<dyn FnOnce(&Ground<'a>) -> El + 'a>;
 /// A floating toolbar (`FloatingToolbarTokens.kt`): one piece of glass, with buttons on it that
 /// answer as Material's do, and if the page has one, an action that parts from the bar like a drop
 /// and runs back into it.
+///
+/// Where its parent has less room than its tools want, they scroll in it, as Material's do.
 ///
 /// See the example at [`components`](crate::components).
 pub struct Toolbar<'a> {
@@ -110,6 +112,8 @@ impl<'a> Toolbar<'a> {
         };
         let glass = self.scheme.glass();
         let stage = group.stage().clone();
+        group.yields(self.vertical);
+        let runs = group.scoped(&format!("{}/tools", self.key));
         let piece = group.piece(&self.key, glass).pill().shown(self.shown);
         let ground = Ground::new(self.scheme, &stage, glass, &piece.ink()).standing(self.vertical);
         let mut tools = line()
@@ -132,13 +136,29 @@ impl<'a> Toolbar<'a> {
         } else {
             tools.px(ENDS).py(across)
         };
-        let bar = piece.child(tools).el();
-        let bar = if self.vertical {
-            bar.w(THICK)
+        // Where there is room for all of it nothing scrolls.
+        let tools = if self.vertical {
+            rune::col()
+                .max_h_full()
+                .scroll(ScrollSpec::default())
+                .scroll_edge_fade(ENDS)
         } else {
-            bar.h(THICK)
+            rune::row().max_w_full().scroll_x().scroll_edge_fade(ENDS)
+        }
+        .key(runs)
+        .child(tools.shrink_by(0.0));
+        let bar = piece.child(tools).el().shrink();
+        let bar = if self.vertical {
+            bar.w(THICK).min_h(THICK)
+        } else {
+            bar.h(THICK).min_w(THICK)
         };
         let whole = line().items_center().gap(super::GAP).child(bar);
+        let whole = if self.vertical {
+            whole.max_h_full()
+        } else {
+            whole.max_w_full()
+        };
         match self.action {
             Some((action, out)) => {
                 let action = action.behind(&self.key).shown(out && self.shown);

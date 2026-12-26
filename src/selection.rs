@@ -86,6 +86,8 @@ pub struct Selection {
     roles: [&'static str; 2],
     thickness: f32,
     target: f32,
+    /// Whether it gives way where there is less room than the choices want.
+    yields: bool,
     radius: Option<f32>,
     fill: Color,
     on_fill: Color,
@@ -120,6 +122,7 @@ impl Selection {
             roles: ["radiogroup", "radio"],
             thickness: 40.0,
             target: 0.0,
+            yields: false,
             radius: None,
             fill: Color::WHITE,
             on_fill: Color::BLACK,
@@ -140,6 +143,13 @@ impl Selection {
     /// its bar and its rail (`Role.Tab` in Compose's `NavigationBar.kt` and `NavigationRail.kt`).
     pub(crate) fn places(mut self) -> Self {
         self.roles = ["tablist", "tab"];
+        self
+    }
+
+    /// The row is as long as what it lies in and no longer than its choices, which become shorter
+    /// together. What `make` gives has to do with less room than its cell has.
+    pub(crate) fn yields(mut self) -> Self {
+        self.yields = true;
         self
     }
 
@@ -246,25 +256,40 @@ impl Selection {
         let span = self.selected.and_then(|index| row.span(index));
         let (axis, thickness, on_fill) = (self.axis, self.thickness, self.on_fill);
         let row = Rc::new(row);
-        let (lives, alive) = self.stage.marker(&self.place, |marker, env| {
+        let (lives, alive, home) = self.stage.marker(&self.place, |marker, env| {
             marker.aim((axis, thickness, total), span, on_fill, env);
-            marker.hold()
+            let (lives, alive) = marker.hold();
+            (lives, alive, marker.base)
         });
         let (ring, inverse) = match self.ring {
             Some(ring) => (ring, None),
             None => (self.stage.env().ring, Some(opposite(self.stage.env().ring))),
         };
-        let line = || match axis {
-            Axis::X => rune::row().size(total, thickness),
-            Axis::Y => rune::col().size(thickness, total),
+        let yields = self.yields;
+        // All that is as long as the row, whatever that is in the end.
+        let along = move |el: El, across: f32| match (axis, yields) {
+            (Axis::X, false) => el.size(total, across),
+            (Axis::Y, false) => el.size(across, total),
+            (Axis::X, true) => el.w(total).max_w_full().h(across),
+            (Axis::Y, true) => el.h(total).max_h_full().w(across),
         };
-        let place = |cell: &Cell| {
-            let cell_box = match axis {
-                Axis::X => rune::row().size(cell.length, thickness),
-                Axis::Y => rune::row().size(thickness, cell.length),
+        let part = move |length: f32, across: f32| {
+            let part = match axis {
+                Axis::X => rune::row().size(length, across),
+                Axis::Y => rune::row().size(across, length),
             };
-            cell_box.items_center().justify_center()
+            let part = part.items_center().justify_center();
+            if yields {
+                part.min_w(0.0).min_h(0.0).shrink()
+            } else {
+                part
+            }
         };
+        let line = || match axis {
+            Axis::X => along(rune::row(), thickness),
+            Axis::Y => along(rune::col(), thickness),
+        };
+        let place = |cell: &Cell| part(cell.length, thickness);
         let short = self
             .cells
             .iter()
@@ -297,22 +322,37 @@ impl Selection {
                 .iter()
                 .map(|c| place(c).child((c.make)(&self.ink))),
         );
-        let marker = |way: &WayLives| {
-            let covered = line()
-                .absolute(0.0, 0.0)
+        // The layout puts the marker on the choice in force, by shares of the row and not by points,
+        // so it is there in every row and from the first frame on. The live values move it away.
+        let part_of = move |[before, after]: [f32; 2], whole: f32| {
+            let (before, after) = (Some(before / whole), Some(after / whole));
+            match axis {
+                Axis::X => rune::el().pin_frac(before, Some(0.0), after, Some(0.0)),
+                Axis::Y => rune::el().pin_frac(Some(0.0), before, Some(0.0), after),
+            }
+        };
+        let marker = |way: &WayLives, [before, after]: [f32; 2]| {
+            let own = (total - before - after).max(1.0);
+            let covered = part_of([-before, -after], own)
                 .unmirrored()
                 .live_offset(&way.shift)
-                .children(
-                    self.cells
-                        .iter()
-                        .map(|c| place(c).child((c.make)(&lives.ink))),
+                .child(
+                    line().children(
+                        self.cells
+                            .iter()
+                            .map(|c| place(c).child((c.make)(&lives.ink))),
+                    ),
                 );
-            rune::el()
-                .pin(Some(0.0), Some(0.0), None, None)
+            part_of([before, after], total.max(1.0))
                 .unmirrored()
+                // Rune would take its place in the layout there on a spring, against the live values.
+                .instant_changes()
                 // It glides, and does not go from pixel to pixel.
                 .pixel_snap(false)
-                .live_rect(&way.rect)
+                .origin(0.0, 0.0)
+                .live_offset(&way.offset)
+                .live_w_frac(&way.wide)
+                .live_h_frac(&way.high)
                 .live_opacity(&lives.opacity)
                 .fill(self.fill)
                 // While it stretches a pill stays one.
@@ -323,16 +363,19 @@ impl Selection {
         };
         let follows = self.follows && axis == Axis::X;
         let marker = if follows {
-            either(
-                [total, thickness],
-                [marker(&lives.forward), marker(&lives.backward)],
-            )
+            let turned = marker(&lives.backward, [home[1], home[0]]);
+            either([marker(&lives.forward, home), turned])
         } else {
-            marker(&lives.forward)
+            marker(&lives.forward, home)
         };
-        let marker = marker.on_layout_any(move |_, tx| {
+        let (stage, known) = (self.stage.clone(), self.place.clone());
+        let below = below.on_layout_any_exact(move |[_, _, wide, high], tx| {
             // Holds the marker in the stage for as long as this element is there.
             let _: &Rc<()> = &alive;
+            if yields {
+                let room = if axis == Axis::X { wide } else { high };
+                stage.marker(&known, |marker, _| marker.has(room));
+            }
             tx.live_only();
         });
         // One stop for Tab. The arrow keys go from choice to choice and choose, which is what a
@@ -342,8 +385,8 @@ impl Selection {
         let target = self.target.max(thickness);
         let beyond = (thickness - target) * 0.5;
         let mut keys = match axis {
-            Axis::X => rune::row().absolute(0.0, beyond).size(total, target),
-            Axis::Y => rune::col().absolute(beyond, 0.0).size(target, total),
+            Axis::X => along(rune::row().absolute(0.0, beyond), target),
+            Axis::Y => along(rune::col().absolute(beyond, 0.0), target),
         };
         let (stage, known, selected) = (self.stage.clone(), self.place.clone(), self.selected);
         let (carried, chosen) = (Rc::clone(&row), Rc::clone(&choose));
@@ -370,12 +413,13 @@ impl Selection {
                     stage.marker(&place_of, |marker, _| marker.press(pressed.filter(|_| down)));
                 };
                 let key = format!("{}/{index}", self.key);
-                let reach = match axis {
-                    Axis::X => rune::row().size(cell.length, target),
-                    Axis::Y => rune::row().size(target, cell.length),
-                };
+                let reach = part(cell.length, target);
                 // The ring goes around what the marker would cover and not around the target.
-                let ringed = place(cell)
+                let ringed = match axis {
+                    Axis::X => rune::el().w_full().h(thickness),
+                    Axis::Y => rune::el().h_full().w(thickness),
+                };
+                let ringed = ringed
                     .radius(radius)
                     .inert()
                     .a11y_hidden()
@@ -399,8 +443,6 @@ impl Selection {
                     reach
                 };
                 reach
-                    .items_center()
-                    .justify_center()
                     .child(ringed)
                     .key(key)
                     .label(cell.label.clone())
@@ -437,25 +479,19 @@ impl Selection {
 }
 
 /// `forward` where Rune lays out from left to right and `backward` where it does from right to left,
-/// each as large as the row and placed from the left.
+/// each as large as what this lies in and placed from the left.
 ///
 /// Live values are not mirrored, and nobody is told the direction before the frame after the one
 /// that is laid out by it. So both are there, side by side, in a window through which one of them is
 /// seen. The layout itself puts the right one there, in the very first frame too.
-pub(crate) fn either([width, height]: [f32; 2], [forward, backward]: [El; 2]) -> El {
+pub(crate) fn either([forward, backward]: [El; 2]) -> El {
     // The marker goes past the ends of the row by that much.
-    let wide = width + 2.0 * SLACK;
     let half = |marker: El| {
-        rune::el().size(wide, height).shrink_by(0.0).child(
-            rune::el()
-                .absolute(SLACK, 0.0)
-                .size(width, height)
-                .child(marker),
-        )
+        let row = rune::el().pin(Some(SLACK), Some(0.0), Some(SLACK), Some(0.0));
+        rune::el().w_frac(0.5).h_full().child(row.child(marker))
     };
     rune::el()
-        .absolute(-SLACK, 0.0)
-        .size(wide, height)
+        .pin(Some(-SLACK), Some(0.0), Some(-SLACK), Some(0.0))
         .clip_x()
         .inert()
         .a11y_hidden()
@@ -463,7 +499,8 @@ pub(crate) fn either([width, height]: [f32; 2], [forward, backward]: [El; 2]) ->
             rune::row()
                 .absolute(0.0, 0.0)
                 .unmirrored()
-                .size(2.0 * wide, height)
+                .w_frac(2.0)
+                .h_full()
                 .child(half(forward))
                 .child(half(backward)),
         )
@@ -530,7 +567,9 @@ impl Row {
 
 /// One event of a drag along the row. Returns the choice it ends on.
 fn carry(marker: &mut Marker, row: &Row, axis: Axis, drag: &mut Drag) -> Option<usize> {
-    let ([x, y], [across, down]) = ([drag.x, drag.y], drag.velocity());
+    // As if there were room for all of it. No hand is on a bar of no length.
+    let whole = |points: f32| points / marker.share().max(0.01);
+    let ([x, y], [across, down]) = ([drag.x, drag.y].map(whole), drag.velocity().map(whole));
     let (along, speed) = match (axis, drag.direction()) {
         (Axis::X, Direction::Rtl) => (row.total - x, -across),
         (Axis::X, _) => (x, across),
@@ -554,17 +593,22 @@ fn carry(marker: &mut Marker, row: &Row, axis: Axis, drag: &mut Drag) -> Option<
     }
 }
 
-/// Where the marker is, from the left end of the row, and how far back what it covers goes in it.
+/// Where the marker is, from its place in the layout and as a share of its size there, and how far
+/// back what it covers goes in it.
 #[derive(Clone, Debug)]
 struct WayLives {
-    rect: Live<[f32; 4]>,
+    offset: Live<[f32; 2]>,
+    wide: Live<f32>,
+    high: Live<f32>,
     shift: Live<[f32; 2]>,
 }
 
 impl WayLives {
     fn new() -> Self {
         Self {
-            rect: Live::new([0.0; 4]),
+            offset: Live::new([0.0; 2]),
+            wide: Live::new(1.0),
+            high: Live::new(1.0),
             shift: Live::new([0.0; 2]),
         }
     }
@@ -596,8 +640,12 @@ pub(crate) struct Marker {
     alive: Weak<()>,
     axis: Axis,
     thickness: f32,
-    /// Length of the whole bar.
+    /// Length of the whole bar, as the choices want it.
     total: f32,
+    /// How long it was laid out. All places here are those it would have at its own length.
+    room: f32,
+    /// What the layout leaves before and after it.
+    base: [f32; 2],
     low: Value,
     high: Value,
     /// Whether the marker goes toward higher positions, so that its high edge leads.
@@ -622,6 +670,8 @@ impl Marker {
             axis: Axis::X,
             thickness: 0.0,
             total: 0.0,
+            room: f32::INFINITY,
+            base: [0.0; 2],
             low: Value::resting(0.0),
             high: Value::resting(0.0),
             onward: true,
@@ -668,6 +718,7 @@ impl Marker {
         self.lives.ink.set(ink);
         self.calm = env.reduced_motion;
         self.home = span;
+        self.base = span.map_or([0.0; 2], |[low, high]| [low, total - high]);
         if first {
             self.hand = Hand::Away;
             (self.lift, self.toward) = (Value::resting(0.0), Value::resting(0.0));
@@ -680,7 +731,23 @@ impl Marker {
         }
         if first {
             self.shown.snap();
-            self.publish();
+        }
+        // It was laid out in another place.
+        self.publish();
+    }
+
+    /// The bar was laid out this long.
+    fn has(&mut self, room: f32) {
+        self.room = room;
+        self.publish();
+    }
+
+    /// The share of its own length that it has. Whole pixels are not less room.
+    fn share(&self) -> f32 {
+        if self.room + 0.5 < self.total {
+            self.room / self.total
+        } else {
+            1.0
         }
     }
 
@@ -802,27 +869,37 @@ impl Marker {
 
     fn publish(&self) {
         // Past the ends of the bar it gives way softly, and stays on the glass.
+        let share = self.share();
+        let total = self.total * share;
         let soft = |v: f32| {
-            let past = v - v.clamp(0.0, self.total);
+            let past = v - v.clamp(0.0, total);
             v - past + SLACK * (past / SLACK).tanh()
         };
         let (lift, toward) = (self.lift.at, self.toward.at);
-        let low = soft(self.low.at - lift + toward.min(0.0));
-        let high = soft(self.high.at + lift + toward.max(0.0));
+        let low = soft(self.low.at * share - lift + toward.min(0.0));
+        let high = soft(self.high.at * share + lift + toward.max(0.0));
         let length = (high - low).max(1.0);
         // The copy inside goes back by as much as the marker goes on. In steps this fine both sums
         // are exact, and the copy stands on the original to the last digit.
         let fine = |v: f32| (v * 256.0).round() / 256.0;
         let (low, length, lift) = (fine(low), fine(length), fine(lift));
-        let thickness = self.thickness + 2.0 * lift;
-        let turned = fine(self.total) - low - length;
-        for (way, low) in [(&self.lives.forward, low), (&self.lives.backward, turned)] {
-            let (rect, shift) = match self.axis {
-                Axis::X => ([low, -lift, length, thickness], [-low, lift]),
-                Axis::Y => ([-lift, low, thickness, length], [lift, -low]),
+        let turned = fine(total) - low - length;
+        let [before, after] = self.base.map(|points| points * share);
+        let along = length / (total - before - after).max(1.0);
+        let across = 1.0 + 2.0 * lift / self.thickness.max(1.0);
+        let ways = [
+            (&self.lives.forward, low - before),
+            (&self.lives.backward, turned - after),
+        ];
+        for (way, by) in ways {
+            let (offset, [wide, high]) = match self.axis {
+                Axis::X => ([by, -lift], [along, across]),
+                Axis::Y => ([-lift, by], [across, along]),
             };
-            way.rect.set(rect);
-            way.shift.set(shift);
+            way.offset.set(offset);
+            way.shift.set(offset.map(|points| -points));
+            way.wide.set(wide);
+            way.high.set(high);
         }
         self.lives.opacity.set(self.shown.at);
     }
