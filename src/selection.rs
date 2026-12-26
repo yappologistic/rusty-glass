@@ -529,25 +529,35 @@ impl Row {
 }
 
 /// One event of a drag along the row. Returns the choice it ends on.
+///
+/// The hand has the marker from its first move on, and not from the press: when a dialog covers the
+/// row in the moment of a press, Rune can tell of the end of it first and then of its beginning, and
+/// a marker held from there would never be let go.
 fn carry(marker: &mut Marker, row: &Row, axis: Axis, drag: &mut Drag) -> Option<usize> {
-    let ([x, y], [across, down]) = ([drag.x, drag.y], drag.velocity());
-    let (along, speed) = match (axis, drag.direction()) {
-        (Axis::X, Direction::Rtl) => (row.total - x, -across),
-        (Axis::X, _) => (x, across),
-        (Axis::Y, _) => (y, down),
+    let [across, down] = drag.velocity();
+    let along = |x: f32, y: f32| match (axis, drag.direction()) {
+        (Axis::X, Direction::Rtl) => row.total - x,
+        (Axis::X, _) => x,
+        (Axis::Y, _) => y,
     };
+    let speed = match (axis, drag.direction()) {
+        (Axis::X, Direction::Rtl) => -across,
+        (Axis::X, _) => across,
+        (Axis::Y, _) => down,
+    };
+    let (from, to) = (along(drag.start_x, drag.start_y), along(drag.x, drag.y));
     match drag.phase {
-        Phase::Down => {
-            drag.data = marker.grab(along);
-            marker.lead(row.held(along - drag.data)?, false);
-            None
-        }
+        Phase::Down => None,
         Phase::Move => {
-            marker.lead(row.held(along - drag.data)?, true);
+            if marker.hand != Hand::Holds {
+                drag.data = marker.grab(from);
+                marker.lead(row.held(from - drag.data)?, false);
+            }
+            marker.lead(row.held(to - drag.data)?, true);
             None
         }
         Phase::Up => {
-            let on = row.at(along - drag.data).filter(|_| !drag.cancelled());
+            let on = row.at(to - drag.data).filter(|_| !drag.cancelled());
             marker.let_go(on.and_then(|on| row.span(on)), speed);
             on
         }
