@@ -198,9 +198,11 @@ static CHECK: Icon = Icon {
 /// [`above`](Self::above) say where it goes when there is room on both sides.
 ///
 /// While it is open its group lies over what comes after it in the same parent. What comes later
-/// elsewhere in the view lies over the menu, as over all glass, so write the content first. Glass of
-/// its own group is in one layer with it: where it would open over other pieces, give it another
-/// group than theirs.
+/// elsewhere in the view lies over the menu, as over all glass, so write the content first. A parent
+/// that clips cuts the menu off, so keep it out of a card that does.
+///
+/// Glass of its own group is in one layer with it: where it would open over other pieces, give it
+/// another group than theirs.
 ///
 /// Lines are 48 high and not Material's 44, so that each is a full target, and their hints are in
 /// `label_medium` and not in `label_small`, which is thin for words on glass.
