@@ -191,6 +191,7 @@ glass on glass.
 | `SearchBar` | a field to search from, with room for an action at its end |
 | `Menu` | a list of actions or choices that opens out of its button |
 | `Snackbar` | a message that comes out of a bar, with one answer |
+| `Dialog` | a question or a few settings that come first, solid and over a scrim |
 | `Slider`, `Switch` | a value, and on or off, on a bar of glass or a solid page |
 | `Progress` | how far work is, or that it goes on, as a bar or a ring, on glass or a solid page |
 | `tooltip` | the name of a button that has only a symbol |

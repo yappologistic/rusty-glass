@@ -9,6 +9,7 @@ mod audit_sight;
 mod components;
 mod conditions;
 mod controls;
+mod dialog;
 mod every;
 mod hands;
 mod history;

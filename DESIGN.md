@@ -15,7 +15,8 @@ what floats and what does not.
 |---|---|---|
 | the page and its panes | Material | `Scheme::surface` and the surface containers |
 | cards, lists, text, pictures | Material | the roles of the scheme, `shape`, `type_scale` |
-| a page of settings, a dialog | Material | `Elevation` and `state::SCRIM`; controls on `Ground::solid`, as in `settings` of `examples/notes` |
+| a page of settings | Material | controls on `Ground::solid` |
+| a dialog | Material | `Dialog` |
 | navigation that floats | glass | `NavigationBar`, `NavigationRail`, `Segments` |
 | actions for what is on screen | glass | `Toolbar`, `Button`, `IconButton` |
 | the main action | glass, in the accent | `Fab`, or `Role::Primary` |

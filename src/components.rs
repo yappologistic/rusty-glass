@@ -17,14 +17,16 @@
 //! | [`Toolbar`], [`NavigationBar`], [`NavigationRail`], [`Segments`] | [`Progress`] |
 //! | [`Menu`], [`FabMenu`], [`Snackbar`] | [`tooltip`] |
 //!
+//! [`Dialog`] is neither: an opaque page over a scrim, for what has to be read and answered.
+//!
 //! # Using them
 //!
 //! All take their colours from one [`Scheme`], and their glass from [`Scheme::glass`] and
 //! [`Scheme::fill`]. Those of glass end with `el(&mut group)`, and where one of several is chosen
 //! with `on_choose(&mut group, ..)`: the group is the app's, so that a message can come out of a bar
 //! and an action part from it. Those on glass end with `on(&ground)`, and a [`Ground`] is what they
-//! have to know of the glass below. On a page of settings or in a
-//! dialog, which are solid, the ground is a [`Ground::solid`].
+//! have to know of the glass below. On a page of settings, which is
+//! solid, the ground is a [`Ground::solid`], and a [`Dialog`] has one for what is on it.
 //!
 //! ```
 //! use rune::{Color, El, Icon, row};
@@ -74,6 +76,7 @@
 
 mod button;
 mod button_group;
+mod dialog;
 mod fab;
 mod ground;
 mod menu;
@@ -94,6 +97,7 @@ use crate::Piece;
 
 pub use button::{Button, IconButton, Size, Width};
 pub use button_group::ButtonGroup;
+pub use dialog::Dialog;
 pub use fab::{Fab, FabMenu, FabSize};
 pub use ground::Ground;
 pub use menu::{Menu, MenuItem, Opener};

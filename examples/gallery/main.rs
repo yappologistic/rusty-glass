@@ -3,7 +3,8 @@
 //! `cargo run --example gallery`
 //!
 //! Keys: `d` dark and light, `s` the next seed, `m` reduced motion, `t` reduced transparency,
-//! `c` more contrast, `l` leaves instead of covers, `-` and `=` less and more glass.
+//! `c` more contrast, `l` leaves instead of covers, `-` and `=` less and more glass, `q` a question
+//! and `r` something longer to read, both in a dialog.
 //!
 //! Pictures without a window: `cargo run --example gallery -- --snap light.png --scene light
 //! --scale 2`. `--list-scenes` names the scenes. `phone` is made for `--size 412x860` and `banner`
@@ -44,6 +45,14 @@ enum Page {
     Sheet(Sheet),
 }
 
+/// What the dialog is about.
+#[derive(Clone, Copy, PartialEq)]
+enum Asks {
+    Nothing,
+    Question,
+    Terms,
+}
+
 #[expect(
     clippy::struct_excessive_bools,
     reason = "every one is a switch of the window"
@@ -71,6 +80,7 @@ struct State {
     more: bool,
     create: bool,
     told: bool,
+    asks: Asks,
     /// What is searched for.
     words: TextEdit,
 }
@@ -124,6 +134,7 @@ impl State {
             more: false,
             create: false,
             told: false,
+            asks: Asks::Nothing,
             words: TextEdit::default(),
         }
     }
@@ -159,7 +170,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         .dir(direction)
         .fill(scheme.surface)
         .child(wall::wall(state.wall, &state.pictures, width));
-    match state.page {
+    let page = match state.page {
         Page::App if WindowClass::of(width) == WindowClass::Compact => {
             narrow(window, state, &scheme)
         }
@@ -167,7 +178,9 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         Page::Banner => banner(window, state, &scheme),
         Page::Sheet(sheet) => window.child(sheets::sheet(sheet, state, &scheme)),
         Page::Sizes => window.child(middle(parts::sizes(state, &scheme))),
-    }
+    };
+    page.child(parts::question(state, &scheme))
+        .child(parts::terms(state, &scheme))
 }
 
 /// A row over the whole width with its content in the middle, at the head or the foot of the
@@ -252,6 +265,8 @@ fn key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
         "s" => state.seed = (state.seed + 1) % SEEDS.len(),
         "m" => state.still = !state.still,
         "t" => state.solid = !state.solid,
+        "q" => state.asks = Asks::Question,
+        "r" => state.asks = Asks::Terms,
         "c" => state.contrast = !state.contrast,
         "-" => state.strength = (state.strength - 0.05).max(0.0),
         "=" | "+" => state.strength = (state.strength + 0.05).min(1.0),
@@ -335,6 +350,12 @@ fn main() {
                 s.page = Page::Sheet(Sheet::Messages);
                 s.create = true;
             }),
+            ("question", |s| s.asks = Asks::Question),
+            ("question-dark", |s| {
+                s.asks = Asks::Question;
+                s.dark = true;
+            }),
+            ("terms", |s| s.asks = Asks::Terms),
             ("right-to-left", |s| {
                 hero(s);
                 s.backward = true;
