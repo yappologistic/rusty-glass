@@ -882,32 +882,50 @@ fn the_arrow_keys_go_through_a_selection() {
 
 #[test]
 fn a_drag_moves_the_press_from_piece_to_piece() {
+    /// On page 1 the pieces are buttons as well, and the row claims what moves along it.
     fn sweeping(state: &State) -> El {
         let mut group = state.glass.group("row");
         let mut row = rune::row().gap(8.0);
         for key in ["one", "two", "three"] {
-            row = row.child(group.piece(key, state.quiet).size(64.0, 64.0).pill().el());
+            let piece = group.piece(key, state.quiet).size(64.0, 64.0).pill();
+            let press = move |state: &mut State| state.log.push(format!("press on {key}"));
+            row = row.child(if state.page == 0 {
+                piece.el()
+            } else {
+                piece.on_press(press).el().label(key)
+            });
         }
         let row = group.sweep(row, |state: &mut State, key, _| state.log.push(key.into()));
+        let row = if state.page == 0 {
+            row
+        } else {
+            row.claims_drag_axis(true)
+        };
         window(page(Color::WHITE), group.el(row))
     }
-    let Some(mut rig) = rig(1.0, |s| s.view = sweeping) else {
-        return;
-    };
-    rig.arrive();
-    let (x, y) = rig.place("one");
-    let runtime = rig.stepper.runtime_mut();
-    runtime.pointer_move(x, y);
-    runtime.pointer_down(x, y);
-    rig.frames(4);
-    for step in 0..36_u8 {
-        let x = x + f32::from(step) * 4.0;
-        rig.stepper.runtime_mut().pointer_move(x, y);
-        rig.frames(1);
+    for (buttons, steps, expected) in [
+        (0, 36, "three"),
+        (0, 0, "one"),
+        (1, 36, "three"),
+        (1, 0, "press on one"),
+    ] {
+        let Some(mut rig) = rig(1.0, |s| (s.view, s.page) = (sweeping, buttons)) else {
+            return;
+        };
+        rig.arrive();
+        rig.press("one");
+        rig.frames(4);
+        let (x, y) = rig.place("one");
+        let mut to = x;
+        for _ in 0..steps {
+            to += 4.0;
+            rig.stepper.runtime_mut().pointer_move(to, y);
+            rig.frames(1);
+        }
+        rig.stepper.runtime_mut().pointer_up(to, y);
+        rig.arrive();
+        assert_eq!(rig.stepper.state().log, [expected]);
     }
-    rig.stepper.runtime_mut().pointer_up(x + 144.0, y);
-    rig.arrive();
-    assert_eq!(rig.stepper.state().log, ["three"]);
 }
 
 /// Faded, it would have nothing behind it and be grey.

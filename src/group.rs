@@ -123,6 +123,11 @@ impl Group {
     /// The piece nearest to the pointer is pressed, and `choose` gets its key when the pointer is
     /// let go, wherever that is. Pieces that are away or disabled are passed over. `container`
     /// holds the pieces and goes on to [`el`](Self::el).
+    ///
+    /// A piece with an [`on_press`](Piece::on_press) of its own, which the keyboard needs, keeps
+    /// what starts on it. Give what this returns
+    /// [`claims_drag_axis`](rune::El::claims_drag_axis) as well: a press is one on the piece then,
+    /// and becomes a sweep once it moves along the row.
     #[must_use = "an element is there only where the view lays it out"]
     pub fn sweep<S: 'static>(
         &self,
