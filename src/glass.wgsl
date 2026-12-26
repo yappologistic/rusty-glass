@@ -35,7 +35,8 @@ struct Group {
     clip: vec4<f32>,
     fade: vec4<u32>,
     copied: vec4<f32>,       // part of the window that was copied: two corners
-    frosted: vec4<f32>,      // size of the frost texture, as a share of the region; the rest is not used
+    frosted: vec4<f32>,      // size of the frost texture, as a share of the region; pixels of a texel of
+                             // `detail`, 0 where it was not made; the rest is not used
     shapes: array<Shape, 16>,
 }
 
@@ -45,6 +46,7 @@ struct Group {
 @group(0) @binding(3) var ambient: texture_2d<f32>;
 @group(0) @binding(4) var smp: sampler;
 @group(0) @binding(5) var page: texture_2d<f32>;  // what is behind, as it was copied
+@group(0) @binding(6) var detail: texture_2d<f32>;  // how much of it is words and the like
 
 struct Vertex {
     @builtin(position) pos: vec4<f32>,
@@ -71,44 +73,40 @@ fn decode(c: vec3<f32>) -> vec3<f32> {
 
 // ---- What the group lies over ----
 
-// Pairs of pixels that are looked at under a whole group, and how far apart the two are in points,
-// down and across: about a stem of a letter and the gap beside it.
-const PAIRS: u32 = 192u;
-const APART: f32 = 2.0;
-// Mean difference of a pair under which a page is plain, and from which on it is full of detail.
-// Measured under boxes of 48 by 48 to 260 by 260 points: words of 14 points have 0.09 to 0.26, a
-// photograph of twigs up to 0.10, and a picture of flat colours no more than 0.01.
-const PLAIN: f32 = 0.015;
+// Mean difference of a pair, `detail` in blur.wgsl, under which a page is plain, and from which on it
+// is full of words.
+const PLAIN: f32 = 0.01;
 const BUSY: f32 = 0.09;
-
-// Encoded brightness of one pixel of the page.
-fn level_of(p: vec2<f32>) -> f32 {
-    let at = clamp(floor(p), g.copied.xy, g.copied.zw - 1.0) - g.origin;
-    let c = textureLoad(page, vec2<i32>(at), 0).rgb;
-    return dot(select(encode(c), c, g.encoded > 0.5), vec3(0.2126, 0.7152, 0.0722));
-}
+// Texels that are read across and down for a piece. Of a larger one several are read as one.
+const ACROSS: f32 = 64.0;
 
 // Whether the pieces of a group lie over words and other fine detail, 0 to 1. One answer for the
-// group, or its shadow would have a seam between two pieces. The places are spread evenly without
-// a grid, which would beat with the lines of a text that scrolls. `busy` in cpu.rs is the same.
+// group, or its shadow would have a seam between two pieces. What lies around a piece counts less and
+// less as far as its shadow falls: with a hard edge every line of a text that scrolls in or out would
+// be a jolt. `busy` in cpu.rs is the same.
 fn busy() -> f32 {
-    let count = clamp(u32(g.count), 1u, MAX);
-    let pairs = PAIRS / count;
-    var sum = 0.0;
-    var all = 0.0;
-    for (var i = 0u; i < count; i++) {
+    let texel = g.frosted.y;
+    if (texel <= 0.0) { return 0.0; }
+    let size = vec2<f32>(textureDimensions(detail)) * texel;
+    var sum = vec2(0.0);
+    for (var i = 0u; i < min(u32(g.count), MAX); i++) {
         let s = g.shapes[i];
-        let weight = s.fx.y * s.rect.z * s.rect.w;
-        if (weight <= 0.0) { continue; }
-        for (var n = 0u; n < pairs; n++) {
-            let spread = fract(0.5 + f32(n) * vec2(0.7548777, 0.5698403));
-            let p = s.rect.xy + (2.0 * spread - 1.0) * s.rect.zw;
-            if (any(p < g.copied.xy) || any(p >= g.copied.zw)) { continue; }
-            sum += weight * abs(level_of(p) - level_of(p + APART * g.scale));
-            all += weight;
+        if (s.fx.y <= 0.0) { continue; }
+        let reach = s.rect.zw + g.bleed;
+        let from = max(s.rect.xy - reach, g.copied.xy) - g.region.xy;
+        let to = min(s.rect.xy + reach, g.copied.zw) - g.region.xy;
+        let step = texel * max(ceil(max(to.x - from.x, to.y - from.y) / (texel * ACROSS)), 1.0);
+        let first = floor(from / step);
+        let last = ceil(to / step);
+        for (var y = first.y; y < last.y; y += 1.0) {
+            for (var x = first.x; x < last.x; x += 1.0) {
+                let p = (vec2(x, y) + 0.5) * step;
+                let near = 1.0 - smoothstep(s.rect.zw, reach, abs(p + g.region.xy - s.rect.xy));
+                sum += s.fx.y * near.x * near.y * textureSampleLevel(detail, smp, p / size, 0.0).rg;
+            }
         }
     }
-    return smoothstep(PLAIN, BUSY, sum / max(all, 1e-3));
+    return smoothstep(PLAIN, BUSY, sum.x / max(sum.y, 1e-3));
 }
 
 // ---- Outline: the same distance as in shape.rs, with a smoother normal for the lens ----

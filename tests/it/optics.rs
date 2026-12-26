@@ -217,83 +217,100 @@ fn colours_come_through_as_they_were_measured() {
     }
 }
 
-const SHEET: [f32; 3] = [240.0, 120.0, 24.0];
+/// Two pieces, each in a group of its own: left, top, width, height.
+const LYING: [[f32; 4]; 2] = [[50.0, 60.0, 300.0, 64.0], [176.0, 230.0, 48.0, 48.0]];
 
-/// A light page with a piece on it, and by `State::page` words that lie under the piece alone and
-/// end well before its edge. `State::round` is how far they were scrolled, in points.
+/// A light page with a bar and a button on it, and words all over where `State::page` is not 0. Then
+/// it is the scale in percent, and `State::round` how far they were scrolled, in pixels. Pale words
+/// (`State::out`) are neither plain nor busy, and there the shadow is the most sensitive.
 fn over_words(state: &State) -> El {
-    let page = rune::el().w_full().h_full().fill(grey(0.925));
-    let mut group = state.glass.group("one");
-    let [width, height, radius] = SHEET;
-    let piece = group.piece("one", state.quiet).size(width, height);
-    let piece = piece.radius(radius).el();
-    let glass = group.el(rune::row().child(piece));
-    let at = [(SIZE.0 - width) * 0.5, (SIZE.1 - height) * 0.5];
     let line = |index: u8| {
-        rune::text("Words that go on under the glass")
-            .font(rune::TextStyle::new(14.0, 400.0).lh(20.0))
-            .color(grey(0.1))
-            .absolute(0.0, f32::from(index) * 20.0)
+        let words = "Words that go on under the glass, and more of them that nobody reads";
+        // Every ninth line is empty.
+        let words = if index % 9 == 7 { "" } else { words };
+        rune::text(words)
+            .font(rune::TextStyle::new(14.0, 400.0).lh(24.0))
+            .color(grey(if state.out { 0.6 } else { 0.1 }))
+            .absolute(0.0, f32::from(index) * 24.0)
     };
-    #[expect(clippy::cast_precision_loss, reason = "a small number")]
-    let scrolled = state.round as f32;
-    let text = rune::el()
-        .absolute(0.0, -scrolled)
-        .children((0..12).map(line));
-    let text = rune::el()
-        .absolute(at[0] + 24.0, at[1] + 20.0)
-        .size(width - 48.0, height - 40.0)
-        .clip_rounded(0.0)
-        .child(text);
+    let page = rune::el().w_full().h_full().fill(grey(0.925));
     let page = if state.page == 0 {
         page
     } else {
-        page.child(text)
+        #[expect(clippy::cast_precision_loss, reason = "small numbers")]
+        let scrolled = 90.0 + state.round as f32 * 100.0 / state.page as f32;
+        let text = rune::el().absolute(4.0, -scrolled);
+        page.child(text.children((0..32).map(line)))
     };
-    page.child(rune::row().absolute(at[0], at[1]).child(glass))
+    LYING.iter().fold(page, |page, [left, top, width, height]| {
+        let mut group = state.glass.group(&format!("at {top}"));
+        let piece = group.piece("one", state.quiet).size(*width, *height);
+        let piece = piece.pill().el();
+        let glass = group.el(rune::row().child(piece));
+        // A strip without words, on which the shadow can be measured.
+        let strip = rune::el().absolute(0.0, top + height);
+        page.child(strip.size(SIZE.0, 6.0).fill(grey(0.925)))
+            .child(rune::row().absolute(*left, *top).child(glass))
+    })
 }
 
-/// Levels that the page loses just under the piece, and at its side.
-fn shadow(picture: &Picture) -> [f32; 2] {
-    let page = picture.level(4.5, 4.5);
-    let below = f32::midpoint(SIZE.1, SHEET[1]) + 2.5;
-    let beside = f32::midpoint(SIZE.0, SHEET[0]) + 2.5;
-    [
-        page - picture.level(200.5, below),
-        page - picture.level(beside, 180.5),
-    ]
+/// Levels that the page loses just under each piece: the mean of a row, or the dither would count.
+fn shadows(picture: &Picture) -> [f32; 2] {
+    LYING.map(|[left, top, width, height]| {
+        let row = (0..64_u8).map(|i| {
+            let x = left + width * 0.5 - 8.0 + f32::from(i) * 0.25;
+            picture.level(2.25, top + height + 2.25) - picture.level(x, top + height + 2.25)
+        });
+        row.sum::<f32>() / 64.0
+    })
 }
 
 /// Apple's glass "increases the opacity of its shadow when it is over text" and lowers it over a
 /// solid light page (from 11:32 on). Over a plain page of 243 its bar takes 5 percent of the light
-/// in its version 26 and 2 percent in 27.
+/// in its version 26 and 2 percent in 27. While words scroll it stays calm, from pixel to pixel.
 #[test]
 fn the_shadow_is_faint_on_a_plain_page_and_deep_over_words() {
-    for (scale, rounds) in [(1.0, 24), (2.0, 2)] {
-        let Some(mut rig) = Rig::new(SIZE, scale, |state| state.view = over_words) else {
+    let looks = [
+        (100, 1.0, false),
+        (100, 1.0, true),
+        (125, 1.25, true),
+        (200, 2.0, false),
+        (200, 2.0, true),
+    ];
+    for (percent, scale, pale) in looks {
+        let Some(mut rig) = Rig::new(SIZE, scale, |state| {
+            (state.view, state.out) = (over_words, pale);
+        }) else {
             return;
         };
-        for (tone, ink) in [light(), dark()] {
-            let glass = Glass::regular(tone, ink);
-            let mut seen = |page: usize, round: usize| {
-                rig.stepper.update(move |state, _| {
-                    (state.page, state.round, state.quiet) = (page, round, glass);
-                });
-                rig.arrive();
-                shadow(&rig.picture())
+        let (tone, ink) = light();
+        let glass = Glass::regular(tone, ink);
+        let mut seen = |page: usize, round: usize| {
+            rig.stepper.update(move |state, _| {
+                (state.page, state.round, state.quiet) = (page, round, glass);
+            });
+            rig.arrive();
+            shadows(&rig.picture())
+        };
+        let plain = seen(0, 0);
+        for faint in plain {
+            assert!((4.0..15.0).contains(&faint), "{plain:?} at {scale}");
+        }
+        let film: Vec<_> = (0..110).map(|round| seen(percent, round)).collect();
+        for piece in 0..2 {
+            let depth: Vec<f32> = film.iter().map(|now| now[piece]).collect();
+            let most = |apart: usize| {
+                let pairs = depth.iter().zip(depth.iter().skip(apart));
+                pairs.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
             };
-            let plain = seen(0, 0);
-            assert!((4.0..15.0).contains(&plain[0]), "{plain:?} at {scale}");
-            let mut last: Option<[f32; 2]> = None;
-            for round in 0..rounds {
-                let words = seen(1, round);
-                assert!(words[0] > 2.5 * plain[0], "{words:?}, {plain:?} at {scale}");
-                // It does not flicker while they scroll.
-                for (now, before) in words.into_iter().zip(last.unwrap_or(words)) {
-                    assert!((now - before).abs() <= 2.0, "{before} and then {now}");
-                }
-                last = Some(words);
-            }
+            let (jolt, change) = (most(1), most(10));
+            let least = depth.iter().copied().fold(f32::MAX, f32::min);
+            assert!(jolt <= 1.0, "{jolt} from a pixel to the next, at {scale}");
+            assert!(change <= 5.0, "{change} over ten pixels, at {scale}");
+            assert!(
+                least > if pale { 1.2 } else { 3.0 } * plain[piece],
+                "{least}, {plain:?} at {scale}"
+            );
         }
     }
 }

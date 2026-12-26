@@ -192,7 +192,12 @@ mod screens {
         // With it the second chain would be as large as the first.
         let both = chains(2 * 200 + 2 * 64, 2 * 236 + 2 * 64);
         let held = bytes(&rig);
-        assert!(held > both / 2 && held <= both * 5 / 8, "{held} of {both}");
+        // How much detail there is takes a texture that is a thirty-second of the first.
+        let detail = both * 3 / 8 / 32;
+        assert!(
+            held > both / 2 && held <= both * 5 / 8 + detail,
+            "{held} of {both}"
+        );
     }
 
     /// A window at rest draws no frame in which textures could go by themselves.
