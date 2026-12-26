@@ -1,6 +1,6 @@
 //! The example app `notes`, used as a person uses it, beside a model of what it should show.
 
-use rune::Key;
+use rune::{Key, KeyEvent, Mods, WheelEvent};
 
 use crate::history::{Bare, FRAME, below};
 use crate::rig::Dice;
@@ -362,5 +362,109 @@ fn notes_keeps_its_controls_in_the_window_at_any_text_size() {
     }
     for role in ["radio", "switch", "slider", "menuitem"] {
         assert!(seen.contains(&role), "no {role}");
+    }
+}
+
+/// Glass stands over what scrolls, and whoever turns the wheel there means the page under it.
+#[test]
+fn notes_scrolls_where_its_glass_stands_as_anywhere() {
+    for (role, name, list) in [
+        ("radio", "Pinned", true),
+        ("button", "New note", true),
+        ("button", "Next colour", false),
+        ("button", "Pin", false),
+    ] {
+        let mut rig = open((WIDE.0, 480.0));
+        let [x, y, w, h] = rig.runtime.find_by_role(role, name).unwrap().rect;
+        let at = |rig: &Bare<Notebook>| {
+            let title = rig.runtime.find_by_role("textbox", "Title");
+            [cards(rig)[0].rect[1], title.unwrap().rect[1]]
+        };
+        let (before, count) = (at(&rig), cards(&rig).len());
+        let turn = WheelEvent::new(0.0, -80.0).at(x + w * 0.5, y + h * 0.5);
+        rig.runtime.wheel_event(turn);
+        rig.rest();
+        assert_eq!(cards(&rig).len(), count, "{name} was pressed");
+        let after = at(&rig);
+        let moved = [0, 1].map(|pane| before[pane] - after[pane]);
+        let (this, other) = if list { (0, 1) } else { (1, 0) };
+        assert!(moved[this] > 50.0, "{name}: {moved:?}");
+        assert!(moved[other].abs() < 0.5, "{name}: {moved:?}");
+    }
+}
+
+/// On a phone the tools leave whoever reads on, and come back to whoever turns round, is at the
+/// start again, or is offered to take back what the tools did. They stay where there is room.
+#[test]
+fn notes_puts_its_tools_away_while_one_reads() {
+    let there = |rig: &Bare<Notebook>| {
+        let tool = rig.runtime.find_by_role("button", "Next colour");
+        tool.is_ok_and(|el| !el.inert)
+    };
+    let turn = |rig: &mut Bare<Notebook>, by: f32| {
+        let event = WheelEvent::new(0.0, by).at(200.0, 200.0);
+        rig.runtime.wheel_event(event);
+        rig.rest();
+    };
+    let mut rig = open((412.0, 560.0));
+    // How far the wheel goes, down first, and whether the tools are there then.
+    for (by, wanted) in [
+        (-10.0, true),
+        (-10.0, false),
+        (-60.0, false),
+        (10.0, false),
+        (-10.0, false),
+        (20.0, true),
+        (-1e4, false),
+        (-50.0, false),
+        (1e4, true),
+        (-60.0, false),
+    ] {
+        turn(&mut rig, by);
+        assert_eq!(there(&rig), wanted, "after {by}");
+    }
+    turn(&mut rig, 30.0);
+    click(&mut rig, "button", "Archive");
+    rig.rest();
+    turn(&mut rig, -60.0);
+    assert!(there(&rig), "the message lost its tools");
+
+    let mut rig = open((WIDE.0, 480.0));
+    let event = WheelEvent::new(0.0, -200.0).at(900.0, 200.0);
+    rig.runtime.wheel_event(event);
+    rig.rest();
+    assert!(there(&rig), "there is room for them");
+}
+
+/// The card that the keyboard is on lies between the head and the glass, on the way down and back
+/// up, and the last one comes to rest clear of the soft end.
+#[test]
+fn notes_scrolls_the_card_with_the_keyboard_clear_of_the_bars() {
+    let mut rig = open((WIDE.0, 480.0));
+    for back in [false, true] {
+        let mut seen = 0;
+        for _ in 0..12 {
+            rig.runtime.key(KeyEvent {
+                key: Key::Tab,
+                mods: Mods {
+                    shift: back,
+                    ..Mods::default()
+                },
+            });
+            rig.rest();
+            let all = rig.runtime.elements();
+            let on = all.iter().find(|el| el.focused).unwrap();
+            if on
+                .key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("note "))
+            {
+                let [_, y, _, h] = on.rect;
+                let (name, end) = (&on.accessible_name, y + h);
+                assert!(y >= 76.0 && end <= 360.5, "{name:?} from {y} to {end}");
+                seen += 1;
+            }
+        }
+        assert!(seen >= 5, "{seen} cards");
     }
 }
