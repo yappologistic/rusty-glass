@@ -218,3 +218,102 @@ fn colours_come_through_as_they_were_measured() {
         assert!((0.65..1.2).contains(&strong), "{seen:?} and not {film:?}");
     }
 }
+
+const SHEET: [f32; 3] = [240.0, 120.0, 24.0];
+
+/// A light page with a piece on it, and by `State::page` words that lie under the piece alone and
+/// end well before its edge. `State::round` is how far they were scrolled, in points.
+fn over_words(state: &State) -> El {
+    let page = rune::el().w_full().h_full().fill(grey(0.925));
+    let mut group = state.glass.group("one");
+    let [width, height, radius] = SHEET;
+    let piece = group.piece("one", state.quiet).size(width, height);
+    let piece = piece.radius(radius).el();
+    let glass = group.el(rune::row().child(piece));
+    let at = [(SIZE.0 - width) * 0.5, (SIZE.1 - height) * 0.5];
+    let line = |index: u8| {
+        rune::text("Words that go on under the glass")
+            .font(rune::TextStyle::new(14.0, 400.0).lh(20.0))
+            .color(grey(0.1))
+            .absolute(0.0, f32::from(index) * 20.0)
+    };
+    #[expect(clippy::cast_precision_loss, reason = "a small number")]
+    let scrolled = state.round as f32;
+    let text = rune::el()
+        .absolute(0.0, -scrolled)
+        .children((0..12).map(line));
+    let text = rune::el()
+        .absolute(at[0] + 24.0, at[1] + 20.0)
+        .size(width - 48.0, height - 40.0)
+        .clip_rounded(0.0)
+        .child(text);
+    let page = if state.page == 0 {
+        page
+    } else {
+        page.child(text)
+    };
+    page.child(rune::row().absolute(at[0], at[1]).child(glass))
+}
+
+/// Levels that the page loses just under the piece, and at its side.
+fn shadow(picture: &Picture) -> [f32; 2] {
+    let page = picture.level(4.5, 4.5);
+    let below = f32::midpoint(SIZE.1, SHEET[1]) + 2.5;
+    let beside = f32::midpoint(SIZE.0, SHEET[0]) + 2.5;
+    [
+        page - picture.level(200.5, below),
+        page - picture.level(beside, 180.5),
+    ]
+}
+
+/// Apple's glass "increases the opacity of its shadow when it is over text" and lowers it over a
+/// solid light page (from 11:32 on). Over a plain page of 243 its bar takes 5 percent of the light
+/// in its version 26 and 2 percent in 27.
+#[test]
+fn the_shadow_is_faint_on_a_plain_page_and_deep_over_words() {
+    for (scale, rounds) in [(1.0, 24), (2.0, 2)] {
+        let Some(mut rig) = Rig::new(SIZE, scale, |state| state.view = over_words) else {
+            return;
+        };
+        for (tone, ink) in [light(), dark()] {
+            let glass = Glass::regular(tone, ink);
+            let mut seen = |page: usize, round: usize| {
+                rig.stepper.update(move |state, _| {
+                    (state.page, state.round, state.quiet) = (page, round, glass);
+                });
+                rig.arrive();
+                shadow(&rig.picture())
+            };
+            let plain = seen(0, 0);
+            assert!((4.0..15.0).contains(&plain[0]), "{plain:?} at {scale}");
+            let mut last: Option<[f32; 2]> = None;
+            for round in 0..rounds {
+                let words = seen(1, round);
+                assert!(words[0] > 2.5 * plain[0], "{words:?}, {plain:?} at {scale}");
+                // It does not flicker while they scroll.
+                for (now, before) in words.into_iter().zip(last.unwrap_or(words)) {
+                    assert!((now - before).abs() <= 2.0, "{before} and then {now}");
+                }
+                last = Some(words);
+            }
+        }
+    }
+}
+
+/// A shadow so faint over a way so long would show as rings, each one level darker than the next.
+#[test]
+fn a_shadow_fades_without_rings() {
+    let Some(mut rig) = Rig::new(SIZE, 2.0, |state| {
+        state.view = |state| over(state, PANEL);
+    }) else {
+        return;
+    };
+    let (tone, ink) = light();
+    let picture = show(&mut rig, 14, Glass::regular(tone, ink), 0.5);
+    let bottom = f32::midpoint(SIZE.1, PANEL[1]);
+    let mixed = (8..40_u8).filter(|row| {
+        let y = bottom + f32::from(*row) * 0.5 + 0.25;
+        contrast(&picture, [160.25, y], [0.5, 0.0], 64) > 0.0
+    });
+    assert!(mixed.count() > 24);
+}

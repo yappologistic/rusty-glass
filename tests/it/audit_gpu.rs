@@ -128,7 +128,8 @@ mod screens {
     use super::*;
 
     /// Under a press the lens looks farther than at rest. There has to be the picture that is
-    /// there, and not the last row of what happened to be copied, which other pieces decide.
+    /// there, and not the last row of what happened to be copied, which other pieces decide. They
+    /// do decide a little how deep the shadow around it is, which a group has in common.
     #[test]
     fn what_a_held_lens_shows_does_not_depend_on_other_pieces() {
         let shot = |page| {
@@ -146,7 +147,11 @@ mod screens {
         for y in 0..400 {
             for x in 0..480 {
                 let (a, b) = (alone.pixel(x, y), with.pixel(x, y));
-                let same = a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 1);
+                // The button has its middle at 114, 124 and a radius of 27 points while it is held,
+                // two pixels each.
+                let away = x.abs_diff(228).pow(2) + y.abs_diff(248).pow(2);
+                let most = if away < 53 * 53 { 1 } else { 4 };
+                let same = a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= most);
                 assert!(same, "{a:?} and {b:?} at {x}, {y}");
             }
         }

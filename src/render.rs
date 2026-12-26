@@ -33,6 +33,12 @@
 //! light as well: the side where it enters lies in shade, and it is gathered on the inside of the
 //! other. That is what still says glass over an empty page.
 //!
+//! The shadow is that of a group and not of a pixel: faint over a plain page, and nearly four times as
+//! deep over words, where glass needs more to stand off. The vertex shader compares 192 pairs of
+//! pixels under the group, two points apart, which is 1536 reads for one piece and 24 576 for
+//! sixteen, and gives the same answer for every piece. Apple's glass does this too
+//! (<https://developer.apple.com/videos/play/wwdc2025/219/>, 11:32).
+//!
 //! # Frosted
 //!
 //! Below the strength the material was designed at it goes over into frosted glass: a dual filter
@@ -638,7 +644,7 @@ fn pack(
     clippy::cast_sign_loss,
     reason = "a length in a window: positive, and far below the limit"
 )]
-fn pixels(length: f32) -> u32 {
+pub(crate) fn pixels(length: f32) -> u32 {
     length as u32
 }
 
@@ -646,7 +652,7 @@ fn pixels(length: f32) -> u32 {
     clippy::cast_precision_loss,
     reason = "pixels of a window, exact up to 16 million"
 )]
-fn float(pixels: u32) -> f32 {
+pub(crate) fn float(pixels: u32) -> f32 {
     pixels as f32
 }
 
@@ -829,7 +835,7 @@ impl Pipelines {
         };
         let texture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Float { filterable: true },
                 view_dimension: wgpu::TextureViewDimension::D2,
