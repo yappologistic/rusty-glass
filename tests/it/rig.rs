@@ -101,7 +101,7 @@ impl Default for State {
     }
 }
 
-fn view(state: &State, cx: &mut Cx<State>) -> El {
+pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
     state.views.set(state.views.get() + 1);
     let env = state
         .env

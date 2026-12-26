@@ -451,3 +451,140 @@ fn a_hand_takes_the_marker_of_a_standing_row_along() {
     rig.rest();
     assert_eq!(rig.runtime.state.log, ["2"]);
 }
+
+/// What glass is to the page behind it.
+const WAYS: [&str; 5] = ["glass", "ornament", "away", "pressed", "dragged"];
+
+/// Glass over a page of cards that scrolls, in the way of `WAYS` that `page` says.
+fn over_cards(state: &State) -> El {
+    let cards = (0..20).map(|card| {
+        rune::el()
+            .key(format!("card {card}"))
+            .w_full()
+            .h(80.0)
+            .min_h(80.0)
+            .on_press(|state: &mut State| state.log.push("card".to_owned()))
+            .label("Card")
+    });
+    let list = rune::col()
+        .w_full()
+        .h_full()
+        .scroll(rune::ScrollSpec::default())
+        .child(rune::col().w_full().children(cards));
+    let way = WAYS[state.page];
+    let mut group = state.glass.group("group");
+    let tool = rune::el()
+        .size(40.0, 40.0)
+        .on_press(|state: &mut State| state.log.push("tool".to_owned()))
+        .label("Tool");
+    let piece = group.piece("glass", state.quiet).size(200.0, 64.0).pill();
+    let piece = piece.shown(way != "away").child(tool).el();
+    let row = rune::row().absolute(20.0, 20.0);
+    let row = match way {
+        "ornament" => row.child(piece.inert()),
+        "pressed" => row
+            .child(rune::row().child(piece))
+            .on_press(|state: &mut State| state.log.push("row".to_owned()))
+            .label("Row"),
+        "dragged" => row
+            .child(rune::row().child(piece))
+            .on_drag(|state: &mut State, drag, _| {
+                if drag.phase == rune::Phase::Up {
+                    state.log.push(format!("{}", drag.dx));
+                }
+            }),
+        _ => row.child(piece),
+    };
+    let page = rune::el().w_full().h_full().fill(Color::WHITE);
+    page.child(list).child(group.el(row))
+}
+
+fn cards(way: usize) -> Bare<State> {
+    let state = State {
+        view: over_cards,
+        page: way,
+        ..State::default()
+    };
+    let mut rig = Bare::sized((320.0, 240.0), state, crate::rig::view, |s| &s.glass);
+    rig.rest();
+    rig
+}
+
+/// A press on glass ends there, or in what the application has around it, and what is no glass to a
+/// person is none to a press.
+#[test]
+fn a_press_on_glass_goes_to_the_glass() {
+    // On the glass beside the tool, on the tool, and beside the glass.
+    let points = [(40.0, 52.0), (120.0, 52.0), (260.0, 52.0)];
+    for (way, expected) in [
+        ["", "tool", "card"],
+        ["card", "card", "card"],
+        ["card", "card", "card"],
+        ["row", "tool", "card"],
+        ["30", "tool", "card"],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for ((x, y), expected) in points.into_iter().zip(expected) {
+            let mut rig = cards(way);
+            let to = if expected == "30" { x + 30.0 } else { x };
+            rig.runtime.pointer_move(x, y);
+            rig.runtime.pointer_down(x, y);
+            rig.frame(FRAME);
+            rig.runtime.pointer_move(to, y);
+            rig.frame(FRAME);
+            rig.runtime.pointer_up(to, y);
+            rig.frame(FRAME);
+            let log = rig.runtime.state.log.join(" ");
+            assert_eq!(log, expected, "{} at {x}", WAYS[way]);
+        }
+    }
+}
+
+/// The wheel and a finger that scrolls mean the page, over the glass too, and press nothing.
+#[test]
+fn a_page_scrolls_under_the_glass_on_it() {
+    let top = |rig: &Bare<State>| {
+        let card = rig.runtime.elements().into_iter();
+        let mut card = card.filter(|el| el.key.as_deref() == Some("card 0"));
+        card.next().unwrap().rect[1]
+    };
+    let (x, y) = (40.0, 52.0);
+    for finger in [false, true] {
+        let mut rig = cards(0);
+        if finger {
+            for step in 0..=6_u8 {
+                let phase = [TouchPhase::Started, TouchPhase::Moved][usize::from(step > 0)];
+                let part = f32::from(step);
+                let clock = 1.0 + 0.02 * f64::from(step);
+                rig.runtime.touch(1, phase, x, y - 8.0 * part, clock);
+                rig.frame(FRAME);
+            }
+            rig.runtime.touch(1, TouchPhase::Ended, x, y - 48.0, 1.2);
+        } else {
+            rig.runtime.wheel(x, y, -40.0);
+        }
+        rig.rest();
+        assert!(top(&rig) < -30.0, "finger {finger}: {}", top(&rig));
+        assert_eq!(rig.runtime.state.log.join(" "), "");
+    }
+}
+
+/// The pointer coming over it is nothing the application has to write its view for, and a screen
+/// reader finds only what stands on it.
+#[test]
+fn a_surface_is_quiet() {
+    let mut rig = cards(0);
+    let views = rig.runtime.state.views.get();
+    for x in [40.0, 300.0, 50.0] {
+        rig.runtime.pointer_move(x, 52.0);
+        rig.frame(FRAME);
+    }
+    assert_eq!(rig.runtime.state.views.get(), views);
+    let tree = rig.runtime.accessibility_tree().nodes;
+    let press = |node: &rune::a11y::Node| node.supports_action(rune::a11y::Action::Click);
+    let mut names = tree.iter().filter(|(_, node)| press(node));
+    assert!(names.all(|(_, node)| matches!(node.label(), Some("Card" | "Tool"))));
+    assert_eq!(rig.runtime.a11y_audit().len(), 0);
+}

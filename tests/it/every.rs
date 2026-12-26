@@ -5,16 +5,23 @@
 use std::collections::BTreeSet;
 
 use rune::a11y::{Orientation, Role, Toggled};
-use rune::{ElementInfo, Key, TextEdit};
+use rune::{Color, Cx, El, ElementInfo, Key, TextEdit};
 use rusty_glass::Env;
 use rusty_glass::components::TARGET;
 use rusty_glass::material3::Role as Colour;
 
-use crate::audit_life::{KINDS, Part, Window, view};
+use crate::audit_life::{KINDS, Kind, Part, Window, view};
 use crate::history::{Bare, FRAME};
 
 /// Room for all of the largest, so that nothing has to be scrolled to.
 const ROOM: (f32, f32) = (1600.0, 1200.0);
+
+/// Room for each of them alone, and small enough to paint.
+const SMALL: (f32, f32) = (640.0, 480.0);
+
+/// What the page behind says when it is pressed, and when the pointer is over it.
+const PRESSED: (usize, &str, usize) = (usize::MAX, "pressed", 0);
+const LIT: (usize, &str, usize) = (usize::MAX, "lit", 0);
 
 /// What a person can do something with.
 const CONTROLS: [&str; 8] = [
@@ -67,6 +74,33 @@ fn window(part: Part, mirrored: bool) -> Bare<Window> {
     };
     let mut rig = Bare::new(state, view, |state| &state.stage);
     rig.runtime.set_viewport(ROOM, 1.0);
+    rig.rest();
+    rig
+}
+
+/// The same over a page that is a button, on glass that nothing shows through.
+fn over_a_page(parts: Vec<Part>) -> Bare<Window> {
+    fn over(state: &Window, cx: &mut Cx<Window>) -> El {
+        let page = rune::el().key("page").absolute(0.0, 0.0).w_full().h_full();
+        let page = page
+            .on_press(|state: &mut Window| state.log.push(PRESSED))
+            .on_hover_change(|state: &mut Window, over, _| {
+                state.log.extend(over.then_some(LIT));
+            });
+        let all = rune::el().w_full().h_full().child(page.label("Page"));
+        all.child(view(state, cx))
+    }
+    let state = Window {
+        parts,
+        env: Env {
+            reduced_motion: true,
+            reduced_transparency: true,
+            ..Env::default()
+        },
+        page: Some(Color::BLACK),
+        ..Window::default()
+    };
+    let mut rig = Bare::sized(SMALL, state, over, |state| &state.stage);
     rig.rest();
     rig
 }
@@ -268,6 +302,51 @@ fn a_finger_hits_every_control() {
             }
         }
     });
+}
+
+/// Glass is a surface: its rim, the room between two controls, the words on it and a control that is
+/// greyed out keep what lies behind from the pointer.
+#[test]
+fn what_is_seen_as_glass_keeps_the_pointer_from_the_page() {
+    let mut count = 0;
+    let bare = over_a_page(Vec::new()).paint(0.0, true);
+    every(|about, part| {
+        if part.kind == Kind::Progress {
+            return;
+        }
+        let mut rig = over_a_page(vec![part]);
+        let seen = rig.paint(0.0, true);
+        // A shadow does nothing to black.
+        let glass = |[x, y]: [u16; 2]| {
+            let at = (usize::from(y) * 640 + usize::from(x)) * 4;
+            let far = |i: usize| seen[at + i].abs_diff(bare[at + i]) > 24;
+            (0..3).any(far)
+        };
+        let all = (3..480)
+            .step_by(11)
+            .flat_map(|y| (3..640_u16).step_by(13).map(move |x| [x, y]));
+        let on: Vec<_> = all.filter(|at| glass(*at)).collect();
+        assert!(!on.is_empty(), "nothing is seen of {about}");
+        for at in on.iter().step_by(on.len() / 5 + 1) {
+            let [x, y] = at.map(|v| f32::from(v) + 0.5);
+            rig.runtime.cancel_pointer();
+            rig.runtime.pointer_leave();
+            rig.runtime.update(|state, _| state.parts = vec![part]);
+            rig.rest();
+            heard(&mut rig);
+            rig.runtime.pointer_move(x, y);
+            rig.frame(FRAME);
+            rig.runtime.pointer_down(x, y);
+            rig.frame(FRAME);
+            rig.runtime.pointer_up(x, y);
+            rig.frame(FRAME);
+            let log = &rig.runtime.state.log;
+            let page = log.iter().any(|who| [PRESSED, LIT].contains(who));
+            assert!(!page, "{log:?} at {x} {y} in {about}");
+            count += 1;
+        }
+    });
+    assert!(count > 400, "only {count}");
 }
 
 /// A width is often what a window has left, and a window can be small. What is told to be narrower
