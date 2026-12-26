@@ -65,7 +65,6 @@ fn set_strength(rig: &mut Rig, strength: f32) {
             ..Env::default()
         });
     });
-    rig.frames(2);
     rig.arrive();
 }
 
