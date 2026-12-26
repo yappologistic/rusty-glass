@@ -233,6 +233,6 @@ impl<'a> SearchBar<'a> {
             .child(field)
             .children(clear)
             .children(last);
-        piece.child(content).el().role("search")
+        super::body(piece.child(content)).role("search")
     }
 }

@@ -5,12 +5,12 @@
 use std::collections::BTreeSet;
 
 use rune::a11y::{Orientation, Role, Toggled};
-use rune::{ElementInfo, Key};
+use rune::{Color, Cx, El, ElementInfo, Key, ScrollSpec, TouchPhase, WheelEvent};
 use rusty_glass::Env;
 use rusty_glass::components::TARGET;
-use rusty_glass::material3::Role as Colour;
+use rusty_glass::material3::{Role as Colour, Seed};
 
-use crate::audit_life::{KINDS, Part, Window, view};
+use crate::audit_life::{KINDS, Kind, Part, Window, draw, view};
 use crate::history::{Bare, FRAME};
 
 /// Room for all of the largest, so that nothing has to be scrolled to.
@@ -352,4 +352,204 @@ fn words_stay_inside_of_what_they_stand_on() {
         }
     });
     assert!(count > 1000, "only {count}");
+}
+
+fn list(page: El) -> El {
+    let list = rune::col().key("list").w_full().h_full();
+    list.scroll(ScrollSpec::default()).child(page)
+}
+
+fn page() -> El {
+    rune::el().key("content").size(1500.0, 9000.0)
+}
+
+fn placed(state: &Window) -> El {
+    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+    state.stage.set_env(state.env);
+    let part = draw(state, &scheme, &state.parts[0]);
+    rune::row().absolute(200.0, 600.0).child(part)
+}
+
+/// The part in a page that scrolls.
+fn in_a_page(state: &Window, _: &mut Cx<Window>) -> El {
+    let page = page().child(placed(state));
+    rune::el().w_full().h_full().child(list(page))
+}
+
+/// The part beside the page and over it, in the way that `scroll_edge` tells an application.
+fn over_a_page(state: &Window, _: &mut Cx<Window>) -> El {
+    let part = placed(state).on_wheel(|_: &mut Window, _, tx| {
+        tx.forward_wheel_to("list");
+        false
+    });
+    let window = rune::el().w_full().h_full();
+    window.child(list(page())).child(part)
+}
+
+/// Whoever turns the wheel over a control means the page, also where the glass floats beside it, and
+/// so does a finger that is drawn across a control in the page. Neither presses it.
+#[test]
+fn a_page_scrolls_under_a_hand_on_any_control() {
+    let mut seen = [BTreeSet::new(), BTreeSet::new()];
+    every(|about, part| {
+        // An open menu holds the page still, and scrolls itself.
+        if part.out && matches!(part.kind, Kind::Menu | Kind::Split | Kind::Actions) {
+            return;
+        }
+        for inside in [false, true] {
+            let state = Window {
+                parts: vec![part],
+                env: Env {
+                    reduced_motion: true,
+                    ..Env::default()
+                },
+                ..Window::default()
+            };
+            let mut rig = Bare::new(
+                state,
+                [over_a_page, in_a_page][usize::from(inside)],
+                |state| &state.stage,
+            );
+            rig.runtime.set_viewport(ROOM, 1.0);
+            rig.rest();
+            let top = |rig: &Bare<Window>| {
+                let mut all = rig.runtime.elements().into_iter();
+                let content = all.find(|el| el.key.as_deref() == Some("content"));
+                content.unwrap().rect[1]
+            };
+            let mut met = BTreeSet::new();
+            for el in rig.runtime.elements().into_iter().filter(control) {
+                if !met.insert(el.role) {
+                    continue;
+                }
+                let [x, y, w, h] = el.visible;
+                let (x, y) = (x + w * 0.5, y + h * 0.5);
+                let role = el.role;
+                let whole = format!("{role}, inside {inside}, in {about}");
+                heard(&mut rig);
+                rig.runtime
+                    .wheel_event(WheelEvent::new(0.0, -40.0).at(x, y));
+                rig.rest();
+                let by = -top(&rig);
+                assert!((by - 40.0).abs() < 1.0, "the wheel by {by}: {whole}");
+                assert!(!heard(&mut rig), "the wheel pressed {whole}");
+                rig.runtime.wheel(10.0, 10.0, 1e4);
+                rig.rest();
+                // What runs along the way of the finger is carried by it.
+                let stands = h > w && matches!(role, "slider")
+                    || part.kind == Kind::Rail && matches!(role, "tab" | "radio");
+                if inside && !stands {
+                    for (step, phase) in [
+                        (0_u8, TouchPhase::Started),
+                        (30, TouchPhase::Moved),
+                        (60, TouchPhase::Moved),
+                        (60, TouchPhase::Ended),
+                    ] {
+                        let clock = 1.0 + f64::from(step) * 0.01;
+                        rig.runtime.touch(1, phase, x, y - f32::from(step), clock);
+                        rig.frame(FRAME);
+                    }
+                    rig.rest();
+                    let by = -top(&rig);
+                    assert!(by > 30.0, "a finger by {by}: {whole}");
+                    // A slider that jumped to the finger goes back when that turns out to scroll.
+                    let last = rig.runtime.state.said.last();
+                    let back = last.is_none_or(|(_, to)| (to - part.value).abs() < 1e-3);
+                    rig.runtime.state.said.retain(|_| !back);
+                    assert!(!heard(&mut rig), "a finger pressed {whole}");
+                    rig.runtime.wheel(10.0, 10.0, 1e4);
+                    rig.rest();
+                }
+            }
+            seen[usize::from(inside)].append(&mut met);
+        }
+    });
+    for seen in seen {
+        assert_eq!(seen.len(), CONTROLS.len() - 2, "{seen:?}");
+    }
+}
+
+/// A bar is one piece of glass, not holes between buttons: a press anywhere on it never falls on
+/// what it covers.
+#[test]
+fn a_bar_lets_no_press_through() {
+    fn over_a_card(state: &Window, _: &mut Cx<Window>) -> El {
+        let card = rune::el().w_full().h_full();
+        let card = card.on_press(|state: &mut Window| state.log.push((0, "under", 0)));
+        let window = rune::el().w_full().h_full();
+        window.child(card).child(placed(state))
+    }
+    let mut seen = Vec::new();
+    every(|about, part| {
+        let bars = [
+            Kind::Toolbar,
+            Kind::Bar,
+            Kind::Rail,
+            Kind::Segments,
+            Kind::Search,
+            Kind::Snackbar,
+        ];
+        if !bars.contains(&part.kind) {
+            return;
+        }
+        if !seen.contains(&part.kind) {
+            seen.push(part.kind);
+        }
+        let state = Window {
+            parts: vec![part],
+            env: Env {
+                reduced_motion: true,
+                ..Env::default()
+            },
+            ..Window::default()
+        };
+        let mut rig = Bare::new(state, over_a_card, |state| &state.stage);
+        rig.runtime.set_viewport(ROOM, 1.0);
+        rig.rest();
+        let press = |rig: &mut Bare<Window>, x: f32, y: f32| {
+            rig.runtime.pointer_down(x, y);
+            rig.runtime.pointer_up(x, y);
+            // Nothing has to be drawn for it.
+            rig.runtime.frame(FRAME);
+            let log = std::mem::take(&mut rig.runtime.state.log);
+            log.iter().any(|(_, what, _)| *what == "under")
+        };
+        assert!(press(&mut rig, 20.0, 20.0), "no card in {about}");
+        // What a control takes is its own, and may send the bar away.
+        let all = rig.runtime.elements().into_iter().filter(control);
+        let controls: Vec<_> = all.map(|el| el.rect).collect();
+        let taken = |px: f32, py: f32| {
+            let on = |[x, y, w, h]: [f32; 4]| px >= x && px <= x + w && py >= y && py <= y + h;
+            controls.iter().any(|rect| on(*rect))
+        };
+        let all = rig.runtime.elements().into_iter();
+        let bar = all
+            .map(|el| (el.key, el.rect))
+            .find(|(key, _)| key.as_deref() == Some("bar"));
+        let [x, y, w, h] = bar.unwrap().1;
+        // Along the middle, and beside the round ends just within the edges.
+        let round = w.min(h) * 0.5;
+        for step in 0..=8_u8 {
+            let share = f32::from(step) / 8.0;
+            let (long, high) = (
+                round + share * (w - 2.0 * round),
+                round + share * (h - 2.0 * round),
+            );
+            for (px, py) in [
+                (2.0 + share * (w - 4.0), h * 0.5),
+                (w * 0.5, 2.0 + share * (h - 4.0)),
+                (long, 2.0),
+                (long, h - 2.0),
+                (2.0, high),
+                (w - 2.0, high),
+            ] {
+                if taken(x + px, y + py) {
+                    continue;
+                }
+                let through = press(&mut rig, x + px, y + py);
+                assert!(!through, "through {px}, {py} of {w} by {h} in {about}");
+            }
+        }
+    });
+    assert_eq!(seen.len(), 6, "{seen:?}");
 }

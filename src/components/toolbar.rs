@@ -132,7 +132,7 @@ impl<'a> Toolbar<'a> {
         } else {
             tools.px(ENDS).py(across)
         };
-        let bar = piece.child(tools).el();
+        let bar = super::body(piece.child(tools));
         let bar = if self.vertical {
             bar.w(THICK)
         } else {

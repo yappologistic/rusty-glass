@@ -228,7 +228,7 @@ fn slider(part: &Part) -> Slider {
 }
 
 /// The component, in a group of its own.
-fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
+pub(crate) fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
     let id = part.id;
     let mut group = state.stage.group(&format!("group {id}"));
     let words = |index: usize| match (part.long, index) {

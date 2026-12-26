@@ -168,8 +168,6 @@ impl<'a> Segments<'a> {
                     )
             });
         }
-        piece
-            .child(directed(marks.on_choose(choose), self.direction))
-            .el()
+        super::body(piece.child(directed(marks.on_choose(choose), self.direction)))
     }
 }

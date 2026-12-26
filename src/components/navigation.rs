@@ -112,7 +112,7 @@ impl<'a> Places<'a> {
             .role("navigation")
             .label(self.label)
             .child(marks.on_choose(choose));
-        piece.child(directed(marks, direction)).el()
+        super::body(piece.child(directed(marks, direction)))
     }
 }
 

@@ -176,9 +176,7 @@ impl<'a> Snackbar<'a> {
                     .on_press(press)
                     .on(&ground)
             }));
-        piece
-            .child(content)
-            .el()
+        super::body(piece.child(content))
             .w(self.width)
             .max_w_full()
             // Read out when it comes, and after what is being said.

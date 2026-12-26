@@ -88,7 +88,7 @@ mod switch;
 mod toolbar;
 mod tooltip;
 
-use rune::El;
+use rune::{El, TxHandler};
 
 use crate::Piece;
 
@@ -123,6 +123,16 @@ const GAP: f32 = 8.0;
 /// The width and offset of the focus ring on what lies on glass: just inside of its edge, where it
 /// cannot leave the bar.
 const RING: [f32; 2] = [2.0, -2.0];
+
+/// The element of glass that holds others. It takes the presses that miss them, which would fall on
+/// what it covers, and leaves the wheel to that.
+fn body(piece: Piece<'_>) -> El {
+    // For Rune a press belongs to what listens for the pointer coming over it.
+    piece
+        .el()
+        .on_hover_handler(TxHandler::any(rune::Tx::live_only))
+        .wheel_passes_below()
+}
 
 /// The element of a button of glass that is `[width, height]` large, with its target: room around
 /// it in the layout, and an answer in that room. A width of 0 stands for one the layout finds.
