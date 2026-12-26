@@ -74,6 +74,11 @@ pub struct Group {
     over: bool,
 }
 
+/// `key` with the name of the group before it.
+pub(crate) fn scoped(group: u32, key: &str) -> String {
+    format!("glass {group}/{key}")
+}
+
 impl Group {
     pub(crate) fn new(stage: Stage, id: u32, alive: Rc<()>) -> Self {
         Self {
@@ -114,7 +119,7 @@ impl Group {
 
     /// `key` with the name of this group before it, for what knows all keys of the window.
     pub(crate) fn scoped(&self, key: &str) -> String {
-        format!("glass {}/{key}", self.id)
+        scoped(self.id, key)
     }
 
     /// What is written here becomes narrower, or lower if it is `vertical`, where there is less room,
@@ -464,6 +469,10 @@ impl Piece<'_> {
 
     pub(crate) fn stage(&self) -> &Stage {
         &self.group.stage
+    }
+
+    pub(crate) fn group(&self) -> u32 {
+        self.group.id
     }
 
     /// Room beside a small piece, `wide` and `high` points more than the piece in all, where a

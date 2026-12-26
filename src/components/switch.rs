@@ -69,7 +69,8 @@ impl fmt::Debug for Switch {
 }
 
 impl Switch {
-    /// A switch named `label`, which is `on` or not.
+    /// A switch named `label`, which is `on` or not. `key` tells it from the others in its group, or
+    /// on every solid page of the window.
     pub fn new(key: &str, label: impl Into<String>, on: bool) -> Self {
         Self {
             key: key.to_owned(),
@@ -122,9 +123,10 @@ impl Switch {
         // It is laid out as large as a hand has it, and drawn as large as it is.
         let at = if self.on { WAY } else { 0.0 };
         let calm = ground.env().reduced_motion;
+        let known = ground.scoped(&self.key);
         let (lives, alive) = ground
             .stage()
-            .grip(&self.key, |grip| grip.hold(at, [side, PRESSED], calm));
+            .grip(&known, |grip| grip.hold(at, [side, PRESSED], calm));
         let face_of = |color| {
             rune::el()
                 .fill(color)
@@ -178,7 +180,7 @@ impl Switch {
             .child(ground.paced(face));
         let hand = Hand {
             stage: ground.stage().clone(),
-            key: self.key,
+            key: known,
             on: self.on,
         };
         let holder = hand.clone();
