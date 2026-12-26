@@ -8,6 +8,7 @@ use rusty_glass::material3::Seed;
 use rusty_glass::{Env, Group, Stage};
 
 use crate::history::{Bare, FRAME};
+use crate::rig::Dice;
 
 static DOT: Icon = Icon {
     name: "dot",
@@ -292,6 +293,137 @@ fn the_marker_of_a_short_bar_is_where_the_hand_is() {
             }
         }
     }
+}
+
+/// In any room and either direction: the marker stays under the hand where it was taken, also past
+/// the ends and while the window changes, and goes to the choice it is let go on. A hand that is
+/// taken away by the system leaves it where it was.
+#[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "a handful of choices"
+)]
+fn a_marker_can_be_carried_in_any_room() {
+    let mut dice = Dice::new(41);
+    let [mut short, mut cancelled, mut thrown, mut resized] = [0; 4];
+    for round in 0..45 {
+        let kind = [Kind::Bar, Kind::Segments, Kind::Rail][round % 3];
+        let along = usize::from(kind == Kind::Rail);
+        let backward = dice.next() < 0.5;
+        let count = 2 + (dice.next() * 3.99) as usize;
+        let room_for = |share: f32| {
+            let mut room = [500.0, 500.0];
+            room[along] = 130.0 + 420.0 * share;
+            room
+        };
+        let room = room_for(dice.next());
+        let chosen = ((dice.next() * count as f32) as usize).min(count - 1);
+        let app = App {
+            kind,
+            room,
+            count,
+            chosen,
+            backward,
+            ..App::default()
+        };
+        let mut rig = window(app);
+        let (_, mut choices, mut marker) = seen(&rig);
+        let middle = |r: [f32; 4]| r[along] + r[along + 2] * 0.5;
+        let across = choices[0][1 - along] + choices[0][3 - along] * 0.5;
+        let point = |at: f32| {
+            if along == 0 {
+                [at, across]
+            } else {
+                [across, at]
+            }
+        };
+        short += usize::from(choices.iter().any(|r| r[along + 2] < 60.0));
+        // Taken anywhere on it, and not only in its middle.
+        let from = middle(marker) + marker[along + 2] * 0.8 * (dice.next() - 0.5);
+        // Of its length, since the row may get shorter while it is held.
+        let grip = (from - middle(marker)) / marker[along + 2];
+        let tell = format!("{round}: {kind:?} of {count} in {room:?}, {backward}, from {from}");
+        let [x, y] = point(from);
+        rig.runtime.pointer_move(x, y);
+        rig.runtime.pointer_down(x, y);
+        let mut last = from;
+        for step in 0..5 {
+            let [first, end] = [choices[0], choices[count - 1]].map(middle);
+            let (low, high) = (first.min(end), first.max(end));
+            // Until it has moved it is a press, and Rune tells of no drag.
+            if step > 0 && dice.next() < 0.25 {
+                let room = room_for(dice.next());
+                rig.runtime.update(|app, _| app.room = room);
+                rig.rest();
+                choices = seen(&rig).1;
+                resized += 1;
+            }
+            let reach = 1.4 * (high - low + 60.0);
+            let to = f32::midpoint(low, high) + reach * (dice.next() - 0.5);
+            // More than a press that trembles.
+            let to = if step == 0 && (to - from).abs() < 24.0 {
+                from + 24.0
+            } else {
+                to
+            };
+            for part in 1..=4_u8 {
+                let [x, y] = point(last + (to - last) * f32::from(part) / 4.0);
+                rig.runtime.pointer_move(x, y);
+                rig.frame(FRAME);
+            }
+            last = to;
+            for _ in 0..50 {
+                rig.frame(FRAME);
+            }
+            marker = seen(&rig).2;
+            let [first, end] = [choices[0], choices[count - 1]].map(middle);
+            let (low, high) = (first.min(end), first.max(end));
+            let wanted = (last - grip * choices[0][along + 2]).clamp(low, high);
+            // It gives way at the ends, by no more than this.
+            let off = (middle(marker) - wanted).abs();
+            assert!(
+                off < 4.5,
+                "{tell} to {last}: {off} from {wanted} in {low} to {high}, {grip}, {marker:?}"
+            );
+            if wanted > low && wanted < high {
+                assert!(
+                    off < 1.5,
+                    "{tell} to {last}: {off} from {wanted} in {low} to {high}, {grip}, {marker:?}"
+                );
+            }
+        }
+        let held = last - grip * choices[0][along + 2];
+        if dice.next() < 0.25 {
+            rig.runtime.cancel_pointer();
+            rig.rest();
+            assert_eq!(rig.runtime.state.chosen, chosen, "{tell}");
+            cancelled += 1;
+        } else {
+            if dice.next() < 0.4 {
+                // Let go on the way, and not at rest.
+                let [x, y] = point(last + 6.0);
+                rig.runtime.pointer_move(x, y);
+                thrown += 1;
+            }
+            let [x, y] = point(last);
+            rig.runtime.pointer_up(x, y);
+            rig.rest();
+            let on = rig.runtime.state.chosen;
+            // The nearest, but for a hand on the very line between two.
+            let near = |r: &[f32; 4]| (middle(*r) - held).abs();
+            let best = choices.iter().map(near).fold(f32::INFINITY, f32::min);
+            assert!(near(&choices[on]) < best + 1.0, "{tell}: {on} at {held}");
+        }
+        let (on, marker) = (choices[rig.runtime.state.chosen], seen(&rig).2);
+        for side in [along, along + 2] {
+            let off = (marker[side] - on[side]).abs();
+            assert!(off < 1.1, "{tell}: {marker:?}, {on:?}");
+        }
+    }
+    let seen = [short, cancelled, thrown, resized];
+    assert!(seen.iter().all(|count| *count > 5), "{seen:?}");
 }
 
 /// The very first frame is right already, and not only once a bar was told how long it is: it may

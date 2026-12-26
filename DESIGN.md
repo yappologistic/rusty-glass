@@ -37,6 +37,13 @@ nothing is ever behind, glass has nothing to do, and a surface of Material is th
 - **Give colour to one thing.** Apple would have you [colour the background of the primary
   action](https://developer.apple.com/design/human-interface-guidelines/color) and leave the others
   plain. That is `Role::Primary` on one button, and no colour on the rest.
+- **Let what is on be quieter than that.** A button that is `checked` is `Role::Secondary`, on a bar
+  as on glass of its own: the colour that Material gives the chosen one of its
+  [tonal buttons](https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/FilledTonalIconButtonTokens.kt).
+  Several may be on at once, and in the accent each would look like the thing to do next. It turns
+  its corners as well, since [colour alone is not seen by
+  all](https://developer.apple.com/design/human-interface-guidelines/toggles). Where the state is
+  what counts, such as a filter over a list, `color(Role::Primary)` gives it the accent.
 - **Keep corners concentric.** What lies in a corner follows it at a distance, in both systems:
   `shape::concentric`.
 - **Let things come from where they were called.** A menu opens out of its button and a message out

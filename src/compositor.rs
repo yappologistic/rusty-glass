@@ -187,10 +187,15 @@ impl GlassPass {
             match slot.mark {
                 GROUP => {
                     scale = slot.scale;
+                    // Its container begins as far inside of it as it reaches out.
+                    let [_, wide, high, _] = slot.data;
                     surfaces.push(Surface {
                         slot: slot.index,
                         group,
-                        corner: [slot.rect[0] / slot.scale, slot.rect[1] / slot.scale],
+                        corner: [
+                            slot.rect[0] / slot.scale + wide,
+                            slot.rect[1] / slot.scale + high,
+                        ],
                     });
                 }
                 PIECE => laid.push(Laid {

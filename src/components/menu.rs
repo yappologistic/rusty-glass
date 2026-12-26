@@ -3,7 +3,7 @@
 use std::fmt;
 use std::rc::Rc;
 
-use rune::{Color, El, Icon, IntoPressHandler, ScrollSpec, Tx, TxHandler};
+use rune::{Align, Color, El, Icon, IntoPressHandler, ScrollSpec, Side, Tx, TxHandler};
 
 use super::{Button, Ground, IconButton, RING, SplitButton};
 use crate::Group;
@@ -189,16 +189,21 @@ static CHECK: Icon = Icon {
 ///
 /// It takes the keyboard while it is open: the arrow keys go from line to line, letters jump, and
 /// Escape or a press beside it calls [`on_dismiss`](Self::on_dismiss). Keep it in the view while it
-/// is closed, or it cannot go back. The element is as large as with the menu open, with the button
-/// at its top and the menu under it. So give it a corner of its own with `pin` or `absolute`: beside
-/// others in a row it would push them aside.
+/// is closed, or it cannot go back.
+///
+/// The element has the size of its button, in a row with others too. The menu lies over what is near
+/// it, 8 points under the button, and turns by itself where the window ends: over the button if there
+/// is no room below, and to its other end if there is none beside it. In a window lower than its
+/// lines it scrolls, and opens at the line in force. [`at_start`](Self::at_start) and
+/// [`above`](Self::above) say where it goes when there is room on both sides.
+///
+/// While it is open its group lies over what comes after it in the same parent. What comes later
+/// elsewhere in the view lies over the menu, as over all glass, so write the content first. Glass of
+/// its own group is in one layer with it: where it would open over other pieces, give it another
+/// group than theirs.
 ///
 /// Lines are 48 high and not Material's 44, so that each is a full target, and their hints are in
 /// `label_medium` and not in `label_small`, which is thin for words on glass.
-///
-/// It stands where the layout puts it, under its button, and does not know the window. Near an edge
-/// choose [`at_start`](Self::at_start), [`above`](Self::above) and
-/// [`max_height`](Self::max_height).
 ///
 /// ```
 /// use rune::{Color, El, Icon, row};
@@ -283,17 +288,17 @@ impl<'a> Menu<'a> {
         self
     }
 
-    /// It opens upward, for a button at the foot of the window. The element has the button at its
-    /// bottom then.
+    /// It opens upward where there is room, for a button at the foot of a window. Without this it does
+    /// so where there is none below.
     #[must_use]
     pub fn above(mut self) -> Self {
         self.above = true;
         self
     }
 
-    /// How high it can get, in points: what there is between its button and the edge of the window.
-    /// One with more lines scrolls, and opens at the line in force. It takes as much of that height
-    /// as ends in the middle of a line, which says that there are more.
+    /// How high it can get, in points, where that is less than the window has room for. One with more
+    /// lines scrolls, and opens at the line in force. It takes as much of that height as ends in the
+    /// middle of a line, which says that there are more.
     #[must_use]
     pub fn max_height(mut self, points: f32) -> Self {
         self.most = points.max(super::TARGET);
@@ -334,21 +339,20 @@ impl<'a> Menu<'a> {
         // The key of the button is its own in the group alone. These are so in the window.
         let home = home(group, &parent);
         let lines = group.scoped(&format!("{}/lines", self.key));
-        // How far down the end of the last line is, and the middle of the one in force.
-        let (mut end, mut middle, mut cut) = (AROUND, 0.0, None);
-        for item in &self.items {
+        // How far down the end of the last line is, and which one is in force.
+        let (mut end, mut force, mut cut) = (AROUND, None, None);
+        for (index, item) in self.items.iter().enumerate() {
             end += item.height();
             let ends = end - super::TARGET + CUT;
             cut = Some(ends)
                 .filter(|ends| (super::TARGET..=self.most).contains(ends))
                 .or(cut);
             if item.checked == Some(true) {
-                middle = end - super::TARGET * 0.5;
+                force = Some(format!("{}/{index}", self.key));
             }
         }
         let whole = end + AROUND;
-        let scrolls = whole > self.most;
-        let height = if scrolls {
+        let height = if whole > self.most {
             cut.unwrap_or(self.most)
         } else {
             whole
@@ -386,15 +390,15 @@ impl<'a> Menu<'a> {
         if self.open {
             // The panel stays in the view when it closes. This comes and goes: one that scrolls
             // begins at the line in force, and the button gets the keyboard back.
-            let (scrolled, from) = (lines.clone(), (middle - height * 0.5).max(0.0));
+            let scrolled = lines.clone();
             list = list.child(
                 rune::el()
                     .key(format!("{}/open", self.key))
                     .absolute(0.0, 0.0)
                     .a11y_hidden()
                     .on_mount_any(move |tx| {
-                        if scrolls {
-                            tx.scroll_to_instant(&*scrolled, 0.0, from);
+                        if let Some(force) = &force {
+                            tx.scroll_center_in_instant(&*scrolled, &**force);
                         }
                     })
                     .on_unmount_any(move |tx| {
@@ -403,28 +407,34 @@ impl<'a> Menu<'a> {
                     }),
             );
         }
-        let list = if scrolls {
-            rune::col()
-                .key(lines)
-                .size(self.width, height)
-                .scroll(ScrollSpec::default())
-                .scroll_edge_fade(FADE)
-                .child(list)
-        } else {
-            list
-        };
+        // Where there is room for all of it nothing scrolls. The window may have less than that.
+        let list = rune::col()
+            .key(lines)
+            .w_full()
+            .h_full()
+            .scroll(ScrollSpec::default())
+            .scroll_edge_fade(FADE)
+            .child(list.shrink_by(0.0));
         // The panel is what is modal, and without a role of its own a dialog without a name.
         let panel = piece.child(list).el();
         let mut panel = panel.role("menu").label(name).focus_group();
         if let (true, Some(dismiss)) = (self.open, self.dismiss) {
             panel = panel.modal_handler(true, dismiss);
         }
-        let (first, second) = if self.above {
-            (panel, button)
-        } else {
-            (button, panel)
-        };
-        let whole = rune::col().gap(super::GAP).child(first).child(second);
+        // It takes no room in the layout, and Rune turns it to where the window has some.
+        let anchor = group.scoped(&format!("{}/anchor", self.key));
+        let side = if self.above { Side::Top } else { Side::Bottom };
+        let align = if self.start { Align::Start } else { Align::End };
+        let panel = panel.anchored_fit(&*anchor, side, align, super::GAP);
+        if self.open {
+            // Not while it goes: a dialog that one of its lines has opened comes over it.
+            group.lies_over();
+        }
+        if group.shows(&self.key) {
+            group.reaches([self.width, height + super::GAP]);
+        }
+        let button = rune::row().key(anchor).shrink().child(button);
+        let whole = rune::col().shrink().child(button).child(panel);
         if self.start {
             whole.items_start()
         } else {

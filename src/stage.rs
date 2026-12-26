@@ -224,6 +224,14 @@ impl Stage {
         Some(piece.lives.clone())
     }
 
+    /// Whether glass of the piece can be seen in the next frame.
+    pub(crate) fn shows(&self, group: u32, key: &str) -> bool {
+        let inner = self.0.borrow();
+        let state = inner.groups.iter().find(|g| g.id == group);
+        let piece = state.and_then(|g| g.pieces.iter().find(|p| &*p.key == key));
+        piece.is_some_and(Piece::is_there)
+    }
+
     /// Ends a run of the view: `seen` are the pieces it wrote, back to front as written. Returns
     /// the opacity of the group's surface.
     pub(crate) fn commit(&self, group: u32, seen: &[u32]) -> Live<f32> {
