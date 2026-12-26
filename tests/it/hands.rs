@@ -1,6 +1,7 @@
 //! What glass does in a hand: a press that goes along, away and back.
 
-use rune::{Color, El, Key};
+use rune::{Color, El, Key, TouchPhase};
+use rusty_glass::Selection;
 use rusty_glass::components::{Button, Menu, MenuItem, Segments, Switch, Toolbar};
 use rusty_glass::material3::Seed;
 
@@ -262,4 +263,191 @@ fn the_handle_of_a_switch_stays_round() {
         assert!((0.74..0.82).contains(&share), "{share} in {frame}");
     }
     assert!(seen > 20, "it was seen in {seen} frames");
+}
+
+/// A row of glass buttons, two of which come out of the first.
+fn family(state: &State) -> El {
+    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+    let mut group = state.glass.group("all");
+    let says = |what: &'static str| move |state: &mut State| state.log.push(what.into());
+    let first = Button::new(&scheme, "first", "First").on_press(says("first"));
+    let row = rune::row().gap(8.0).child(first.el(&mut group));
+    let row = row.children(["second", "third"].map(|key| {
+        let button = Button::new(&scheme, key, "Other").behind("first");
+        button.shown(state.out).on_press(says(key)).el(&mut group)
+    }));
+    let all = rune::row().absolute(16.0, 16.0).child(group.el(row));
+    rune::el().w_full().h_full().fill(Color::WHITE).child(all)
+}
+
+/// The picture when everything has come to rest and Rune has drawn the words sharp again.
+fn at_rest(rig: &mut Rig) -> Picture {
+    rig.settle();
+    rig.frames(20);
+    rig.picture()
+}
+
+/// The most that two pictures differ in a pixel.
+fn apart(a: &Picture, b: &Picture) -> u8 {
+    let mut most = 0;
+    for y in 0..a.height {
+        for x in 0..a.width {
+            let pair = a.pixel(x, y).into_iter().zip(b.pixel(x, y));
+            most = pair.map(|(a, b)| a.abs_diff(b)).fold(most, u8::max);
+        }
+    }
+    most
+}
+
+/// Two fingers, in every order: no button stays pressed or counts twice, and the next tap counts.
+#[test]
+fn two_fingers_leave_nothing_pressed() {
+    let Some(mut rig) = Rig::new((420.0, 120.0), 1.0, |s| {
+        (s.view, s.out) = (family, true);
+    }) else {
+        return;
+    };
+    let still = at_rest(&mut rig);
+    let mut clock = 0.0;
+    let places = ["first", "third"].map(|key| rig.place(key));
+    let (down, up) = (TouchPhase::Started, TouchPhase::Ended);
+    // Which finger does what: they are 0 and 1 and stay on their buttons.
+    for story in [
+        [(0, down), (1, down), (0, up), (1, up)],
+        [(0, down), (1, down), (1, up), (0, up)],
+        [(0, down), (1, down), (1, TouchPhase::Cancelled), (0, up)],
+        [(0, down), (1, down), (0, TouchPhase::Cancelled), (1, up)],
+    ] {
+        for (finger, phase) in story {
+            let (x, y) = places[finger];
+            clock += 0.2;
+            let id = finger as u64 + 1;
+            rig.stepper.runtime_mut().touch(id, phase, x, y, clock);
+            rig.frames(8);
+        }
+        let after = at_rest(&mut rig);
+        assert!(apart(&still, &after) <= 3, "{story:?} leaves something");
+        // Rune may take two fingers for a gesture of its own, and then neither counts.
+        let log = std::mem::take(&mut rig.stepper.runtime_mut().state.log);
+        let times = |key: &str| log.iter().filter(|one| *one == key).count();
+        assert!(times("first") <= 1 && times("third") <= 1, "{log:?}");
+        for phase in [TouchPhase::Started, TouchPhase::Ended] {
+            clock += 0.2;
+            let (x, y) = places[1];
+            rig.stepper.runtime_mut().touch(9, phase, x, y, clock);
+            rig.frames(4);
+        }
+        let log = std::mem::take(&mut rig.stepper.runtime_mut().state.log);
+        assert_eq!(log, ["third"], "the tap after {story:?}");
+    }
+}
+
+/// A press may come at any moment while a button comes out or goes home. The button counts it or
+/// not, never twice, and afterwards nothing is left of it.
+#[test]
+fn a_press_on_a_piece_in_flight_leaves_nothing_behind() {
+    let Some(mut rig) = Rig::new((420.0, 120.0), 1.0, |s| {
+        (s.view, s.out) = (family, true);
+    }) else {
+        return;
+    };
+    let away = (400.0, 110.0);
+    let there = {
+        let state = |rig: &mut Rig, out: bool| {
+            rig.stepper.update(|state, _| state.out = out);
+            rig.stepper.runtime_mut().pointer_move(away.0, away.1);
+            at_rest(rig)
+        };
+        [state(&mut rig, false), state(&mut rig, true)]
+    };
+    let (x, y) = rig.place("third");
+    let mut counted = [0; 2];
+    for out in [true, false] {
+        for (wait, held) in [(2, 3), (8, 12), (20, 3)] {
+            rig.stepper.update(|state, _| state.out = !out);
+            at_rest(&mut rig);
+            rig.stepper.update(|state, _| state.out = out);
+            rig.frames(wait);
+            rig.stepper.runtime_mut().pointer_move(x, y);
+            rig.stepper.runtime_mut().pointer_down(x, y);
+            rig.frames(held);
+            rig.stepper.runtime_mut().pointer_up(x, y);
+            rig.frames(2);
+            rig.stepper.runtime_mut().pointer_move(away.0, away.1);
+            let after = at_rest(&mut rig);
+            let far = apart(&there[usize::from(out)], &after);
+            assert!(far <= 3, "out {out}, after {wait} for {held}: {far}");
+            let log = std::mem::take(&mut rig.stepper.runtime_mut().state.log);
+            assert!(
+                log.len() <= 1 && log.iter().all(|key| key == "third"),
+                "{log:?}"
+            );
+            counted[usize::from(out)] += log.len();
+        }
+    }
+    // One that is nearly there counts, and one that has been sent away does not.
+    assert!(counted[1] >= 1, "{counted:?}");
+    assert_eq!(counted[0], 0, "{counted:?}");
+}
+
+/// The same as in a lying row: the hand goes down along the choices and takes the marker with it.
+#[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "pixels of a small window"
+)]
+fn a_hand_takes_the_marker_of_a_standing_row_along() {
+    let mut rig = Bare::sized(
+        (120.0, 240.0),
+        State::default(),
+        |state: &State, _| {
+            let ink = rune::Live::new(Color::BLACK);
+            let mut row = Selection::new(&state.glass, "row", Some(state.page), &ink)
+                .vertical()
+                .marker(Color::BLACK, Color::WHITE);
+            for name in ["One", "Two", "Three"] {
+                row = row.cell(56.0, name, |_| rune::el());
+            }
+            let row = row.on_choose(|state: &mut State, page, _| {
+                state.page = page;
+                state.log.push(format!("{page}"));
+            });
+            let row = rune::row().absolute(20.0, 20.0).child(row);
+            rune::el().w_full().h_full().fill(Color::WHITE).child(row)
+        },
+        |state| &state.glass,
+    );
+    rig.rest();
+    let place = |rig: &Bare<State>, at: usize| rig.runtime.find(&format!("row/{at}")).unwrap();
+    let (x, from) = place(&rig, 0);
+    let (_, to) = place(&rig, 2);
+    // How far down it is dark: the marker is black and the page white.
+    let middle = |rig: &mut Bare<State>| {
+        let pixels = rig.paint(0.0, true);
+        let dark = |y: &usize| pixels[(y * 120 + x as usize) * 4] < 128;
+        let dark: Vec<usize> = (0..240).filter(dark).collect();
+        dark.iter().sum::<usize>() as f32 / dark.len() as f32
+    };
+    rig.runtime.pointer_move(x, from);
+    rig.runtime.pointer_down(x, from);
+    for step in 1..=10_u8 {
+        let y = from + (to - from) * f32::from(step) / 10.0;
+        rig.runtime.pointer_move(x, y);
+        rig.frame(FRAME);
+        rig.frame(FRAME);
+    }
+    for _ in 0..30 {
+        rig.frame(FRAME);
+    }
+    let held = middle(&mut rig);
+    assert!(
+        (held - to).abs() < 3.0,
+        "it stands at {held}, the hand at {to}"
+    );
+    assert!(rig.runtime.state.log.is_empty(), "chosen on the way");
+    rig.runtime.pointer_up(x, to);
+    rig.rest();
+    assert_eq!(rig.runtime.state.log, ["2"]);
 }
