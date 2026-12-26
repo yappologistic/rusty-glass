@@ -317,7 +317,7 @@ mod tests {
                 ..Meter::default()
             };
             for frame in 0..frames {
-                assert!(meter.begin(&gpu.device, false, true).is_empty());
+                assert_eq!(meter.begin(&gpu.device, false, true), Vec::new());
                 assert!(meter.waits(), "it gave up after {frame} frames");
             }
             assert_eq!(meter.begin(&gpu.device, false, true), known);
