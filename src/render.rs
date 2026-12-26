@@ -66,7 +66,8 @@
 //! wide blur leaves out the last one or two, which cost the most, and where no pixel would show the
 //! blurred picture all are left out.
 //!
-//! The first step down reads and writes three quarters of all that the blur does, so what counts
+//! Nearly all of the cost is in the largest textures: the first step down, and the last one up where
+//! the blur is narrow enough to go back to half of the pixels. So what counts
 //! is the size of the region, not `n`. A pass clears and stores its whole target, also what lies
 //! outside its scissor. On a card that draws in tiles the clear is free and the store goes to
 //! memory, tile by tile
