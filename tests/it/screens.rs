@@ -90,30 +90,48 @@ fn motion_costs_one_run_of_the_view_and_ends() {
     assert!(!rig.moving());
 }
 
+/// Whether dark glass goes on from the left piece to the middle one and is narrower between the two
+/// than on both sides of there. A gap is not a neck, nor is one body as high all along.
+fn has_neck(picture: &Picture) -> bool {
+    let tall = |x: u8| {
+        let dark = |y: &u8| picture.level(f32::from(x), f32::from(*y)) < 200.0;
+        (24..136).filter(dark).count()
+    };
+    // The middle one begins at 96, and what leaves it gets 8 points away.
+    let tall: Vec<usize> = (56..120).map(tall).collect();
+    let narrow = tall.iter().copied().min().unwrap_or(0);
+    let at = tall.iter().position(|one| *one == narrow).unwrap_or(0);
+    let (left, right) = tall.split_at(at);
+    let clear = |side: &[usize]| side.iter().any(|one| *one >= narrow + 4);
+    narrow > 0 && clear(left) && clear(right)
+}
+
 #[test]
 fn pieces_travel_out_of_their_parent_and_back() {
-    let Some(mut rig) = rig(1.0, |s| s.view = on_white) else {
+    let Some(mut rig) = rig(1.0, |s| {
+        s.view = on_white;
+        // Glass as white as the page would hide the neck: only its edges would differ from paper.
+        s.quiet = Glass::regular(grey(0.0), Color::WHITE);
+    }) else {
         return;
     };
     rig.settle();
     let marks = |rig: &mut Rig| rig.picture().centre(is_mark).1;
     let closed = rig.picture();
     assert_eq!(marks(&mut rig), 256, "only the middle one shows");
-    rig.click("play");
-    rig.settle();
-    assert_eq!(marks(&mut rig), 3 * 256);
-    // Half way out there is glass between the two, where there is none at rest.
-    let between = (24.0 + 64.0 + 4.0, 32.0 + 48.0);
-    let gap = rig.picture().level(between.0, between.1);
-    rig.click("play");
-    let mut joined = 0;
-    for _ in 0..60 {
-        rig.frames(1);
-        let level = rig.picture().level(between.0, between.1);
-        joined += usize::from((level - gap).abs() > 4.0);
+    // Like a drop, out and home: two shapes with a neck between them, for long enough to be seen.
+    for (out, shown) in [(true, 3), (false, 1)] {
+        assert!(!has_neck(&rig.picture()));
+        rig.click("play");
+        let mut joined = 0;
+        for _ in 0..60 {
+            rig.frames(1);
+            joined += usize::from(has_neck(&rig.picture()));
+        }
+        assert!(joined > 5, "out {out}: a neck for {joined} frames");
+        rig.settle();
+        assert_eq!(marks(&mut rig), shown * 256);
     }
-    assert!(joined > 5, "joined for {joined} frames");
-    rig.settle();
     rig.stepper.runtime_mut().pointer_move(300.0, 150.0);
     rig.settle();
     assert!(
