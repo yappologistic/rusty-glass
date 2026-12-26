@@ -22,9 +22,9 @@
 //! - The sharp share under a symbol is read from the window itself, in all its pixels. The rim, and
 //!   glass that carries words, read the first step of the blur, which has half of them: small text
 //!   behind small text is easier to tell apart when it is softer.
-//! - The edge of a small piece looks farther than the window is copied for its group, and past the
-//!   edge of the window. There it sees the copy in a mirror. A wider copy would cost every frame
-//!   for a stretch that is one point wide on the glass, and could not pass the window's edge.
+//! - The edge of a small piece takes its picture from up to 24 points outside of the piece. That is
+//!   less than the window is copied around its group, but near the edge of the window, or of what cuts
+//!   the group off, there is no more of it. There the lens sees the copy in a mirror.
 //!
 //! The edge light comes from above and a little from the left. The top is the brightest, the bottom has
 //! four fifths of that, and little is left at the sides. How strong it is follows what lies just
@@ -86,7 +86,7 @@ use crate::motion::interpolate;
 
 /// Most pieces in one group. The uniform block has room for as many.
 pub const MAX_PIECES: usize = 16;
-/// Points around the pieces that shadows need.
+/// Points around the pieces that shadows need, and as far as the lens looks out of them.
 pub(crate) const BLEED: f32 = 28.0;
 
 const LEVELS: usize = 6;

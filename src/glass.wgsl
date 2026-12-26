@@ -434,8 +434,8 @@ fn matter(p: vec2<f32>) -> Matter {
     return m;
 }
 
-// The lens of a small piece looks farther than the page is copied, and past the edge of the window.
-// There it sees the page in a mirror. The last row drawn on and on would be a smear.
+// Near the edge of the window, or of what cuts the group off, the lens looks past what was copied of
+// the page. There it sees the page in a mirror. The last row drawn on and on would be a smear.
 fn mirrored(p: vec2<f32>) -> vec2<f32> {
     let lo = g.copied.xy;
     let hi = g.copied.zw;
