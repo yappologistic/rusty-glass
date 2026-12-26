@@ -406,7 +406,6 @@ impl Piece {
         }
         if spec.disabled {
             self.pressed = false;
-            self.hovered = false;
         }
         self.dim.to = if spec.disabled { DISABLED } else { 1.0 };
         let before = *self.glass();

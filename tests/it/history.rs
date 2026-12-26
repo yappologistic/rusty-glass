@@ -528,6 +528,37 @@ fn a_press_ends_when_the_button_is_no_longer_there_to_end_it() {
     }
 }
 
+/// A button that cannot be used while it works, under a pointer that stays or goes meanwhile. Used
+/// again it is lit where the pointer is on it, which nobody says a second time.
+#[test]
+fn a_button_that_can_be_used_again_knows_where_the_pointer_is() {
+    #[derive(Default)]
+    struct One(Stage, bool);
+    let view = |state: &One, _: &mut Cx<One>| {
+        let mut group = state.0.group("one");
+        let piece = group.piece("one", Glass::regular(grey(0.9), grey(0.1)));
+        let piece = piece.size(80.0, 60.0).disabled(state.1);
+        let piece = piece.on_press(|_: &mut One| {}).el();
+        let page = rune::el().w_full().h_full().fill(grey(0.5));
+        page.child(rune::row().absolute(40.0, 40.0).child(group.el(piece)))
+    };
+    let mut rig = Bare::new(One::default(), view, |state| &state.0);
+    rig.rest();
+    let calm = rig.paint(0.0, true);
+    rig.runtime.pointer_move(80.0, 70.0);
+    rig.rest();
+    let lit = rig.paint(0.0, true);
+    assert!(lit != calm, "the pointer changes nothing");
+    for (to, expected) in [((80.0, 70.0), &lit), ((300.0, 200.0), &calm)] {
+        rig.runtime.update(|state, _| state.1 = true);
+        rig.rest();
+        rig.runtime.pointer_move(to.0, to.1);
+        rig.runtime.update(|state, _| state.1 = false);
+        rig.rest();
+        assert!(rig.paint(0.0, true) == *expected, "the pointer is at {to:?}");
+    }
+}
+
 /// Rune mirrors rows where text runs from right to left. The marker has to go with its choice.
 #[test]
 fn a_marker_covers_its_choice_from_right_to_left() {
