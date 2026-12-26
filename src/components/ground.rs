@@ -166,7 +166,9 @@ impl<'a> Ground<'a> {
     /// because Material tells what is chosen from what is not by a quieter ink on the rest, and
     /// glass has no room for a quieter ink. So the ink here has 7 to 1 where the fill leaves room
     /// for it, and is never weaker than that of the glass would be. A dark surface is lighter than
-    /// its glass over any backdrop, or it would be a hole in it.
+    /// its glass over any backdrop, or it would be a hole in it. A light one is darker than the tone
+    /// of its glass: Material's `secondary_container` has the lightness of the glass, and would be
+    /// gone where the glass is solid.
     pub fn chosen(&self, role: Role) -> (Color, Color) {
         if self.env.increased_contrast {
             let look = self.look();
@@ -174,11 +176,17 @@ impl<'a> Ground<'a> {
         }
         let Fill { mut color, ink } = self.scheme.fill(role);
         let glass = self.page.is_none().then(|| self.look());
-        if let Some(look) = glass.filter(|look| look.side() < 0.5) {
-            let [_, lightest] = look.extremes().map(colour::luminance);
-            let raised =
-                |under: Encoded| colour::luminance(under) + 0.05 >= (lightest + 0.05) * RAISED;
-            color = lift(color, raised);
+        if let Some(look) = &glass {
+            let apart = |light: f32, dark: f32| light + 0.05 >= (dark + 0.05) * RAISED;
+            color = if look.side() < 0.5 {
+                let [_, lightest] = look.extremes().map(colour::luminance);
+                move_to(color, DEEPEST, |under| {
+                    apart(colour::luminance(under), lightest)
+                })
+            } else {
+                let tone = colour::luminance(look.tone);
+                move_to(color, 0.0, |under| apart(tone, colour::luminance(under)))
+            };
         }
         let under = colour::encode(color);
         // What is chosen is never quieter than its neighbours, which have the ink of the glass.
@@ -370,15 +378,18 @@ fn shade(color: Color, end: f64, holds: impl Fn(Encoded) -> bool) -> Color {
     at(far)
 }
 
-/// `color` in the darkest tone from its own up to [`DEEPEST`] that is `raised`, and as colourful for
-/// its lightness as it was. With the chroma of the darker tone it would look grey.
-fn lift(color: Color, raised: impl Fn(Encoded) -> bool) -> Color {
+/// `color` in the tone nearest to its own that `holds`, lighter or darker up to `end`, and as
+/// colourful for its distance from black or white as it was. With the chroma it had it would look
+/// grey.
+fn move_to(color: Color, end: f64, holds: impl Fn(Encoded) -> bool) -> Color {
     let own = Hct::of(color);
-    let tone = Hct::of(shade(color, own.tone.max(DEEPEST), raised)).tone;
-    if tone <= own.tone {
+    let lighter = end > 0.0;
+    if lighter && own.tone >= end {
         return color;
     }
-    let chroma = own.chroma * tone / own.tone.max(1.0);
+    let tone = Hct::of(shade(color, end, holds)).tone;
+    let from = |tone: f64| if lighter { tone } else { 100.0 - tone };
+    let chroma = own.chroma * (from(tone) / from(own.tone).max(1.0)).max(1.0);
     Hct {
         chroma,
         tone,
@@ -405,8 +416,8 @@ const READ_WELL: f32 = 1.25;
 /// criterion 1.4.6 (<https://www.w3.org/TR/WCAG22/#contrast-enhanced>).
 const STRONG: f32 = 7.0;
 
-/// Contrast of a dark surface to its glass over white, where that is lightest. It is seen, and
-/// leaves room for the ink on it.
+/// Contrast of a dark surface to its glass over white, where that is lightest, and of a light one
+/// to the tone of its glass. It is seen, and leaves room for the ink on it.
 const RAISED: f32 = 1.3;
 
 /// The lightest tone such a surface gets. Above 49 light ink can no longer be read well
@@ -566,13 +577,27 @@ mod tests {
                                 let [fill, glass] = [under, bright].map(colour::luminance);
                                 assert!(fill > glass, "{name}: a hole, {fill} in {glass}");
                             } else {
-                                assert_eq!(fill.hex(), own.hex(), "{name}");
+                                // At any strength it can be told from the glass when that is solid,
+                                // and is Material's own where that could be already.
+                                let tone = colour::encode(scheme.fill(Role::Surface).color);
+                                let apart = |of| {
+                                    let of = colour::encode(of);
+                                    let less = colour::luminance(of) < colour::luminance(tone);
+                                    if less {
+                                        colour::contrast(tone, of)
+                                    } else {
+                                        1.0
+                                    }
+                                };
+                                assert!(apart(fill) >= RAISED - 0.02, "{name}: {}", apart(fill));
+                                assert!(fill == own || apart(own) < RAISED, "{name}: moved");
                             }
                             let [had, has] = [own, fill].map(Hct::of);
-                            // A lifted tone has more chroma, or it would be a grey among colours.
+                            // Another tone has more chroma, or it would be a grey among colours.
                             // Not where it was a grey to begin with, or the screen has no more.
                             let grey = had.chroma < 4.0;
-                            let rich = has.chroma / has.tone >= 0.9 * had.chroma / had.tone;
+                            let from = |of: Hct| if dark { of.tone } else { 100.0 - of.tone };
+                            let rich = has.chroma / from(has) >= 0.9 * had.chroma / from(had);
                             let end = Hct {
                                 chroma: 200.0,
                                 ..has
