@@ -123,6 +123,11 @@ impl Group {
     /// The piece nearest to the pointer is pressed, and `choose` gets its key when the pointer is
     /// let go, wherever that is. Pieces that are away or disabled are passed over. `container`
     /// holds the pieces and goes on to [`el`](Self::el).
+    ///
+    /// A piece with an [`on_press`](Piece::on_press) of its own, which the keyboard needs, keeps
+    /// what starts on it. Give what this returns
+    /// [`claims_drag_axis`](rune::El::claims_drag_axis) as well: a press is one on the piece then,
+    /// and becomes a sweep once it moves along the row.
     #[must_use = "an element is there only where the view lays it out"]
     pub fn sweep<S: 'static>(
         &self,
@@ -403,7 +408,6 @@ impl Piece<'_> {
     pub(crate) fn beside(&self, [wide, high]: [f32; 2]) -> El {
         let group = &*self.group;
         let id = group.stage.reserve(group.id, &self.key, &self.spec).0;
-        let (x, y) = (wide * 0.5, high * 0.5);
         let room =
             rune::el()
                 .role("none")
@@ -412,19 +416,8 @@ impl Piece<'_> {
         let Some(press) = self.press.clone().filter(|_| self.spec.shown) else {
             return room;
         };
-        let (stage, group) = (group.stage.clone(), group.id);
-        let (pressing, hovering) = (stage.clone(), stage.clone());
-        room.on_press(press)
-            .disabled(self.spec.disabled)
-            .pressing_tracks_bounds()
-            .hover_tracks_bounds()
-            .on_pressing_change_any(move |down, _| pressing.press(group, id, down))
-            .on_hover_change_any(move |over, _| hovering.hover(group, id, over))
-            .on_pointer_move_any(move |at, tx| {
-                if !stage.touch(group, id, [at.x - x, at.y - y]) {
-                    tx.live_only();
-                }
-            })
+        let room = room.on_press(press).disabled(self.spec.disabled);
+        feels(room, &group.stage, (group.id, id), [wide * 0.5, high * 0.5])
     }
 
     /// The element. Lay it out like any other. Handlers for hover, press and pointer movement are
@@ -489,27 +482,35 @@ impl Piece<'_> {
             stage.hover(group, id, false);
             return root;
         };
-        let (pressing, hovering, moving) = (stage.clone(), stage.clone(), stage);
         let inverse = opposite(env.ring);
-        root.child(second_stroke(self.spec.radii, inverse))
+        let root = root
+            .child(second_stroke(self.spec.radii, inverse))
             .on_press(press)
             .role("button")
             .focusable(true)
             .press_on_return()
             .disabled(self.spec.disabled)
-            .focus_ring(RING, RING, env.ring)
-            // A press that would not count if it ended here does not look like one.
-            .pressing_tracks_bounds()
-            .hover_tracks_bounds()
-            .on_pressing_change_any(move |down, _| pressing.press(group, id, down))
-            .on_hover_change_any(move |over, _| hovering.hover(group, id, over))
-            .on_pointer_move_any(move |at, tx| {
-                // Only a held piece shows where the pointer is.
-                if !moving.touch(group, id, [at.x, at.y]) {
-                    tx.live_only();
-                }
-            })
+            .focus_ring(RING, RING, env.ring);
+        feels(root, &stage, (group, id), [0.0; 2])
     }
+}
+
+/// Has the element tell a piece of a group what the pointer does. The corner of the piece lies
+/// `inside` of that of the element by so many points.
+fn feels(el: El, stage: &Stage, (group, id): (u32, u32), inside: [f32; 2]) -> El {
+    let (pressing, hovering, moving) = (stage.clone(), stage.clone(), stage.clone());
+    let [x, y] = inside;
+    // A press that would not count if it ended here does not look like one.
+    el.pressing_tracks_bounds()
+        .hover_tracks_bounds()
+        .on_pressing_change_any(move |down, _| pressing.press(group, id, down))
+        .on_hover_change_any(move |over, _| hovering.hover(group, id, over))
+        .on_pointer_move_any(move |at, tx| {
+            // Only a held piece shows where the pointer is.
+            if !moving.touch(group, id, [at.x - x, at.y - y]) {
+                tx.live_only();
+            }
+        })
 }
 
 /// Black or white, whichever is farther from `ring`.

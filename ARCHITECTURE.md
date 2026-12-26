@@ -89,7 +89,7 @@ holds.
 | sizes, spaces and roles of components | the tokens of Compose's Material 3 | the files of `components`, by the name of each token file |
 | least contrast | WCAG 2.2 | `material.rs` |
 | which glass goes where, dimming under clear glass | Apple's Human Interface Guidelines and talks | `material.rs`, `edge.rs`, `selection.rs` |
-| the bent rim | Snell's law for a slab with a round shoulder, then made stronger | head of `render.rs` |
+| the bent rim, light and shadow | measured in Apple's films of its glass | head of `render.rs`, `glass.wgsl`, `material.rs` |
 | widths of the blur | measured by blurring a point | `render.rs`, `WIDTHS` |
 | springs of the glass | Material's expressive springs where one fits, else chosen for this crate | `motion.rs` |
 

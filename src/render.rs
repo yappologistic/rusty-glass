@@ -22,9 +22,9 @@
 //! - The sharp share under a symbol is read from the window itself, in all its pixels. The rim, and
 //!   glass that carries words, read the first step of the blur, which has half of them: small text
 //!   behind small text is easier to tell apart when it is softer.
-//! - The edge of a small piece looks farther than the window is copied for its group, and past the
-//!   edge of the window. There it sees the copy in a mirror. A wider copy would cost every frame
-//!   for a stretch that is one point wide on the glass, and could not pass the window's edge.
+//! - The edge of a small piece takes its picture from up to 24 points outside of the piece. That is
+//!   less than the window is copied around its group, but near the edge of the window, or of what cuts
+//!   the group off, there is no more of it. There the lens sees the copy in a mirror.
 //!
 //! The edge light comes from above and a little from the left. The top is the brightest, the bottom has
 //! four fifths of that, and little is left at the sides. How strong it is follows what lies just
@@ -83,12 +83,11 @@ use rune::render::{EffectPhase, EffectSite};
 use rune::wgpu;
 
 use crate::adapt::{Ask, Meter};
-use crate::cpu::shoulder;
 use crate::motion::interpolate;
 
 /// Most pieces in one group. The uniform block has room for as many.
 pub const MAX_PIECES: usize = 16;
-/// Points around the pieces that shadows need.
+/// Points around the pieces that shadows need, and as far as the lens looks out of them.
 pub(crate) const BLEED: f32 = 28.0;
 
 const LEVELS: usize = 6;
@@ -642,9 +641,8 @@ fn region(site: &EffectSite<'_>, draw: &Draw, grid: f32) -> Option<(Area, Area)>
     let mut hi = [f32::MIN; 2];
     for shape in &draw.shapes {
         let [x, y, w, h] = shape.rect;
-        let around = bleed.max(beyond(shape, draw.style, site.scale));
-        lo = [lo[0].min(x - w - around), lo[1].min(y - h - around)];
-        hi = [hi[0].max(x + w + around), hi[1].max(y + h + around)];
+        lo = [lo[0].min(x - w - bleed), lo[1].min(y - h - bleed)];
+        hi = [hi[0].max(x + w + bleed), hi[1].max(y + h + bleed)];
     }
     // The copy covers the slot's clipped rectangle with its bleed, and nothing past the target.
     let [x, y, w, h] = site.scissor.map(float);
@@ -666,18 +664,6 @@ fn region(site: &EffectSite<'_>, draw: &Draw, grid: f32) -> Option<(Area, Area)>
 /// the mean of four stands for them, which is one read for the card.
 pub(crate) fn every(scale: f32) -> f32 {
     if scale < 1.6 { 1.0 } else { 2.0 }
-}
-
-/// How far outside of a small piece its lens looks: the rim takes the picture from up to 2.4 times its
-/// depth away and more under a press, across the piece and out on the other side. `drop_shift` in the
-/// shader.
-fn beyond(shape: &Shape, style: Style, scale: f32) -> f32 {
-    let half = shape.rect[2].min(shape.rect[3]);
-    let depth = shoulder(half, shape.radii, style.liquid, scale);
-    let pressed = shape.fx[2] / 0.16;
-    let far = 2.4 + 0.6 * (style.liquid - 1.0).max(0.0) + pressed;
-    // The colours lie up to a fourteenth farther apart, and a pixel covers a stretch of the picture.
-    1.2 * depth * far * style.liquid.min(1.0) * style.lens - 2.0 * half
 }
 
 /// Writes the uniforms of a group, up to where its steps begin.
@@ -1765,6 +1751,28 @@ pub(crate) mod screens {
                     v
                 };
                 assert!((to[axis] - expected).abs() < 1e-3, "{from:?} to {to:?}");
+            }
+        }
+    }
+
+    /// The rim takes the picture from across the piece and out on the other side. A group reads no
+    /// farther around its pieces than their bleed. The colours lie up to a fourteenth farther
+    /// apart, and a pixel covers a stretch of the picture.
+    #[test]
+    fn a_lens_looks_no_farther_out_than_the_bleed() {
+        let Some(gpu) = Gpu::test_headless() else {
+            return;
+        };
+        let kernel = kernel(&gpu, "lens");
+        for (scale, liquid) in [(1.0, 0.5), (1.0, 1.0), (1.6, 1.5), (1.0, 2.0), (3.0, 2.0)] {
+            let cells: Vec<[f32; 4]> = (4..=320_u16)
+                .map(|quarters| f32::from(quarters) * 0.25 * scale)
+                .map(|half| [0.0, half, half, 1.0])
+                .collect();
+            let found = compute(&kernel, &uniforms(scale, liquid, &[]), &cells);
+            for ([_, half, ..], [far, ..]) in cells.into_iter().zip(found) {
+                let out = (1.2 * far - 2.0 * half) / scale;
+                assert!(out < BLEED, "{out} at {half}, {scale} and {liquid}");
             }
         }
     }
