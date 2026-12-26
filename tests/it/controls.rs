@@ -916,3 +916,35 @@ fn a_line_in_force_that_cannot_be_chosen_is_faint() {
         assert!(greyed > 0 && greyed * 2 < usable, "{greyed} of {usable}");
     }
 }
+
+/// Buttons with words keep as far from the end of their bar as buttons with a symbol.
+#[test]
+fn a_bar_leaves_the_same_room_at_both_ends() {
+    let view = |state: &State| {
+        let scheme = scheme(state);
+        let mut group = state.glass.group("ends");
+        let bar = Toolbar::new(&scheme, "bar", "Bar")
+            .item(IconButton::new(&scheme, "like", &SIGN, "Like").color(Role::Primary))
+            .child(|ground| {
+                Button::new(&scheme, "follow", "Follow")
+                    .color(Role::Primary)
+                    .on(ground)
+            })
+            .el(&mut group);
+        page(group.el(rune::row().child(bar)))
+    };
+    let Some(mut rig) = rig(view, |_| {}) else {
+        return;
+    };
+    let mut all = rig.stepper.runtime().elements().into_iter();
+    let [x, y, w, h] = all.find(|el| el.path.ends_with("/bar")).unwrap().rect;
+    let picture = rig.picture();
+    let ends = [1.0_f32, -1.0].map(|side| {
+        let from = if side > 0.0 { x } else { x + w };
+        (8..160_u8)
+            .map(|step| f32::from(step) * 0.25)
+            .find(|step| violet(picture.at(from + side * step, y + h * 0.5)) > 30)
+            .unwrap()
+    });
+    assert!((ends[0] - ends[1]).abs() < 0.6, "{ends:?}");
+}

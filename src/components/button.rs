@@ -306,7 +306,14 @@ impl<'a> Common<'a> {
             .press_group()
             .child(ground.paced(face.child(content)));
         if width <= 0.0 {
-            button = button.shrink();
+            // On a bar it keeps as far from its neighbours and from the end as an icon button does,
+            // whose target is wider than what is seen of it.
+            let room = if ground.glazed() {
+                ((super::TARGET - height) * 0.5).max(0.0)
+            } else {
+                0.0
+            };
+            button = button.px(room).shrink();
         }
         button = self.describe(button);
         match self.press {

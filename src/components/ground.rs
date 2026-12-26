@@ -242,6 +242,11 @@ impl Ground<'_> {
         &self.stage
     }
 
+    /// Whether it is glass and not a page.
+    pub(super) fn glazed(&self) -> bool {
+        self.page.is_none()
+    }
+
     /// The part of a track that a value has not reached. A graphic at most lies on it, so it lets
     /// more of the glass through than what carries words.
     pub(super) fn track(&self) -> Color {
