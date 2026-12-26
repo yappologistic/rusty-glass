@@ -104,8 +104,13 @@ impl<'a> Segments<'a> {
         self
     }
 
-    /// How wide each choice is, in points: 96 without this, and [`TARGET`](super::TARGET) at least.
-    /// The group does not shrink by itself: divide what a narrow window has among the choices.
+    /// How wide each choice is where there is room for all, in points: 96 without this, and
+    /// [`TARGET`](super::TARGET) at least.
+    ///
+    /// In a parent with less room the choices share what there is, as Material's do, down to a
+    /// `TARGET` each, and long words end in an ellipsis. In a row with others the group takes what
+    /// it wants unless it is told to give way: [`shrink`](rune::El::shrink) on what
+    /// [`on_choose`](Self::on_choose) returns.
     #[must_use]
     pub fn item_width(mut self, points: f32) -> Self {
         self.item_width = length(points).max(TARGET);
@@ -133,12 +138,16 @@ impl<'a> Segments<'a> {
         let width = self.item_width * count as f32 + (TARGET - HEIGHT);
         let glass = self.scheme.glass();
         let (stage, known) = (group.stage().clone(), group.scoped(&self.key));
-        let piece = group.piece(&self.key, glass).size(width, TARGET).pill();
+        let piece = group.piece(&self.key, glass).size(width, TARGET);
+        #[expect(clippy::cast_precision_loss, reason = "a handful of choices")]
+        let least = TARGET * count as f32 + (TARGET - HEIGHT);
+        let piece = piece.yields(false, least).pill();
         let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
         let (fill, ink) = ground.chosen(Role::Secondary);
         let selected = Some(self.selected).filter(|index| *index < count);
         let mut marks = Selection::new(&stage, &self.key, selected, ground.ink())
             .known_as(known)
+            .yields()
             .follows_direction()
             .label(self.label)
             .thickness(HEIGHT)
@@ -148,12 +157,13 @@ impl<'a> Segments<'a> {
             .ring(ground.line());
         for item in self.items {
             let name = item.label.clone();
-            // The round ends of the marker take their share.
-            let room = self.item_width - 2.0 * ENDS;
             marks = marks.cell(self.item_width, item.label, move |ink| {
                 rune::row()
-                    .max_w(room)
+                    .w_full()
+                    // The round ends of the marker take their share.
+                    .px(ENDS)
                     .items_center()
+                    .justify_center()
                     .gap(GAP)
                     .children(
                         item.icon
@@ -168,8 +178,10 @@ impl<'a> Segments<'a> {
                     )
             });
         }
-        piece
-            .child(directed(marks.on_choose(choose), self.direction))
-            .el()
+        let marks = rune::row()
+            .w_full()
+            .px((TARGET - HEIGHT) * 0.5)
+            .child(marks.on_choose(choose));
+        piece.child(directed(marks, self.direction)).el()
     }
 }

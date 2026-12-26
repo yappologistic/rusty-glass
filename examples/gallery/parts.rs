@@ -2,13 +2,13 @@
 
 use rune::{Color, Direction, El, Tx};
 use rusty_glass::components::{
-    Button, Fab, FabMenu, FabSize, Ground, IconButton, Menu, MenuItem, NavigationBar,
+    Button, Dialog, Fab, FabMenu, FabSize, Ground, IconButton, Menu, MenuItem, NavigationBar,
     NavigationRail, Segments, Size, Slider, Snackbar, Switch, Toolbar, Width,
 };
 use rusty_glass::material3::{Role, Scheme, type_scale};
 use rusty_glass::{Glass, Group};
 
-use crate::{Page, SEEDS, State, icons};
+use crate::{Asks, Page, SEEDS, State, icons};
 
 const PLACES: [(&rune::Icon, &rune::Icon, &str); 4] = [
     (&icons::HOME_LINE, &icons::HOME, "Home"),
@@ -380,4 +380,39 @@ pub(crate) fn sizes(state: &State, scheme: &Scheme) -> El {
         .items_center()
         .child(standing.el(bar))
         .child(lines)
+}
+
+/// A question with two answers.
+pub(crate) fn question(state: &State, scheme: &Scheme) -> El {
+    let answer = |key: &str, words: &str| {
+        Button::new(scheme, key, words).on_press(|state: &mut State| state.asks = Asks::Nothing)
+    };
+    let open = state.asks == Asks::Question;
+    Dialog::new(scheme, &state.glass, "question", "Remove this album?", open)
+        .icon(&icons::DISC)
+        .text("Its twelve songs leave this device. What you have rated stays as it is.")
+        .action(answer("keep", "Keep it"))
+        .action(answer("remove", "Remove"))
+        .on_dismiss(|state: &mut State| state.asks = Asks::Nothing)
+        .el()
+}
+
+/// More than a small window holds.
+pub(crate) fn terms(state: &State, scheme: &Scheme) -> El {
+    const WORDS: &str = "A song can be played as often as you like and at any time of the day. \
+        It may be hummed on the way to work, and whistled where nobody minds.";
+    let open = state.asks == Asks::Terms;
+    let agree = Button::new(scheme, "agree", "Sounds good")
+        .color(Role::Primary)
+        .on_press(|state: &mut State| state.asks = Asks::Nothing);
+    Dialog::new(
+        scheme,
+        &state.glass,
+        "terms",
+        "Before the music starts",
+        open,
+    )
+    .text([WORDS; 9].join("\n\n"))
+    .action(agree)
+    .el()
 }

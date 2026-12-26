@@ -24,8 +24,12 @@ fn aim(marker: &mut Marker, on: usize, env: &Env) {
 
 /// Left and right end as they are drawn.
 fn ends(marker: &Marker) -> [f32; 2] {
-    let [x, _, width, _] = marker.lives.forward.rect.get();
-    [x, x + width]
+    let (way, [before, after]) = (&marker.lives.forward, marker.base);
+    let from = before + way.offset.get()[0];
+    [
+        from,
+        from + way.wide.get() * (marker.total - before - after),
+    ]
 }
 
 #[test]

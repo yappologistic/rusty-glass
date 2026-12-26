@@ -20,6 +20,8 @@ const BESIDE: f32 = 4.0;
 const END: f32 = 16.0;
 /// The least of `SearchBarWidth.Bounded` (`SearchBar.kt`), which goes to 720.
 const WIDTH: f32 = 360.0;
+/// What it keeps in a parent with less room: the sign, two buttons and a word.
+const LEAST: f32 = 4.0 * TARGET;
 /// The share of the ink under words that are selected.
 const SELECTED: f32 = 0.24;
 
@@ -108,7 +110,8 @@ impl<'a> SearchBar<'a> {
         }
     }
 
-    /// How wide it is, in points: 360 without this. Material goes to 720.
+    /// How wide it is where there is room, in points: 360 without this. Material goes to 720. In a
+    /// narrower parent it is as wide as that.
     #[must_use]
     pub fn width(mut self, points: f32) -> Self {
         self.width = length(points);
@@ -172,6 +175,7 @@ impl<'a> SearchBar<'a> {
         // Focus finds it by this in the whole window.
         let field_key = group.scoped(&format!("{}/words", self.key));
         let piece = (group.piece(&self.key, glass).pill()).size(self.width, HEIGHT);
+        let piece = piece.yields(false, self.width.min(LEAST));
         let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
         let mut field = rune::text_input(self.words, type_scale::BODY_LARGE)
             .key(&*field_key)
@@ -224,7 +228,8 @@ impl<'a> SearchBar<'a> {
             END
         };
         let content = rune::row()
-            .size(self.width, HEIGHT)
+            .w_full()
+            .h(HEIGHT)
             .items_center()
             .pl(BESIDE)
             .pr(end)

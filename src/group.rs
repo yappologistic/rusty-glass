@@ -65,6 +65,8 @@ pub struct Group {
     id: u32,
     alive: Rc<()>,
     seen: Vec<u32>,
+    /// Whether something in it is as narrow, or as low, as it has to be.
+    yields: [bool; 2],
 }
 
 impl Group {
@@ -74,6 +76,7 @@ impl Group {
             id,
             alive,
             seen: Vec::new(),
+            yields: [false; 2],
         }
     }
 
@@ -105,6 +108,14 @@ impl Group {
     /// `key` with the name of this group before it, for what knows all keys of the window.
     pub(crate) fn scoped(&self, key: &str) -> String {
         format!("glass {}/{key}", self.id)
+    }
+
+    /// What is written here becomes narrower, or lower if it is `vertical`, where there is less room,
+    /// so the container has to as well: Rune makes one in the middle of a row or a column as large as
+    /// what is in it wants.
+    pub(crate) fn yields(&mut self, vertical: bool) {
+        let [narrower, lower] = &mut self.yields;
+        *(if vertical { lower } else { narrower }) = true;
     }
 
     /// The stage this group is drawn on.
@@ -154,7 +165,8 @@ impl Group {
 
     /// Finishes the group. `container` holds the elements of the pieces, in any layout, and is
     /// large enough for all of them at their places. The glass is drawn first in it, over
-    /// everything the window painted before.
+    /// everything the window painted before. With a bar or choices in it, which become as narrow as
+    /// they have to, it is not wider or higher than its parent unless it says so itself.
     ///
     /// Do not fade the container or a parent of it: Rune paints a faded element on a surface of
     /// its own, and the glass would have nothing behind it. Hide the pieces instead, with
@@ -183,6 +195,14 @@ impl Group {
                 tx.live_only();
             });
         container.children.insert(0, surface);
+        // What the app says goes.
+        let (most, [narrower, lower]) = (container.style.max_size(), self.yields);
+        if narrower && most.width.is_auto() {
+            container = container.max_w_full();
+        }
+        if lower && most.height.is_auto() {
+            container = container.max_h_full();
+        }
         container.mount_whole().transition(rune::Transition::none())
     }
 }
@@ -222,6 +242,18 @@ impl Piece<'_> {
     #[must_use]
     pub fn size(mut self, width: f32, height: f32) -> Self {
         self.root = self.root.size(length(width), length(height));
+        self
+    }
+
+    /// It gives way in a parent that is narrower than it, or lower if it is `vertical`, down to
+    /// `least`.
+    pub(crate) fn yields(mut self, vertical: bool, least: f32) -> Self {
+        self.group.yields(vertical);
+        self.root = if vertical {
+            self.root.max_h_full().min_h(least)
+        } else {
+            self.root.max_w_full().min_w(least)
+        };
         self
     }
 

@@ -69,9 +69,12 @@ impl<'a> Places<'a> {
         } else {
             (along, across)
         };
+        #[expect(clippy::cast_precision_loss, reason = "a handful of places")]
+        let least = length.min(super::TARGET) * count as f32 + 2.0 * AROUND;
         let piece = group
             .piece(&self.key, glass)
             .size(width, height)
+            .yields(vertical, least)
             .radius(radius + AROUND);
         let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
         // `ItemActiveIndicatorColor` is the container of the secondary accent. In the dark that is a
@@ -87,6 +90,7 @@ impl<'a> Places<'a> {
         let mut marks = Selection::new(&stage, &self.key, selected, ground.ink())
             .known_as(known)
             .places()
+            .yields()
             .label(&*self.label)
             .thickness(thickness)
             .marker(fill, ink)
@@ -97,6 +101,13 @@ impl<'a> Places<'a> {
         } else {
             marks.follows_direction()
         };
+        // The words stay clear of the round ends of the marker.
+        let ends = AROUND
+            + if vertical {
+                (thickness - length) * 0.5
+            } else {
+                0.0
+            };
         for (index, item) in self.items.into_iter().enumerate() {
             let icon = if selected == Some(index) {
                 item.chosen
@@ -104,13 +115,14 @@ impl<'a> Places<'a> {
                 item.icon
             };
             let name = item.label.clone();
-            marks = marks.cell(length, item.label, move |ink| {
-                place(icon, &name, length, ink)
-            });
+            marks = marks.cell(length, item.label, move |ink| place(icon, &name, ends, ink));
         }
         let marks = rune::row()
             .role("navigation")
             .label(self.label)
+            .w_full()
+            .h_full()
+            .padding(AROUND)
             .child(marks.on_choose(choose));
         piece.child(directed(marks, direction)).el()
     }
@@ -134,15 +146,17 @@ pub(super) fn direction(backward: bool) -> Direction {
 }
 
 /// An icon over its name.
-fn place(icon: &'static Icon, name: &str, width: f32, ink: &Live<rune::Color>) -> El {
+fn place(icon: &'static Icon, name: &str, ends: f32, ink: &Live<rune::Color>) -> El {
     rune::col()
+        .w_full()
+        .px(ends)
         .items_center()
         .gap(GAP)
         .child(rune::icon(icon, ICON).live_text_color(ink))
         .child(
             rune::text(name.to_owned())
                 .font(type_scale::LABEL_MEDIUM)
-                .max_w((width - 2.0 * AROUND).max(0.0))
+                .max_w_full()
                 .truncate()
                 .live_text_color(ink),
         )
@@ -236,9 +250,14 @@ impl<'a> NavigationBar<'a> {
         }
     }
 
-    /// How wide each place is, in points: 80 without this, and [`TARGET`](super::TARGET) at least.
-    /// The bar does not shrink by itself. Four places want 328 points, which a narrow window with
-    /// large text may not have: `((cx.window_width() - 40.0) / 4.0).min(80.0)` fits.
+    /// How wide each place is where there is room for all, in points: 80 without this, and
+    /// [`TARGET`](super::TARGET) at least.
+    ///
+    /// Four places want 328 points, which a narrow window with large text may not have. The places
+    /// share what the parent of the bar has then, as Material's do, down to a `TARGET` each, and
+    /// long names end in an ellipsis. In a row with others the bar takes what it wants unless it is
+    /// told to give way: [`shrink`](rune::El::shrink) on what [`on_choose`](Self::on_choose)
+    /// returns.
     #[must_use]
     pub fn item_width(mut self, points: f32) -> Self {
         self.item_width = length(points).max(super::TARGET);
@@ -271,7 +290,8 @@ impl<'a> NavigationBar<'a> {
 /// (`NavigationRailCollapsedTokens.kt`, `NavigationRailBaselineItemTokens.kt`).
 ///
 /// The same as a [`NavigationBar`], with its places under each other. It floats beside the content,
-/// 80 wide.
+/// 80 wide. In a low window the places come closer together, down to a
+/// [`TARGET`](super::TARGET) each.
 ///
 /// ```
 /// use rune::{Color, El, Icon, row};

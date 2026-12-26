@@ -146,7 +146,7 @@ impl Progress {
             let bar = |at: usize| bar(&form, &lives, at, [accent, track]);
             rune::el()
                 .size(self.size, THICK)
-                .child(either([self.size, THICK], [bar(0), bar(1)]).inert())
+                .child(either([bar(0), bar(1)]).inert())
         };
         let (stage, key) = (ground.stage().clone(), self.key.clone());
         // Rune says once that something came in sight. Where an app begins with a new stage this is
