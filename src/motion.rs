@@ -17,15 +17,16 @@ const fn spring(damping: f32, stiffness: f32) -> Spring {
 
 /// A piece comes out, a little past its place: slowly enough to see that it was a part of the other
 /// one. In Apple's film a button is in shape after 0.35 s and still after 0.5
-/// (<https://developer.apple.com/videos/play/wwdc2025/219/>, 2:56), and so is this one.
+/// (<https://developer.apple.com/videos/play/wwdc2025/219/>, 2:56), and so is this one. Menus and
+/// their items go home at this pace: at the one they come with, no neck would be seen.
 pub(crate) const EMERGE: Spring = spring(0.75, 100.0);
-/// A piece goes back. After 0.46 s, about when it is gone in the same film, 1/20 of the way is left,
-/// and that is behind the other one. It comes home slowly, and there it ends: one that was damped to
-/// the full would creep there for as long again. A stiffer one hardly shows the neck.
-pub(crate) const TUCK: Spring = spring(0.9, 75.0);
+/// A piece goes back, softly at first, so that the neck is seen that catches it, and is gone after
+/// 0.5 s as in the same film. The other piece hides it when it arrives, and there it ends, so it
+/// never swings. More damping would need a harder start for the same time.
+pub(crate) const TUCK: Spring = spring(0.6, 32.0);
 /// A piece opens like a menu, or is one of many that come and go. Material 3's expressive default
 /// spatial spring: half of the way in 78 ms, and 1.5 % past the end, which is 4 points on a menu of
-/// 300. The fast one passes a way this long by 28. Back, it takes [`CLOSE`].
+/// 300. The fast one passes a way this long by 28. Back, it takes [`EMERGE`].
 pub(crate) const QUICK: Spring = spring(0.8, 380.0);
 /// A piece without a parent forms where it stands.
 pub(crate) const FORM: Spring = spring(1.0, 300.0);
@@ -139,6 +140,27 @@ pub(crate) fn soft_min(a: f32, b: f32) -> f32 {
     a / (1.0 + (a / b).powi(4)).sqrt().sqrt()
 }
 
+/// Points within which a piece joins its parent once it has a waist.
+const WAIST: f32 = 36.0;
+/// How much shorter the join gets as the two come apart, so that the neck thins before it goes.
+const THINS: f32 = 12.0;
+
+/// How much of a join is gone: nothing until `from`, and nearly all of it in the last frames. The
+/// higher the `power`, the later.
+fn snap(progress: f32, from: f32, power: i32) -> f32 {
+    ((progress - from) / (1.0 - from))
+        .clamp(0.0, 1.0)
+        .powi(power)
+}
+
+/// How far the side next to the parent is, with this much of the way `left`. It lets go first, so
+/// there are two shapes with a neck between them for most of the way. It starts four times as fast
+/// as the rest and arrives without speed: it must not go past its place, where it would come away
+/// from the parent and back.
+pub(crate) fn near(left: f32) -> f32 {
+    1.0 - left.powi(4)
+}
+
 /// Everything that follows from the progress of a piece: 0 behind its parent, 1 in place.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Plan {
@@ -166,15 +188,22 @@ pub(crate) fn plan(progress: f32, unrolls: bool) -> Plan {
         } else {
             range(progress, 0.58, 0.88)
         },
-        // A parabola that is zero at both ends and 60 points in the middle.
-        reach: (240.0 * progress * (1.0 - progress)).max(0.0),
+        // Wide at first, where the piece only bulges out of the other one and a short join would be
+        // a crease. Then short, which leaves a waist: a long one would fill it, and the two would be
+        // a bar. At the end it snaps: the last of the neck goes in a frame or two.
+        reach: {
+            let bulge = 240.0 * progress * (1.0 - progress);
+            let waist = range(progress, 0.2, 0.6);
+            (bulge + (WAIST - THINS * range(progress, 0.7, 0.9) - bulge) * waist).max(0.0)
+                * (1.0 - snap(progress, 0.88, 4))
+        },
     }
 }
 
 /// A piece that opens joins its parent over this many points until the two part: a neck as wide as
 /// that of a round button that comes out of a bar ([`plan`]). At the start, where both have one
 /// outline, a join adds nothing, so it need not come on slowly.
-const JOIN: f32 = 40.0;
+const JOIN: f32 = 36.0;
 /// How much rounder than at its place a piece is on its way: this share of a pill.
 const DROP: f32 = 0.55;
 /// How far its width stays behind its length.
@@ -207,14 +236,12 @@ pub(crate) struct Opening {
 pub(crate) fn opening(progress: f32, parent: f32) -> Opening {
     let left = 1.0 - progress.clamp(0.0, 1.0);
     Opening {
-        // Twice as fast at first, and arriving without speed: it must not go past its place, where
-        // it would come away from the parent and back.
-        near: 1.0 - left * left,
+        near: near(left),
         wide: progress - LAG * progress.clamp(0.0, 1.0) * left,
         round: DROP * range(progress, 0.0, 0.3) * (1.0 - range(progress, 0.35, 0.95)),
         glass: range(progress, 0.0, 0.25 - 0.21 * parent),
         content: range(progress, 0.33, 0.75),
-        reach: JOIN * (1.0 - range(progress, 0.5, 0.92)),
+        reach: JOIN * (1.0 - snap(progress, 0.8, 5)),
     }
 }
 

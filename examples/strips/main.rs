@@ -2,7 +2,7 @@
 //!
 //! `cargo run --example strips -- <directory> [motion] [ground] [scale] [frames a second]`
 //!
-//! At 60 frames a second unless told otherwise. Pointers come and go at the same moments at any
+//! `--help` names the motions and the grounds. At 60 frames a second unless told otherwise. Pointers come and go at the same moments at any
 //! rate, so sheets of two rates can be laid beside each other.
 //!
 //! It opens no window. Pointer events go through Rune as in an application and the springs run
@@ -640,10 +640,23 @@ fn shoot(
     Ok((width * film.columns, height * rows, sheet))
 }
 
+fn usage() -> String {
+    let motions = FILMS.map(|film| film.name).join(" ");
+    let grounds = GROUNDS.map(|(name, ..)| name).join(" ");
+    format!(
+        "strips <directory> [motion] [ground] [scale] [frames a second]\n\
+         motions: all {motions}\ngrounds: {grounds}"
+    )
+}
+
 fn main() -> io::Result<()> {
+    // There are no options, and no sheet belongs in a directory that is named like one.
+    if std::env::args().skip(1).any(|word| word.starts_with('-')) {
+        return writeln!(io::stdout(), "{}", usage());
+    }
     let mut arguments = std::env::args().skip(1);
     let Some(folder) = arguments.next() else {
-        return Err(io::Error::other("name a directory for the sheets"));
+        return Err(io::Error::other(usage()));
     };
     let (motion, ground) = (arguments.next(), arguments.next());
     let scale = arguments.next().and_then(|v| v.parse().ok()).unwrap_or(1.0);

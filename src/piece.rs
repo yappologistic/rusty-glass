@@ -36,7 +36,10 @@ const ABSORBED: [f32; 2] = [0.05, 0.25];
 const REACH: f32 = 1.6;
 /// The same for a piece that unrolls. Rows lie close to each other and are of different lengths on
 /// the way: a longer reach would span a sail between their ends.
-const ROW_REACH: f32 = 0.8;
+const ROW_REACH: f32 = 1.1;
+/// How much of the lead of its near side a piece takes that slides whole. All of it would make it so
+/// narrow inside its parent, which it is as high as, that the lens shows a place twice.
+const LEAD: f32 = 0.7;
 /// Where a piece that unrolled goes past its end as far as its spring: about as far as that ever
 /// is.
 const PAST: f32 = 1.03;
@@ -48,9 +51,9 @@ const HOVER_RIM: f32 = 0.35;
 /// Strength of the glow under a press.
 const GLOW: f32 = 0.16;
 
-/// A piece that comes out of another one has its own colours from here on its way, and the other
-/// one's when it leaves.
-const SETTLED: f32 = 0.12;
+/// A piece takes on its own colours over the last points of its gap to the other one, this many at
+/// most. By then there is a neck: any earlier the two are one body, and the change would be a seam.
+const PARTS: f32 = 8.0;
 
 /// Glass that turns with the page does so when the luminance behind it is this many times past the
 /// one at which black and white are read equally well. Between the two a picture that moves would
@@ -590,12 +593,16 @@ impl Piece {
         if self.appears() {
             return motion::APPEAR;
         }
-        if self.spec.quick || self.spec.travel == Travel::Opens {
-            return if out && travels {
-                motion::QUICK
-            } else {
-                motion::CLOSE
-            };
+        let quick = self.spec.quick || self.spec.travel == Travel::Opens;
+        if quick && out && travels {
+            return motion::QUICK;
+        }
+        if quick && !travels {
+            return motion::CLOSE;
+        }
+        // Many that go home one after the other, and a whole menu, have less time each.
+        if quick && self.spec.travel != Travel::Slides {
+            return motion::EMERGE;
         }
         match (travels, out) {
             (false, _) => motion::FORM,
@@ -766,7 +773,8 @@ impl Piece {
         } else {
             self.lives.opacity.set(0.0);
         }
-        self.lives.ink.set(colour::decode(self.look().ink));
+        let look = body.map_or_else(|| self.look(), |body| self.worn(body));
+        self.lives.ink.set(colour::decode(look.ink));
     }
 
     /// Points a pressed piece gains on each side when it is fully grown.
@@ -796,10 +804,13 @@ impl Piece {
         [left, right, top, bottom]
     }
 
-    /// Whether it is close to its parent: 1 when it hides there or goes home, 0 when it is out.
+    /// Whether it is close to its parent: 1 when it hides there and 0 when it is out. On its way home
+    /// it is so earlier, but not before its words are gone.
     fn close(&self) -> f32 {
-        let size = motion::plan(self.presence.at, self.unrolls()).size;
-        1.0 - size * (1.0 - self.homing.at.clamp(0.0, 1.0))
+        let progress = self.presence.at;
+        let size = motion::plan(progress, self.unrolls()).size;
+        let home = self.homing.at.clamp(0.0, 1.0) * (1.0 - motion::range(progress, 0.25, 0.6));
+        1.0 - size * (1.0 - home)
     }
 
     /// How much this piece pulls at the corners of the one it comes out of while it moves. A piece
@@ -893,11 +904,12 @@ impl Piece {
             Some(parent) => self.travelling(&rest, parent, progress),
             None => forming(rest, progress, air.reduced_motion || self.appears()),
         };
-        // What is left of it at home shows at the seams between the parent and others that lie on
-        // it. In colours of its own it would be a line there, and go in one frame.
-        let theirs = 1.0 - motion::range(progress, 0.0, SETTLED);
+        // A part of a drop has the colours of the drop, and takes on its own as it comes away.
+        // With its own from the start, the other one would be a box with a seam inside the glass
+        // that the two still are.
+        let own = parent.map_or(1.0, |parent| parted(&body.place, &rest, &parent.rest));
         body.beside = parent
-            .map(|parent| (parent.look, 1.0 - theirs * parent.presence))
+            .map(|parent| (parent.look, 1.0 - (1.0 - own) * parent.presence))
             .filter(|(_, own)| *own < 1.0);
         let place = &mut body.place;
         let [left, right, top, bottom] = self.give.map(|side| side.at);
@@ -981,6 +993,26 @@ impl Piece {
             lerp(tucked[0], seed[0], progress),
             lerp(tucked[1], seed[1], progress),
         ];
+        // The near side lets go first, as that of a menu does.
+        let left = 1.0 - progress.clamp(0.0, 1.0);
+        let ahead =
+            (motion::near(left) - progress.clamp(0.0, 1.0)) * (way.of(seed) - way.of(tucked)).abs();
+        let mut ahead = motion::soft_min(ahead, way.of(half));
+        if !self.spec.quick && !self.unrolls() {
+            ahead *= LEAD * motion::range(progress, 0.1, 0.5);
+        }
+        let there = way.of(centre) + side * ahead * 0.5;
+        way.set(&mut centre, there);
+        let thin = way.of(half) - ahead * 0.5;
+        way.set(&mut half, thin);
+        if self.unrolls() {
+            // Thinner all round: a ball, and not a slab.
+            let thin = across.of(half) - ahead * 0.5;
+            across.set(&mut half, thin);
+        } else {
+            // What stands on it stays where it is, as seen from the far side.
+            way.set(&mut lead, side * ahead * -0.5);
+        }
         if self.unrolls() {
             let low = lerp(long.of(centre) - long.of(half), rest.low(long), plan.unroll);
             let high = lerp(
@@ -1019,12 +1051,17 @@ impl Piece {
         blend(&self.from, &self.to, self.change.at)
     }
 
-    /// The piece as the shader takes it, in device pixels.
-    pub(crate) fn shape(&self, body: &Body, scale: f32) -> Shape {
-        let look = match &body.beside {
+    /// The look it is drawn with: its own, or on its way out of another one that one's.
+    fn worn(&self, body: &Body) -> Look {
+        match &body.beside {
             Some((parent, own)) => blend(parent, &self.look(), *own),
             None => self.look(),
-        };
+        }
+    }
+
+    /// The piece as the shader takes it, in device pixels.
+    pub(crate) fn shape(&self, body: &Body, scale: f32) -> Shape {
+        let look = self.worn(body);
         let place = &body.place;
         let origin = self.place.map_or([0.0; 2], |rest| {
             [rest.centre[0] - rest.half[0], rest.centre[1] - rest.half[1]]
@@ -1088,6 +1125,18 @@ fn way(rest: &Place, parent: &Place) -> Axis {
     } else {
         Axis::Y
     }
+}
+
+/// How far a piece that is at `now` has come away from its parent, 0 to 1. At rest that is all of it,
+/// also for one that lies on its parent there.
+fn parted(now: &Place, rest: &Place, parent: &Place) -> f32 {
+    let way = way(rest, parent);
+    let gap = |place: &Place| {
+        let apart = (way.of(place.centre) - way.of(parent.centre)).abs();
+        apart - way.of(place.half) - way.of(parent.half)
+    };
+    let to = gap(rest).min(PARTS);
+    motion::range(gap(now), to - PARTS, to)
 }
 
 /// `clamp` that does not mind an empty range: it gives the middle.
