@@ -17,6 +17,7 @@ them in the code, and this page says where.
 | `group` | `Group` and `Piece`, the builders that a view calls |
 | `adapt` | how bright the page is behind a piece that turns with it |
 | `selection` | the marker that slides over a row of choices |
+| `grip` | the handle of a switch, at its side or in a hand |
 | `progress` | the motion of a progress indicator |
 | `edge` | the ends of content that scrolls under a bar |
 | `compositor` | the connection to Rune's frame |
