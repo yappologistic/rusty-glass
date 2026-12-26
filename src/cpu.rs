@@ -11,6 +11,8 @@
 //! values, which is what such a window is made of.
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
+use std::thread;
 
 use rune::compose::{CpuBackdrop, CpuEffectSite};
 
@@ -49,6 +51,12 @@ const NEAR: f32 = 10.0;
 const BESIDE: f32 = 24.0;
 /// Points over which the light under a press fades.
 const GLOW_RADIUS: f32 = 40.0;
+/// Rows of tiles that are painted before they are laid over the page. It bounds the memory for them.
+const ROWS: usize = 32;
+/// Most threads that paint a group. Rune paints the page on as many.
+const THREADS: usize = 12;
+/// Pixels that take several times as long as a thread needs to start.
+const WORTH_A_THREAD: usize = 8192;
 /// The longest way that a shadow falls down, in points.
 const DROP: f32 = 8.0;
 
@@ -78,8 +86,13 @@ pub(crate) fn paint(site: &mut CpuEffectSite<'_>, draw: &Draw) {
         lerp(calm, DEEP, busy(&looks, backdrop, site.origin, site.scale))
     };
     let decoded = colour::decoded();
-    let mut colours = vec![[0.0; 4]; wide * TILE as usize];
-    for from in (top..top + height).step_by(TILE as usize) {
+    let lines = TILE as usize * ROWS;
+    let mut colours = vec![[0.0; 4]; wide * lines.min(height as usize)];
+    for from in (top..top + height).step_by(lines) {
+        let part = wide * (top + height - from) as usize;
+        let part = part.min(colours.len());
+        let colours = colours.get_mut(..part).unwrap_or_default();
+        colours.fill([0.0; 4]);
         let group = Group {
             looks: &looks,
             reach,
@@ -88,9 +101,8 @@ pub(crate) fn paint(site: &mut CpuEffectSite<'_>, draw: &Draw) {
             backdrop,
             site,
         };
-        colours.fill([0.0; 4]);
-        group.band(from, &mut colours);
-        for (y, line) in (from..top + height).zip(colours.chunks_exact(wide)) {
+        group.rows(from, colours);
+        for (y, line) in (from..).zip(colours.chunks_exact(wide)) {
             for (x, colour) in (left..).zip(line) {
                 // Where there is no alpha there is no colour either.
                 let [.., alpha] = *colour;
@@ -100,6 +112,12 @@ pub(crate) fn paint(site: &mut CpuEffectSite<'_>, draw: &Draw) {
             }
         }
     }
+}
+
+/// How many threads can run at a time. The system is asked once, because that takes a while.
+fn processors() -> usize {
+    static FOUND: OnceLock<usize> = OnceLock::new();
+    *FOUND.get_or_init(|| thread::available_parallelism().map_or(1, usize::from))
 }
 
 /// Whether the group lies over words and other fine detail, `busy` in the shader. What it reads from a
@@ -216,6 +234,35 @@ impl Group<'_> {
     fn place(&self, x: u32, y: u32) -> [f32; 2] {
         let [left, top] = self.site.origin;
         [centre(x) + left, centre(y) + top]
+    }
+
+    /// The premultiplied colours of the glass in the lines from `top` on. The rows of tiles know
+    /// nothing of each other, so several threads take turns with them.
+    fn rows(&self, top: u32, colours: &mut [[f32; 4]]) {
+        let [_, _, width, _] = self.site.scissor;
+        let threads = (colours.len() / WORTH_A_THREAD).clamp(1, processors().min(THREADS));
+        let mut shares: Vec<Vec<_>> = (0..threads).map(|_| Vec::new()).collect();
+        let rows = colours.chunks_mut((width * TILE) as usize);
+        for (index, row) in (top..).step_by(TILE as usize).zip(rows).enumerate() {
+            if let Some(share) = shares.get_mut(index % threads) {
+                share.push(row);
+            }
+        }
+        let paint = |share: &mut Vec<(u32, &mut [[f32; 4]])>| {
+            while let Some((top, colours)) = share.pop() {
+                self.band(top, colours);
+            }
+        };
+        thread::scope(|scope| {
+            let mut shares = shares.iter_mut();
+            let own = shares.next();
+            for share in shares {
+                // Where the system has no thread left, the share stays as it is.
+                let _ = thread::Builder::new().spawn_scoped(scope, || paint(share));
+            }
+            own.into_iter().for_each(paint);
+        });
+        shares.iter_mut().for_each(paint);
     }
 
     /// The premultiplied colours of the glass in the lines from `top` on, which are a row of tiles.
