@@ -104,7 +104,7 @@ const HALF_FLOAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const DETAIL: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 /// Pairs of places along the side of a cell, and points between the two of a pair: about a stem of a
 /// letter and the gap beside it.
-const PAIRS: f32 = 8.0;
+pub(crate) const PAIRS: u32 = 8;
 pub(crate) const APART: f32 = 2.0;
 /// Most texels of that along a side. In a larger group each stands for several cells of pairs.
 const TEXELS: u32 = 32;
@@ -677,7 +677,7 @@ impl Places {
     fn of(scale: f32, [_, _, width, height]: Area) -> Self {
         let every = every(scale);
         let in_sides = |length: f32| [width, height].map(|v| (v / length).ceil().max(1.0));
-        let cell = PAIRS * every;
+        let cell = float(PAIRS) * every;
         let [wide, high] = in_sides(cell * float(TEXELS));
         let cells = wide.max(high);
         Self {

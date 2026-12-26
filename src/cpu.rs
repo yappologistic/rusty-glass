@@ -17,7 +17,7 @@ use std::thread;
 use rune::compose::{CpuBackdrop, CpuEffectSite};
 
 use crate::colour::{self, Encoded};
-use crate::render::{APART, BLEED, Draw, MAX_PIECES, Shape, Style, every, float, pixels};
+use crate::render::{APART, BLEED, Draw, MAX_PIECES, PAIRS, Shape, Style, every, float, pixels};
 use crate::shape::{self, Body, Field};
 
 const WEIGHTS: Encoded = [0.2126, 0.7152, 0.0722];
@@ -60,9 +60,8 @@ const WORTH_A_THREAD: usize = 8192;
 /// The longest way that a shadow falls down, in points.
 const DROP: f32 = 8.0;
 
-/// Pairs of places across a cell in which detail is counted, what counts as plain and as full of words,
-/// and what that means for the shadow: the constants of these names in the shaders.
-const PAIRS: u32 = 8;
+/// What counts as plain and as full of words, and what that means for the shadow: the constants of
+/// these names in the shader.
 const PLAIN: f32 = 0.01;
 const BUSY: f32 = 0.09;
 const CALM: f32 = 0.45;
@@ -1022,6 +1021,36 @@ mod tests {
     use super::*;
     use crate::env::{Air, Env};
     use crate::material::Glass;
+
+    /// A number that both painters use stands in both, beside what it is for.
+    #[test]
+    fn the_shader_has_the_same_numbers() {
+        let shader = include_str!("glass.wgsl");
+        let there = |name: &str| -> f32 {
+            let mut found = shader.lines().filter_map(|line| {
+                let line = line.strip_prefix("const ")?.strip_prefix(name)?;
+                let (_, value) = line.strip_prefix(": ")?.split_once(" = ")?;
+                value.trim_end_matches([';', 'u']).parse().ok()
+            });
+            found.next().unwrap_or_else(|| panic!("no {name}"))
+        };
+        macro_rules! same {
+            ($($name:ident)*) => {
+                [$((stringify!($name), $name)),*]
+            };
+        }
+        let here =
+            same!(NEAR BESIDE GLOW_RADIUS PLAIN BUSY CALM CALM_FROST DEEP AMBER SQUEEZE SMOKE);
+        for (name, value) in here {
+            assert_eq!(value.to_bits(), there(name).to_bits(), "{name}");
+        }
+        for (name, value) in [
+            ("MAX", float(u32::try_from(MAX_PIECES).unwrap())),
+            ("PAIRS", float(PAIRS)),
+        ] {
+            assert_eq!(value.to_bits(), there(name).to_bits(), "{name}");
+        }
+    }
 
     /// `Look::extremes` looks at black and at white. No colour between them is worse: not the
     /// strongest red, which dark glass dims less than white.
