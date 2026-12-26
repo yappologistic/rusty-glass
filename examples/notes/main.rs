@@ -230,10 +230,10 @@ const FOOT: f32 = 112.0;
 fn list(app: &Notebook, scheme: &Scheme, width: f32) -> El {
     // Where the two pieces of glass have no room beside each other the button stands above.
     let narrow = width < 340.0;
-    let (line, beside, foot) = if narrow {
-        (col().items_end(), 40.0, FOOT + 64.0)
+    let (line, foot) = if narrow {
+        (col().items_end(), FOOT + 64.0)
     } else {
-        (row().items_center(), 104.0, FOOT)
+        (row().items_center(), FOOT)
     };
     let listed = app
         .notes
@@ -267,8 +267,9 @@ fn list(app: &Notebook, scheme: &Scheme, width: f32) -> El {
         .item("All")
         .item("Pinned")
         .item("Archive")
-        .item_width(((width - beside) / 3.0).min(84.0))
-        .on_choose(&mut group, |app: &mut Notebook, shown, _| app.shown = shown);
+        .item_width(84.0)
+        .on_choose(&mut group, |app: &mut Notebook, shown, _| app.shown = shown)
+        .shrink();
     let new = Fab::new(scheme, "new", &icons::EDIT, "New note")
         .on_press(|app: &mut Notebook, tx: &mut Tx| {
             app.write(Note::new("New note", "", 2, Vec::new()), tx);
