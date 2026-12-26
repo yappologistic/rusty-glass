@@ -300,6 +300,52 @@ fn the_shadow_is_faint_on_a_plain_page_and_deep_over_words() {
     }
 }
 
+/// Every pixel that a piece of this size covers in the middle of the window, with how far inside of
+/// its box it lies, in points.
+fn covered(picture: &Picture, [width, height, _]: [f32; 3]) -> Vec<(f32, [u8; 3])> {
+    let [left, top] = [(SIZE.0 - width) * 0.5, (SIZE.1 - height) * 0.5];
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a small piece"
+    )]
+    let [across, down] = [width, height].map(|v| v as u16);
+    let places = (0..down).flat_map(|y| (0..across).map(move |x| [x, y]));
+    places
+        .map(|place| {
+            let [x, y] = place.map(|v| f32::from(v) + 0.5);
+            let inside = x.min(y).min(width - x).min(height - y);
+            (inside, picture.at(left + x, top + y))
+        })
+        .collect()
+}
+
+/// How far apart the channels of a colour are.
+fn colourful([r, g, b]: [u8; 3]) -> u8 {
+    r.max(g).max(b) - r.min(g).min(b)
+}
+
+/// Apple's regular glass parts no colours, however hard the rim squeezes the page, and its clear
+/// glass does so faintly (from 4:26 on).
+#[test]
+fn only_clear_glass_parts_the_colours_and_faintly() {
+    let Some(mut rig) = rig(|state| over(state, BAR)) else {
+        return;
+    };
+    for round in [GREYS, GREYS + 1] {
+        for (tone, ink) in [light(), dark()] {
+            let picture = show(&mut rig, round, Glass::regular(tone, ink), 1.0);
+            let most = covered(&picture, BAR).into_iter();
+            let most = most.map(|(_, colour)| colourful(colour)).max();
+            assert!(most <= Some(3), "{most:?} on a page without colour");
+        }
+        let picture = show(&mut rig, round, Glass::clear(), 0.5);
+        let most = covered(&picture, BAR).into_iter();
+        let most = most.map(|(_, colour)| colourful(colour)).max();
+        assert!(most > Some(10) && most < Some(90), "{most:?}");
+    }
+}
+
 /// A shadow so faint over a way so long would show as rings, each one level darker than the next.
 #[test]
 fn a_shadow_fades_without_rings() {

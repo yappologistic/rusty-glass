@@ -17,7 +17,8 @@
 //!   of streaks that ended in a seam.
 //! - Where one pixel covers a long stretch of the picture, it shows the mean of nine samples along
 //!   it.
-//! - Red bends least, on clear glass only. Apple's regular glass has no fringe.
+//! - Red bends least, on clear glass only and faintly. Apple's regular glass has no fringe, so there
+//!   the nine samples weigh the same in every colour.
 //! - The sharp share under a symbol is read from the window itself, in all its pixels. The rim, and
 //!   glass that carries words, read the first step of the blur, which has half of them: small text
 //!   behind small text is easier to tell apart when it is softer.
@@ -584,7 +585,7 @@ fn beyond(shape: &Shape, style: Style, scale: f32) -> f32 {
     let depth = shoulder(half, shape.radii, style.liquid, scale);
     let pressed = shape.fx[2] / 0.16;
     let far = 2.4 + 0.6 * (style.liquid - 1.0).max(0.0) + pressed;
-    // The colours lie up to a tenth farther apart, and a pixel covers a stretch of the picture.
+    // The colours lie up to a fourteenth farther apart, and a pixel covers a stretch of the picture.
     1.2 * depth * far * style.liquid.min(1.0) * style.lens - 2.0 * half
 }
 

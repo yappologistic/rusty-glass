@@ -640,14 +640,18 @@ fn noise(p: vec2<f32>) -> f32 {
         let shift = shift_at(inside, m) * g.lens;
         // What this pixel covers of the picture, along the bend.
         let wide = abs(shift_at(inside + 0.5, m) - shift_at(max(inside - 0.5, 0.0), m)) * g.lens;
-        // Red bends least. In Apple's glass that shows on clear pieces only.
-        let fan = shift * mix(0.07, 0.10 * m.fx.w, liquid);
+        // Red bends least. In Apple's glass that shows on clear pieces only, and there faintly.
+        let fan = shift * mix(0.07, 0.05 * m.fx.w, liquid);
+        // Only what the colours are apart may part them. What a pixel covers it covers in each.
+        let foot = wide * 0.6;
+        let apart = fan / max(fan + foot, 1e-4);
         var sum = vec3(0.0);
         var all = vec3(0.0);
         for (var i = 0; i < 9; i++) {
             let t = (f32(i) - 4.0) / 4.0;
-            let w = vec3(max(0.0, 0.62 - t), 1.0 - 0.75 * abs(t), max(0.0, 0.62 + t));
-            let s = behind(p - f.n * (shift + t * (fan + wide * 0.6)), softness, fine);
+            let even = 1.0 - 0.75 * abs(t);
+            let w = mix(vec3(even), vec3(max(0.0, 0.62 - t), even, max(0.0, 0.62 + t)), apart);
+            let s = behind(p - f.n * (shift + t * (fan + foot)), softness, fine);
             sum += s.rgb * w;
             all += s.a * w;
         }
