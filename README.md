@@ -322,8 +322,8 @@ its numbers only with others from the same computer.
 
 - Pieces that can meet belong to one `Group`. Glass on glass has nothing left to show.
 - Send a piece away with `shown(false)` and keep writing it. One that is left out is gone at once.
-  Its room in the layout stays, as does that of a closed menu: `pin` it to a corner, or use
-  `absolute`, where that is in the way.
+  Its room in the layout stays: use `absolute` where that is in the way. A `Menu` takes no more room
+  than its button.
 - Do not fade, blur or rotate a parent of a group. Rune then paints that parent on a surface of its
   own, with nothing behind the glass.
 
@@ -334,7 +334,8 @@ its numbers only with others from the same computer.
 - The heights of components are Material's and do not grow with the text in them. Hand the text size
   of the system to Rune's `Cx::zoom`, which enlarges everything together. A narrow window has fewer
   points then. Bars, choices and a search bar become as narrow as their parent, and the tools of a
-  toolbar scroll. A slider keeps its `width`, and below 48 points for each choice nothing gives way.
+  toolbar scroll. A slider keeps its `width` unless it `fills`, and below 48 points for each choice
+  nothing gives way.
 - Light glass stays light and dark glass dark, unless a piece or a button is told to turn with the
   page, with `adapts`. It learns how bright the page is a frame or two late, so a new one first
   stands there in its own glass. Where the app knows the colour behind, `Glass::suited` chooses at

@@ -69,8 +69,8 @@ impl fmt::Debug for Switch {
 }
 
 impl Switch {
-    /// A switch named `label`, which is `on` or not. `key` tells it from the others in its group, or
-    /// on every solid page of the window.
+    /// A switch named `label`, which is `on` or not. `key` tells it from the other switches of its
+    /// group, or of the window where it is on no piece of glass.
     pub fn new(key: &str, label: impl Into<String>, on: bool) -> Self {
         Self {
             key: key.to_owned(),

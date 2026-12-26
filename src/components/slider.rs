@@ -204,7 +204,7 @@ impl Slider {
     /// parent, and it never gets shorter than 48 points.
     ///
     /// ```
-    /// use rune::{AlignContent, Color, El, row, text};
+    /// use rune::{Color, El, row, text};
     /// use rusty_glass::Stage;
     /// use rusty_glass::components::{Ground, Slider};
     /// use rusty_glass::material3::{Fill, Seed};
