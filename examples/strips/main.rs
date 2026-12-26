@@ -1,6 +1,9 @@
-//! Every motion of the crate, frame by frame at 60 frames a second, one sheet per motion.
+//! Every motion of the crate, frame by frame, one sheet per motion.
 //!
-//! `cargo run --example strips -- <directory> [motion] [ground] [scale]`
+//! `cargo run --example strips -- <directory> [motion] [ground] [scale] [frames a second]`
+//!
+//! At 60 frames a second unless told otherwise. Pointers come and go at the same moments at any
+//! rate, so sheets of two rates can be laid beside each other.
 //!
 //! It opens no window. Pointer events go through Rune as in an application and the springs run
 //! as they do on screen. Sheets are portable pixmaps, which most viewers open.
@@ -36,11 +39,15 @@ enum Motion {
     Bar,
     Panel,
     Turn,
+    Row,
+    Controls,
 }
 
 #[derive(Clone, Copy)]
 enum Event {
     Down(&'static str),
+    /// A held pointer goes to the middle of this one.
+    Over(&'static str),
     Up(&'static str),
     /// How much glass, seen at rest.
     Strength(f32),
@@ -59,7 +66,7 @@ struct Film {
     events: &'static [(u32, Event)],
 }
 
-use Event::{Down, Page, Strength, Up};
+use Event::{Down, Over, Page, Strength, Up};
 
 const TRANSPORT: (f32, f32) = (272.0 + MARGIN * 2.0, 96.0 + MARGIN * 2.0);
 const MENU: (f32, f32) = (196.0 + MARGIN * 2.0, 276.0 + MARGIN * 2.0);
@@ -70,6 +77,8 @@ const MATERIALS: (f32, f32) = (296.0 + MARGIN * 2.0, 164.0 + MARGIN * 2.0);
 const FAB: (f32, f32) = (152.0 + MARGIN * 2.0, 312.0 + MARGIN * 2.0);
 const BAR: (f32, f32) = (248.0 + MARGIN * 2.0, 120.0 + MARGIN * 2.0);
 const TURN: (f32, f32) = (296.0 + MARGIN * 2.0, 56.0 + MARGIN * 2.0);
+const ROW: (f32, f32) = (300.0 + MARGIN * 2.0, 56.0 + MARGIN * 2.0);
+const CONTROLS: (f32, f32) = (300.0 + MARGIN * 2.0, 128.0 + MARGIN * 2.0);
 const PANEL: (f32, f32) = (224.0 + MARGIN * 2.0, 217.0 + MARGIN * 2.0);
 
 /// A press on what opens the thing, and nothing after it.
@@ -100,7 +109,7 @@ const fn part(
     }
 }
 
-const FILMS: [Film; 19] = [
+const FILMS: [Film; 25] = [
     // Glass that turns with the page, on whatever ground the film was asked for at first.
     Film {
         name: "turn",
@@ -181,6 +190,79 @@ const FILMS: [Film; 19] = [
             (2, Up("pages/2")),
             (30, Down("pages/0")),
             (31, Up("pages/0")),
+        ],
+    },
+    // A hand that takes the marker along, over the end of the bar and back.
+    Film {
+        name: "pages-dragged",
+        motion: Motion::Pages,
+        out: true,
+        size: PAGES,
+        frames: 60,
+        columns: 6,
+        events: &[
+            (1, Down("pages/0")),
+            (6, Over("pages/1")),
+            (12, Over("pages/2")),
+            (18, Over("pages/3")),
+            (30, Over("pages/2")),
+            (38, Up("pages/2")),
+        ],
+    },
+    // The pointer leaves the button it pressed, comes back and lets go.
+    Film {
+        name: "press-left",
+        motion: Motion::Transport,
+        out: true,
+        size: TRANSPORT,
+        frames: 72,
+        columns: 8,
+        events: &[
+            (1, Down("back")),
+            (16, Over("next")),
+            (40, Over("back")),
+            (54, Up("back")),
+        ],
+    },
+    Film {
+        name: "row",
+        motion: Motion::Row,
+        out: false,
+        size: ROW,
+        frames: 60,
+        columns: 6,
+        events: &[(1, Down("second")), (24, Up("second"))],
+    },
+    Film {
+        name: "switch",
+        motion: Motion::Controls,
+        out: false,
+        size: CONTROLS,
+        frames: 48,
+        columns: 6,
+        events: &[(1, Down("switch")), (8, Up("switch"))],
+    },
+    Film {
+        name: "switch-off",
+        motion: Motion::Controls,
+        out: true,
+        size: CONTROLS,
+        frames: 48,
+        columns: 6,
+        events: &[(1, Down("switch")), (8, Up("switch"))],
+    },
+    Film {
+        name: "segments",
+        motion: Motion::Controls,
+        out: false,
+        size: CONTROLS,
+        frames: 60,
+        columns: 6,
+        events: &[
+            (1, Down("span/2")),
+            (6, Up("span/2")),
+            (12, Down("span/0")),
+            (18, Up("span/0")),
         ],
     },
     Film {
@@ -427,6 +509,8 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         Motion::Fab => parts::fab(state),
         Motion::Bar => parts::bar(state),
         Motion::Panel => parts::panel(state),
+        Motion::Row => parts::row(state),
+        Motion::Controls => parts::controls(state),
         Motion::Turn => {
             let other = if state.dark {
                 [0.97, 0.09]
@@ -476,7 +560,7 @@ fn shoot(
     film: &Film,
     ground: Ground,
     dark: bool,
-    scale: f32,
+    (scale, rate): (f32, u32),
 ) -> Result<(usize, usize, Vec<u8>), String> {
     let app = App::new(AppSpec::<State> {
         ..AppSpec::new("strips", film.size, State::default, view)
@@ -494,21 +578,25 @@ fn shoot(
         state.motion = motion;
         state.out = out;
     });
+    let pace = 1.0 / f64::from(rate);
     for _ in 0..3 {
-        stepper.step_frame()?;
+        stepper.step_by(pace)?;
     }
     let mut sheet = Vec::new();
     let (mut width, mut height) = (0, 0);
-    let rows = (film.frames as usize).div_ceil(film.columns);
-    for frame in 0..film.frames {
+    // Events are written in frames of a sixtieth of a second.
+    let moment = |at: u32| (at * rate).div_ceil(60);
+    let frames = moment(film.frames);
+    let rows = (frames as usize).div_ceil(film.columns);
+    for frame in 0..frames {
         for (at, event) in film.events {
-            if *at != frame {
+            if moment(*at) != frame {
                 continue;
             }
             if let Page(v) = *event {
                 stepper.update(|state, _| state.ground = Ground::Plain(v));
             }
-            let (Down(key) | Up(key)) = event else {
+            let (Down(key) | Over(key) | Up(key)) = event else {
                 if let Strength(strength) = *event {
                     stepper.update(|state, _| state.strength = strength);
                     stepper.step_frame()?;
@@ -526,10 +614,11 @@ fn shoot(
                     runtime.pointer_move(x, y);
                     runtime.pointer_down(x, y);
                 }
+                Over(_) => runtime.pointer_move(x, y),
                 Up(_) | Strength(_) | Page(_) => runtime.pointer_up(x, y),
             }
         }
-        stepper.step_frame()?;
+        stepper.step_by(pace)?;
         let picture = stepper.read_rgba_buffer()?;
         (width, height) = (picture.width as usize, picture.height as usize);
         sheet.resize(width * film.columns * height * rows * 3, 0_u8);
@@ -558,6 +647,8 @@ fn main() -> io::Result<()> {
     };
     let (motion, ground) = (arguments.next(), arguments.next());
     let scale = arguments.next().and_then(|v| v.parse().ok()).unwrap_or(1.0);
+    let rate = arguments.next().and_then(|v| v.parse().ok());
+    let rate = rate.unwrap_or(60_u32).max(1);
     fs::create_dir_all(&folder)?;
     for film in &FILMS {
         if motion
@@ -571,7 +662,7 @@ fn main() -> io::Result<()> {
                 continue;
             }
             let (width, height, sheet) =
-                shoot(film, surface, dark, scale).map_err(io::Error::other)?;
+                shoot(film, surface, dark, (scale, rate)).map_err(io::Error::other)?;
             let path = Path::new(&folder).join(format!("{}-{name}.ppm", film.name));
             let mut file = io::BufWriter::new(fs::File::create(path)?);
             write!(file, "P6\n{width} {height}\n255\n")?;
