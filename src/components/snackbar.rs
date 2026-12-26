@@ -10,9 +10,10 @@ use crate::Group;
 use crate::material3::{Fill, Role, Scheme, type_scale};
 use crate::piece::length;
 
-/// `Snackbar.kt`: `HorizontalSpacing`, `HorizontalSpacingButtonSide` and `SnackbarVerticalPadding`.
+/// `Snackbar.kt`: `HorizontalSpacing`, `HorizontalSpacingButtonSide`, of which the target of the
+/// button has 4, and `SnackbarVerticalPadding`.
 const START: f32 = 16.0;
-const END: f32 = 8.0;
+const END: f32 = 4.0;
 const ABOVE: f32 = 14.0;
 
 /// A message about what just happened, with one answer at most (`SnackbarTokens.kt`): it comes out
@@ -141,10 +142,11 @@ impl<'a> Snackbar<'a> {
             piece = piece.behind(parent);
         }
         let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
-        let ends = if self.action.is_some() || self.dismiss.is_some() {
-            END
-        } else {
-            START
+        let ends = match (&self.action, &self.dismiss) {
+            // The cross stands in the middle of the round end.
+            (_, Some(_)) => 0.0,
+            (Some(_), None) => END,
+            (None, None) => START,
         };
         let content = rune::row()
             .w_full()

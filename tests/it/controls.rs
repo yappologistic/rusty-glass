@@ -854,6 +854,29 @@ fn a_slider_and_a_switch_that_cannot_be_used_have_no_colour() {
     }
 }
 
+/// `SnackbarTokens` leaves nothing beside the target of the cross, so it stands where the round end
+/// has its middle.
+#[test]
+fn the_cross_of_a_message_is_in_the_middle_of_its_round_end() {
+    let view = |state: &State| {
+        let scheme = scheme(state);
+        let mut group = state.glass.group("message");
+        let message = Snackbar::new(&scheme, "message", "Moved", true)
+            .dismiss("Dismiss", |_: &mut State| {})
+            .el(&mut group);
+        page(group.el(rune::row().child(message)))
+    };
+    let Some(mut rig) = rig(view, |_| {}) else {
+        return;
+    };
+    rig.settle();
+    let mut all = rig.stepper.runtime().elements().into_iter();
+    let [x, _, w, h] = all.find(|el| el.path.ends_with("/message")).unwrap().rect;
+    let [cx, _, cw, _] = rect(&rig, "button", "Dismiss");
+    let left = x + w - (cx + cw * 0.5);
+    assert!((left - h * 0.5).abs() < 0.6, "{left} from the end of {h}");
+}
+
 /// A line that is in force and cannot be chosen is fainter than one that can, words and fill.
 #[test]
 fn a_line_in_force_that_cannot_be_chosen_is_faint() {
