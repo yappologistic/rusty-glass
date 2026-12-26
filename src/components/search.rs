@@ -108,7 +108,8 @@ impl<'a> SearchBar<'a> {
         }
     }
 
-    /// How wide it is, in points: 360 without this. Material goes to 720.
+    /// How wide it is, in points: 360 without this. Material goes to 720. It is never so narrow that
+    /// its buttons leave less than [`TARGET`](super::TARGET) for the words.
     #[must_use]
     pub fn width(mut self, points: f32) -> Self {
         self.width = length(points);
@@ -169,9 +170,17 @@ impl<'a> SearchBar<'a> {
     pub fn el(self, group: &mut Group) -> El {
         let glass = self.scheme.glass();
         let stage = group.stage().clone();
+        // Also the button that is only there while there are words: the bar keeps its width when it
+        // comes, and the caret its field.
+        let button = |button: &IconButton<'_>| button.across().max(TARGET);
+        let first = self.leading.as_ref().map_or(TARGET, button);
+        let clear = self.clear.as_ref().map_or(0.0, |_| TARGET);
+        let last = self.trailing.as_ref().map_or(0.0, button);
+        let least = BESIDE + first + BESIDE + TARGET + clear + last + END;
+        let width = self.width.max(least);
         // Focus finds it by this in the whole window.
         let field_key = group.scoped(&format!("{}/words", self.key));
-        let piece = (group.piece(&self.key, glass).pill()).size(self.width, HEIGHT);
+        let piece = (group.piece(&self.key, glass).pill()).size(width, HEIGHT);
         let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
         let mut field = rune::text_input(self.words, type_scale::BODY_LARGE)
             .key(&*field_key)
@@ -224,7 +233,7 @@ impl<'a> SearchBar<'a> {
             END
         };
         let content = rune::row()
-            .size(self.width, HEIGHT)
+            .size(width, HEIGHT)
             .items_center()
             .pl(BESIDE)
             .pr(end)
