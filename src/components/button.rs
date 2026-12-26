@@ -451,7 +451,7 @@ macro_rules! common {
                 self
             }
 
-            /// What a press does. Any handler that [`El::on_press`] takes.
+            /// What a press does. Any handler that [`El::on_press`](rune::El::on_press) takes.
             #[must_use]
             pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
                 self.common.press = Some(handler.into_tx_handler());

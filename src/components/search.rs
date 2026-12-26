@@ -37,9 +37,9 @@ type Wire = Box<dyn FnOnce(El, String) -> (El, TxHandler, TxHandler)>;
 /// A search bar that floats over what it searches (`SearchBarTokens.kt`): one line to type in on a
 /// pill of glass, a sign before it, and a button that empties it while there is something to empty.
 ///
-/// The words live in a [`TextEdit`] of the app, which has the caret, the selection and the history.
-/// What they find is the app's to show. A bar is 56 high, as a floating button is, so the two can
-/// stand side by side.
+/// The words live in a [`TextEdit`](rune::TextEdit) of the app, which has the caret, the selection
+/// and the history. What they find is the app's to show. A bar is 56 high, as a floating button is,
+/// so the two can stand side by side.
 ///
 /// It has no ring for the keyboard: the caret is there, as in every field of Material.
 ///

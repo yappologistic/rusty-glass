@@ -228,7 +228,9 @@ impl<'a> NavigationBar<'a> {
         }
     }
 
-    /// How wide each place is, in points: 80 without this.
+    /// How wide each place is, in points: 80 without this, and [`TARGET`](super::TARGET) at least.
+    /// The bar does not shrink by itself. Four places want 328 points, which a narrow window with
+    /// large text may not have: `((cx.window_width() - 40.0) / 4.0).min(80.0)` fits.
     #[must_use]
     pub fn item_width(mut self, points: f32) -> Self {
         self.item_width = length(points).max(super::TARGET);
@@ -236,7 +238,8 @@ impl<'a> NavigationBar<'a> {
     }
 
     /// Whether the first place is at the right, whatever is around the bar. Without this it is where
-    /// the [`El::dir`] that the bar is laid out in begins, as with everything else in this module.
+    /// the [`El::dir`](rune::El::dir) that the bar is laid out in begins, as with everything else in
+    /// this module.
     #[must_use]
     pub fn right_to_left(mut self, backward: bool) -> Self {
         self.direction = Some(direction(backward));

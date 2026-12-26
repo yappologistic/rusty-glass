@@ -104,7 +104,8 @@ impl<'a> Segments<'a> {
         self
     }
 
-    /// How wide each choice is, in points: 96 without this.
+    /// How wide each choice is, in points: 96 without this, and [`TARGET`](super::TARGET) at least.
+    /// The group does not shrink by itself: divide what a narrow window has among the choices.
     #[must_use]
     pub fn item_width(mut self, points: f32) -> Self {
         self.item_width = length(points).max(TARGET);
@@ -112,8 +113,8 @@ impl<'a> Segments<'a> {
     }
 
     /// Whether the first choice is at the right, whatever is around the group. Without this it is
-    /// where the [`El::dir`] that the group is laid out in begins, as with everything else in this
-    /// module.
+    /// where the [`El::dir`](rune::El::dir) that the group is laid out in begins, as with everything
+    /// else in this module.
     #[must_use]
     pub fn right_to_left(mut self, backward: bool) -> Self {
         self.direction = Some(direction(backward));

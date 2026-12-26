@@ -133,7 +133,9 @@ from:
 | `cargo run --example notes` | a whole small app: two panes, a menu, a message, settings |
 | `cargo run --example gallery` | every component in one window, with all kinds of glass |
 
-An app draws a picture of itself, without a window, when it is started with `-- --snap app.png`.
+An app draws a picture of itself, without a window, when it is started with `-- --snap app.png`. Add
+`--theme dark`, `--size 412x860`, `--text-scale 1.6` or `--prefer increase-contrast` to see it as
+others will.
 
 Glass takes some arithmetic in every frame. If your debug builds stutter, let Cargo optimise your
 dependencies. They are compiled only once:
@@ -174,7 +176,8 @@ Google say.
 </p>
 
 Material 3 decides sizes, icons, type and colour roles. Glass takes the place of the container, with
-its press, its light and its shadow. What lies on glass is solid or a film of ink, so there is never glass on glass.
+its press, its light and its shadow. What lies on glass is solid or a film of ink, so there is never
+glass on glass.
 
 | Component | For |
 |---|---|
@@ -192,35 +195,9 @@ its press, its light and its shadow. What lies on glass is solid or a film of in
 | `Progress` | how far work is, or that it goes on, as a bar or a ring, on glass or a solid page |
 | `tooltip` | the name of a button that has only a symbol |
 
-A toolbar whose button parts from it while nothing is selected:
-
-```rust
-use rune::{El, Icon, row};
-use rusty_glass::Stage;
-use rusty_glass::components::{Fab, IconButton, Toolbar};
-use rusty_glass::material3::Scheme;
-
-static BOLD: Icon = Icon { name: "bold", view: 24.0, body: "<path d='M6 4h8v16H6z'/>" };
-static ADD: Icon = Icon { name: "add", view: 24.0, body: "<path d='M11 4h2v16h-2z'/>" };
-
-struct Editor { glass: Stage, scheme: Scheme, bold: bool, selecting: bool }
-
-fn tools(editor: &Editor) -> El {
-    let mut group = editor.glass.group("tools");
-    let bold = IconButton::new(&editor.scheme, "bold", &BOLD, "Bold")
-        .checked(editor.bold)
-        .on_press(|editor: &mut Editor| editor.bold = !editor.bold);
-    let add = Fab::new(&editor.scheme, "add", &ADD, "Add").on_press(|_: &mut Editor| {});
-    let bar = Toolbar::new(&editor.scheme, "bar", "Format")
-        .item(bold)
-        .action(add, !editor.selecting)
-        .el(&mut group);
-    group.el(row().child(bar))
-}
-```
-
-The app keeps what is chosen, open or shown, and the component draws it. For anything that is not in
-the table, `Group::piece` makes glass of any size with your own content.
+The app keeps what is chosen, open or shown, and the component draws it. The documentation of each
+has an example. For anything that is not in the table, `Group::piece` makes glass of any size with
+your own content.
 
 ## Materials
 
@@ -343,6 +320,8 @@ its numbers only with others from the same computer.
 
 - Pieces that can meet belong to one `Group`. Glass on glass has nothing left to show.
 - Send a piece away with `shown(false)` and keep writing it. One that is left out is gone at once.
+  Its room in the layout stays, as does that of a closed menu: `pin` it to a corner, or use
+  `absolute`, where that is in the way.
 - Do not fade, blur or rotate a parent of a group. Rune then paints that parent on a surface of its
   own, with nothing behind the glass.
 
@@ -351,7 +330,8 @@ its numbers only with others from the same computer.
 - Glass and what stands on it move together, one frame after the input that moves them.
 - A group shows at most 16 pieces as glass. Any more are painted opaque.
 - The heights of components are Material's and do not grow with the text in them. Hand the text size
-  of the system to Rune's `Cx::zoom`, which enlarges everything together.
+  of the system to Rune's `Cx::zoom`, which enlarges everything together. A narrow window has fewer
+  points then, and bars and choices do not shrink by themselves: `item_width` makes them fit.
 - Light glass stays light and dark glass dark, unless a piece or a button is told to turn with the
   page, with `adapts`. It learns how bright the page is a frame or two late, so a new one first
   stands there in its own glass. Where the app knows the colour behind, `Glass::suited` chooses at

@@ -15,7 +15,7 @@ what floats and what does not.
 |---|---|---|
 | the page and its panes | Material | `Scheme::surface` and the surface containers |
 | cards, lists, text, pictures | Material | the roles of the scheme, `shape`, `type_scale` |
-| a page of settings, a dialog | Material | `Elevation` and `state::SCRIM`; controls on `Ground::solid` |
+| a page of settings, a dialog | Material | `Elevation` and `state::SCRIM`; controls on `Ground::solid`, as in `settings` of `examples/notes` |
 | navigation that floats | glass | `NavigationBar`, `NavigationRail`, `Segments` |
 | actions for what is on screen | glass | `Toolbar`, `Button`, `IconButton` |
 | the main action | glass, in the accent | `Fab`, or `Role::Primary` |
@@ -50,7 +50,8 @@ nothing is ever behind, glass has nothing to do, and a surface of Material is th
   it](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass), and there
   is nothing sharp left to bend. Controls on glass are solid here, or a film of ink that lets the one
   glass through.
-- **No clear glass over a page.** `Glass::clear` is for symbols over photos and video.
+- **No clear glass over a page.** `Glass::clear` is for symbols over photos and video. Words over a
+  picture stand on `Glass::regular`.
 - **No `state::layer` on glass** to show a hover. It is made for Material's opaque surfaces and takes
   contrast from words on glass. `Env::film` is the same layer with as much of the tone of the glass in
   it as the words need. For a choice, which has to be seen at once, `Env::chosen` is solid.

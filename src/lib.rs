@@ -63,11 +63,14 @@
 //! | a piece with nothing behind it | the page has to stand before the group in the view |
 //! | one that forms in place, not out of its button | the key in `behind` has to be that of a piece in the same group |
 //! | one that vanishes at once | keep it in the view, and send it away with `shown(false)` |
+//! | a gap, or neighbours out of the middle | a piece that is away and a menu that is closed keep their room: `pin` or `absolute` |
 //! | pieces that do not join | they belong to one [`Group`], and near each other |
 //! | glass that stays solid | [`Env::strength`], or the person asked for less transparency or more contrast |
 //! | motion that stutters in a debug build | `opt-level = 2` for `[profile.dev.package."*"]` in `Cargo.toml` |
 //!
-//! Start the app with `-- --snap picture.png` to have it draw one frame into a file.
+//! Start the app with `-- --snap picture.png` to have it draw one frame into a file. Rune's
+//! `--size 412x860`, `--theme dark`, `--text-scale 1.6` and
+//! `--prefer increase-contrast,reduce-transparency,reduce-motion` show it as others have it.
 //!
 //! # Where to look
 //!

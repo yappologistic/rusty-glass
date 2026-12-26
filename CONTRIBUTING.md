@@ -50,6 +50,9 @@ Look at what you draw. Only the first of these opens a window:
 | `cargo run --example notes -- --snap <file.png> --scene <name> --scale 2` | the same of a whole app |
 | `scripts/pictures.sh` | all pictures of the README, drawn anew into `assets/` |
 
+`--size 412x860`, `--theme dark`, `--text-scale 1.6` and `--prefer` with `increase-contrast`,
+`reduce-transparency` or `reduce-motion` go with `--snap`. Look at a change in all of them.
+
 Pictures in `assets/` are made by that script and never by hand, so that one command brings them up
 to date. `scripts/pictures.sh hero` draws one alone. The script needs `cwebp`, from libwebp. All
 that is in them is computed in `examples/`. Keep it that way: nothing in this repository may need

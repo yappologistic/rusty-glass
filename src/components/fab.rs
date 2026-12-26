@@ -176,14 +176,15 @@ impl<'a> Fab<'a> {
         self
     }
 
-    /// Whether it is there. When it changes the button comes or goes on its own.
+    /// Whether it is there. When it changes the button comes or goes on its own. Its room stays: see
+    /// [`Piece::shown`](crate::Piece::shown).
     #[must_use]
     pub fn shown(mut self, shown: bool) -> Self {
         self.shown = shown;
         self
     }
 
-    /// What a press does. Any handler that [`El::on_press`] takes.
+    /// What a press does. Any handler that [`El::on_press`](rune::El::on_press) takes.
     #[must_use]
     pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.press = Some(handler.into_tx_handler());

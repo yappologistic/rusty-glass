@@ -248,7 +248,8 @@ impl Piece<'_> {
     }
 
     /// Whether the piece is there. When it changes the piece comes or goes on its own. Keep
-    /// writing a piece that is away, or it cannot leave.
+    /// writing a piece that is away, or it cannot leave. Its room in the layout stays, so that
+    /// nothing jumps: where the others should close up, lay it over them with `absolute`.
     #[must_use]
     pub fn shown(mut self, shown: bool) -> Self {
         self.spec.shown = shown;
@@ -321,7 +322,7 @@ impl Piece<'_> {
     }
 
     /// The piece is a button: it answers hover, press and keyboard focus. The handler is any that
-    /// [`El::on_press`] takes.
+    /// [`El::on_press`](rune::El::on_press) takes.
     #[must_use]
     pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.press = Some(handler.into_tx_handler());

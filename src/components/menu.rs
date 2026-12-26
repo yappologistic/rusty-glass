@@ -190,7 +190,8 @@ static CHECK: Icon = Icon {
 /// It takes the keyboard while it is open: the arrow keys go from line to line, letters jump, and
 /// Escape or a press beside it calls [`on_dismiss`](Self::on_dismiss). Keep it in the view while it
 /// is closed, or it cannot go back. The element is as large as with the menu open, with the button
-/// at its top and the menu under it.
+/// at its top and the menu under it. So give it a corner of its own with `pin` or `absolute`: beside
+/// others in a row it would push them aside.
 ///
 /// Lines are 48 high and not Material's 44, so that each is a full target, and their hints are in
 /// `label_medium` and not in `label_small`, which is thin for words on glass.
