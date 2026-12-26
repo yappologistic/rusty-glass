@@ -74,7 +74,15 @@ impl<'a> Places<'a> {
             .size(width, height)
             .radius(radius + AROUND);
         let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
-        let (fill, ink) = ground.chosen(Role::SecondaryContainer);
+        // `ItemActiveIndicatorColor` is the container of the secondary accent. In the dark that is a
+        // deep tone for an opaque bar. Glass over a bright page is lighter, and there the container
+        // had to be a middle grey. The accent itself is what the other choices on glass have.
+        let role = if self.scheme.dark {
+            Role::Secondary
+        } else {
+            Role::SecondaryContainer
+        };
+        let (fill, ink) = ground.chosen(role);
         let selected = self.selected.filter(|index| *index < count);
         let mut marks = Selection::new(&stage, &self.key, selected, ground.ink())
             .known_as(known)

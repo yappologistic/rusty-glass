@@ -706,15 +706,12 @@ fn a_place_answers_the_pointer_before_it_is_pressed() {
                 (x + 10.0, y + h * 0.5)
             };
             let (home, search) = (spot(&rig, "Home"), spot(&rig, "Search"));
-            // Over the one that is chosen nothing changes.
-            for (over, answers) in [(home, false), (search, true)] {
+            // The one that is chosen answers as well as the others.
+            for over in [home, search] {
                 rig.stepper.runtime_mut().pointer_move(over.0, over.1);
                 rig.frames(30);
                 let picture = rig.picture();
-                assert_eq!(
-                    picture.at(over.0, over.1) != before.at(over.0, over.1),
-                    answers
-                );
+                assert_ne!(picture.at(over.0, over.1), before.at(over.0, over.1));
             }
             // The icon is a square of the ink, and is still read.
             let picture = rig.picture();
@@ -783,6 +780,79 @@ fn a_message_is_in_strong_ink() {
             assert!(action > 5.0 && action < words - 1.0, "{action}");
         }
     }
+}
+
+/// A navigation bar and connected buttons, dark in an odd `round`.
+fn choices(state: &State) -> El {
+    let scheme = scheme(state);
+    let mut group = state.glass.group("choices");
+    let bar = NavigationBar::new(&scheme, "bar", "Places", state.page)
+        .item(&SIGN, &SIGN, "Home")
+        .item(&SIGN, &SIGN, "Search")
+        .item(&SIGN, &SIGN, "You")
+        .on_choose(&mut group, |state: &mut State, page, _| state.page = page);
+    let spans = Segments::new(&scheme, "span", "Span", state.page)
+        .item("Day")
+        .item("Week")
+        .item("Month")
+        .on_choose(&mut group, |state: &mut State, page, _| state.page = page);
+    page(group.el(rune::col().gap(20.0).items_start().child(bar).child(spans)))
+}
+
+/// Everything that can be pressed answers the pointer before that, also what is chosen already. The
+/// layer covers the whole marker, leaves with the pointer, and goes on to where the marker goes.
+#[test]
+fn what_is_chosen_answers_the_pointer_too() {
+    for round in 0..2 {
+        let Some(mut rig) = rig(choices, |state| state.round = round) else {
+            return;
+        };
+        for (role, names) in [
+            ("tab", ["Home", "Search", "You"]),
+            ("radio", ["Day", "Week", "Month"]),
+        ] {
+            for (index, name) in names.into_iter().enumerate() {
+                rig.stepper.update(move |state, _| state.page = index);
+                rig.stepper.runtime_mut().pointer_move(700.0, 700.0);
+                rig.settle();
+                rig.frames(30);
+                let rest = rig.picture();
+                let [x, y, w, h] = rect(&rig, role, name);
+                rig.stepper
+                    .runtime_mut()
+                    .pointer_move(x + w * 0.5, y + h * 0.5);
+                rig.frames(30);
+                let over = rig.picture();
+                // Inside the marker, beside what stands on it, at both of its ends.
+                for along in [0.12, 0.88] {
+                    let at = (x + w * along, y + h * 0.5);
+                    let seen = contrast(rest.colour(at.0, at.1), over.colour(at.0, at.1));
+                    assert!(
+                        (1.05..1.5).contains(&seen),
+                        "{round} {name} at {along}: {seen}"
+                    );
+                }
+                rig.stepper.runtime_mut().pointer_move(700.0, 700.0);
+                rig.frames(30);
+                assert!(rig.picture() == rest, "{round} {name} does not go back");
+            }
+        }
+    }
+}
+
+/// In the dark, where Material's container is too deep to be seen on glass, a place that is chosen
+/// has the colour of every other choice, and not one of its own.
+#[test]
+fn a_place_in_the_dark_is_marked_as_other_choices_are() {
+    let Some(mut rig) = rig(choices, |state| state.round = 1) else {
+        return;
+    };
+    let picture = rig.picture();
+    let marks = [("tab", "Home"), ("radio", "Day")].map(|(role, name)| {
+        let [x, y, w, h] = rect(&rig, role, name);
+        picture.at(x + w * 0.12, y + h * 0.5)
+    });
+    assert_eq!(marks[0], marks[1]);
 }
 
 /// The ground of a piece must not be translucent under words, whatever is asked of it.

@@ -5,6 +5,7 @@ use std::fmt;
 
 use rune::{Color, El, HasPopup, Icon, IntoPressHandler, TextStyle, TxHandler};
 
+use super::ground::coloured;
 use super::{Ground, RING, reach};
 use crate::Group;
 use crate::group::Piece;
@@ -190,13 +191,12 @@ impl<'a> Common<'a> {
     fn piece<'g>(&self, group: &'g mut Group, words: bool) -> Piece<'g> {
         let role = self.role(Role::Primary);
         let glass = self.glass.unwrap_or_else(|| {
-            let fill = self.scheme.fill(role);
             // Thin glass has more of the colours behind it than of its own. A colour says the same
             // under a symbol as under words, so there is as much of it.
             match (role, words) {
-                (Role::Surface, true) => fill.glass(),
-                (Role::Surface, false) => fill.glass_icon(),
-                _ => fill.glass().prominent(),
+                (Role::Surface, true) => self.scheme.glass(),
+                (Role::Surface, false) => self.scheme.glass_icon(),
+                _ => coloured(self.scheme, role),
             }
         });
         let mut piece = group

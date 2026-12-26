@@ -8,7 +8,7 @@ use rusty_glass::components::{
 use rusty_glass::material3::{Role, Scheme, type_scale};
 use rusty_glass::{Glass, Group};
 
-use crate::{SEEDS, State, icons};
+use crate::{Page, SEEDS, State, icons};
 
 const PLACES: [(&rune::Icon, &rune::Icon, &str); 4] = [
     (&icons::HOME_LINE, &icons::HOME, "Home"),
@@ -162,14 +162,20 @@ pub(crate) fn tools(state: &State, scheme: &Scheme) -> El {
     let volume = Slider::new("volume", "Volume", state.volume)
         .width(168.0)
         .on_change(|state: &mut State, volume, _| state.volume = volume);
-    let add = Fab::new(scheme, "add", &icons::PLUS, "Add").on_press(|state: &mut State| {
-        state.told = !state.told;
-    });
-    let bar = Toolbar::new(scheme, "tools", "Song")
+    let add = Fab::new(scheme, "add", &icons::LIST_ADD, "Add to the queue").on_press(
+        |state: &mut State| {
+            state.told = !state.told;
+        },
+    );
+    let mut bar = Toolbar::new(scheme, "tools", "Song")
         .item(like)
         .item(rate)
-        .item(queue)
-        .item(album)
+        .item(queue);
+    // At the head of a page there is nothing that cannot be used.
+    if state.page != Page::Banner {
+        bar = bar.item(album);
+    }
+    let bar = bar
         .child(|ground| {
             rune::row()
                 .items_center()
@@ -267,17 +273,18 @@ fn appearance(state: &State, scheme: &Scheme, group: &mut Group) -> El {
                     ),
             )
     });
+    // What is seen of them is smaller than their targets, and begins and ends where the lines do.
     let seeds = rune::row()
         .w_full()
+        .px(16.0)
         .justify_between()
         .role("radiogroup")
         .label("Seed")
         .focus_group()
         .children(seeds);
-    let content = rune::col()
+    let lines = rune::col()
         .w_full()
         .px(24.0)
-        .py(16.0)
         .child(
             rune::row().h(40.0).items_center().child(
                 rune::text("Appearance")
@@ -287,8 +294,8 @@ fn appearance(state: &State, scheme: &Scheme, group: &mut Group) -> El {
         )
         .child(line("Dark theme", dark.on(&ground)))
         .child(line("Less motion", still.on(&ground)))
-        .child(line("Glass", amount.on(&ground)))
-        .child(seeds);
+        .child(line("Glass", amount.on(&ground)));
+    let content = rune::col().w_full().py(16.0).child(lines).child(seeds);
     let panel = piece.child(content).el();
     if !state.panel {
         return panel;

@@ -18,6 +18,7 @@ use std::rc::{Rc, Weak};
 
 use rune::{Color, Direction, Drag, El, Live, Orientation, Phase, Tx};
 
+use crate::components::Ground;
 use crate::env::Env;
 use crate::group::opposite;
 use crate::motion::{self, LEAD, TRAIL, Value};
@@ -201,8 +202,8 @@ impl Selection {
     /// Colour under a choice that the pointer is over, in the shape of the marker: an answer before
     /// the press, as [`material3::state`](crate::material3::state) describes it. It has to be
     /// opaque. [`Env::fill`](crate::Env::fill) with the share
-    /// [`HOVER`](crate::material3::state::HOVER) gives it. The marked choice has the marker and
-    /// shows nothing more, and a finger does not hover.
+    /// [`HOVER`](crate::material3::state::HOVER) gives it. On the marked choice the marker answers
+    /// with a layer of its own ink. A finger does not hover.
     #[must_use]
     pub fn hover(mut self, fill: Color) -> Self {
         self.hover = Some(fill);
@@ -297,6 +298,9 @@ impl Selection {
                 .iter()
                 .map(|c| place(c).child((c.make)(&self.ink))),
         );
+        // The marker lies over that, and has a layer of its own while the pointer is on its choice.
+        let [answer, _] = Ground::answers((self.fill, self.on_fill));
+        let marked = self.hover.and(self.selected).map(hovers);
         let marker = |way: &WayLives| {
             let covered = line()
                 .absolute(0.0, 0.0)
@@ -317,9 +321,23 @@ impl Selection {
                 .fill(self.fill)
                 // While it stretches a pill stays one.
                 .clip_rounded(self.radius.unwrap_or(ROUND))
-                .inert()
                 .a11y_hidden()
-                .child(covered)
+                // Not inert, or it would not hover either. The choices lie on top of it and take
+                // the presses.
+                .children(marked.clone().map(|group| {
+                    // The marker has no size in the layout. This is larger than it ever gets.
+                    line()
+                        .absolute(0.0, 0.0)
+                        .hover_group_shared(group)
+                        .hover_group_pointer()
+                        .child(
+                            rune::el()
+                                .size(total.max(thickness), total.max(thickness))
+                                .fill(Color::TRANSPARENT)
+                                .group_fill(answer),
+                        )
+                }))
+                .child(covered.inert())
         };
         let follows = self.follows && axis == Axis::X;
         let marker = if follows {
@@ -457,7 +475,6 @@ pub(crate) fn either([width, height]: [f32; 2], [forward, backward]: [El; 2]) ->
         .absolute(-SLACK, 0.0)
         .size(wide, height)
         .clip_x()
-        .inert()
         .a11y_hidden()
         .child(
             rune::row()

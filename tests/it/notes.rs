@@ -103,8 +103,8 @@ impl Model {
         let titles = [
             "Weekend in the hills",
             "Colours for the kitchen",
-            "Groceries",
             "Poster for the summer party",
+            "Groceries",
             "Books to give back",
         ];
         let note = |(index, title): (usize, &str)| Note {

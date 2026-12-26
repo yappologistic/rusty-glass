@@ -165,26 +165,34 @@ impl<'a> Ground<'a> {
     /// On a page the two are the scheme's own. On glass they may be another tone of the same colour,
     /// because Material tells what is chosen from what is not by a quieter ink on the rest, and
     /// glass has no room for a quieter ink. So the ink here has 7 to 1 where the fill leaves room
-    /// for it, and a dark surface is lighter than its glass over any backdrop, or it
-    /// would be a hole in it.
+    /// for it, and is never weaker than that of the glass would be. A dark surface is lighter than
+    /// its glass over any backdrop, or it would be a hole in it. A light one is darker than the tone
+    /// of its glass: Material's `secondary_container` has the lightness of the glass, and would be
+    /// gone where the glass is solid.
     pub fn chosen(&self, role: Role) -> (Color, Color) {
         if self.env.increased_contrast {
             let look = self.look();
             return (colour::decode(look.ink), colour::decode(look.tone));
         }
         let Fill { mut color, ink } = self.scheme.fill(role);
-        let mut wanted = BODY_CONTRAST;
-        if self.page.is_none() {
-            wanted = STRONG;
-            let look = self.look();
-            if look.side() < 0.5 {
+        let glass = self.page.is_none().then(|| self.look());
+        if let Some(look) = &glass {
+            let apart = |light: f32, dark: f32| light + 0.05 >= (dark + 0.05) * RAISED;
+            color = if look.side() < 0.5 {
                 let [_, lightest] = look.extremes().map(colour::luminance);
-                let raised =
-                    |under: Encoded| colour::luminance(under) + 0.05 >= (lightest + 0.05) * RAISED;
-                color = shade(color, Hct::of(color).tone.max(DEEPEST), raised);
-            }
+                move_to(color, DEEPEST, |under| {
+                    apart(colour::luminance(under), lightest)
+                })
+            } else {
+                let tone = colour::luminance(look.tone);
+                move_to(color, 0.0, |under| apart(tone, colour::luminance(under)))
+            };
         }
         let under = colour::encode(color);
+        // What is chosen is never quieter than its neighbours, which have the ink of the glass.
+        let wanted = glass.map_or(BODY_CONTRAST, |look| {
+            colour::contrast(under, look.ink).max(STRONG)
+        });
         let pole = colour::decode(colour::pole(under));
         let ink = shade(ink, Hct::of(pole).tone, |ink| {
             colour::contrast(under, ink) >= wanted
@@ -268,7 +276,7 @@ impl Ground<'_> {
 
     /// A `fill` under the pointer and pressed: Material's state layers of the `ink` on it. Where
     /// they would leave the ink less than 4.5 to 1 they are of its opposite, black or white.
-    pub(super) fn answers((fill, ink): (Color, Color)) -> [Color; 2] {
+    pub(crate) fn answers((fill, ink): (Color, Color)) -> [Color; 2] {
         let layers = |of: Color| [state::HOVER, state::PRESSED].map(|v| state::layer(fill, of, v));
         let on = colour::encode(ink);
         let [hover, pressed] = layers(ink);
@@ -332,6 +340,22 @@ impl Ground<'_> {
     }
 }
 
+/// Glass of a colour, for a button that is a piece by itself. More colour is more emphasis, so what
+/// stands on it is not greyer than on the plain glass beside it. Material's inks for the containers
+/// are, and here they have the tone of `on_surface` in their own hue. An ink of the other side, dark
+/// among light ones, is told from the rest anyway and stays.
+pub(super) fn coloured(scheme: &Scheme, role: Role) -> Glass {
+    let plain = scheme.fill(Role::Surface);
+    let Fill { color, mut ink } = scheme.fill(role);
+    let takes_light = |color| colour::pole(colour::encode(color))[0] > 0.5;
+    let light = takes_light(color);
+    let (own, tone) = (Hct::of(ink), Hct::of(plain.ink).tone);
+    if light == takes_light(plain.color) && (tone > own.tone) == light {
+        ink = Hct { tone, ..own }.color();
+    }
+    Fill { color, ink }.glass().prominent()
+}
+
 /// The tone of `color` that is nearest to its own on the way to the tone `end` and `holds`, or that
 /// of the end. Hue and chroma stay as far as the tone has them: mixed with an ink, a colour would
 /// turn grey.
@@ -354,6 +378,26 @@ fn shade(color: Color, end: f64, holds: impl Fn(Encoded) -> bool) -> Color {
     at(far)
 }
 
+/// `color` in the tone nearest to its own that `holds`, lighter or darker up to `end`, and as
+/// colourful for its distance from black or white as it was. With the chroma it had it would look
+/// grey.
+fn move_to(color: Color, end: f64, holds: impl Fn(Encoded) -> bool) -> Color {
+    let own = Hct::of(color);
+    let lighter = end > 0.0;
+    if lighter && own.tone >= end {
+        return color;
+    }
+    let tone = Hct::of(shade(color, end, holds)).tone;
+    let from = |tone: f64| if lighter { tone } else { 100.0 - tone };
+    let chroma = own.chroma * (from(tone) / from(own.tone).max(1.0)).max(1.0);
+    Hct {
+        chroma,
+        tone,
+        ..own
+    }
+    .color()
+}
+
 /// The quiet ink, the film under the pointer, and that of a press over it.
 fn layers(look: &Look) -> (Encoded, [Film; 2]) {
     let quiet = colour::encode(look.ink_at(QUIET, &[look.fill(state::PRESSED)]));
@@ -372,8 +416,8 @@ const READ_WELL: f32 = 1.25;
 /// criterion 1.4.6 (<https://www.w3.org/TR/WCAG22/#contrast-enhanced>).
 const STRONG: f32 = 7.0;
 
-/// Contrast of a dark surface to its glass over white, where that is lightest. It is seen, and
-/// leaves room for the ink on it.
+/// Contrast of a dark surface to its glass over white, where that is lightest, and of a light one
+/// to the tone of its glass. It is seen, and leaves room for the ink on it.
 const RAISED: f32 = 1.3;
 
 /// The lightest tone such a surface gets. Above 49 light ink can no longer be read well
@@ -416,6 +460,44 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn what_stands_on_coloured_glass_is_not_greyer_than_on_plain_glass() {
+        let mut stronger = 0;
+        for style in Style::ALL {
+            for seed in [0x0067_50a4, 0x00ff_e000, 0x0000_7a3d, 0x00ff_ffff] {
+                for dark in [false, true] {
+                    let scheme = Seed::new(Color::srgb(seed)).style(style).scheme(dark);
+                    let plain = Hct::of(scheme.glass().ink()).tone;
+                    for role in Role::ALL {
+                        let name = format!("{style:?} {seed:06x} {dark} {role:?}");
+                        let glass = coloured(&scheme, role);
+                        assert!(glass.worst_contrast() >= BODY_CONTRAST - 0.05, "{name}");
+                        let [has, own] = [glass.ink(), scheme.fill(role).ink].map(Hct::of);
+                        // An ink of the other side has nothing beside it to be weaker than.
+                        if (has.tone > 50.0) == (plain > 50.0) {
+                            let short = if dark {
+                                plain - has.tone
+                            } else {
+                                has.tone - plain
+                            };
+                            assert!(short < 1.0, "{name}: tone {} for {plain}", has.tone);
+                        }
+                        if (has.tone - own.tone).abs() > 1.0 {
+                            stronger += 1;
+                            let turned = (has.hue - own.hue).abs();
+                            let grey = own.chroma.min(has.chroma) < 8.0;
+                            assert!(
+                                grey || turned.min(360.0 - turned) < 12.0,
+                                "{name}: {turned}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert!(stronger > 50, "{stronger}");
     }
 
     #[test]
@@ -478,6 +560,10 @@ mod tests {
                             let [under, on] = [fill, ink].map(colour::encode);
                             let seen = colour::contrast(under, on);
                             assert!(seen >= BODY_CONTRAST - 0.05, "{name}: ink {seen}");
+                            // What is chosen is not the quietest thing on its bar, whatever the
+                            // ink of the glass would be on it.
+                            let plain = colour::contrast(under, colour::encode(glass.ink()));
+                            assert!(seen >= plain - 0.05, "{name}: ink {seen}, plain {plain}");
                             let states = Ground::answers((fill, ink)).map(colour::encode);
                             for state in states {
                                 let seen = colour::contrast(state, on);
@@ -491,9 +577,37 @@ mod tests {
                                 let [fill, glass] = [under, bright].map(colour::luminance);
                                 assert!(fill > glass, "{name}: a hole, {fill} in {glass}");
                             } else {
-                                assert_eq!(fill.hex(), own.hex(), "{name}");
+                                // At any strength it can be told from the glass when that is solid,
+                                // and is Material's own where that could be already.
+                                let tone = colour::encode(scheme.fill(Role::Surface).color);
+                                let apart = |of| {
+                                    let of = colour::encode(of);
+                                    let less = colour::luminance(of) < colour::luminance(tone);
+                                    if less {
+                                        colour::contrast(tone, of)
+                                    } else {
+                                        1.0
+                                    }
+                                };
+                                assert!(apart(fill) >= RAISED - 0.02, "{name}: {}", apart(fill));
+                                assert!(fill == own || apart(own) < RAISED, "{name}: moved");
                             }
                             let [had, has] = [own, fill].map(Hct::of);
+                            // Another tone has more chroma, or it would be a grey among colours.
+                            // Not where it was a grey to begin with, or the screen has no more.
+                            let grey = had.chroma < 4.0;
+                            let from = |of: Hct| if dark { of.tone } else { 100.0 - of.tone };
+                            let rich = has.chroma / from(has) >= 0.9 * had.chroma / from(had);
+                            let end = Hct {
+                                chroma: 200.0,
+                                ..has
+                            }
+                            .color();
+                            let full = has.chroma >= 0.9 * Hct::of(end).chroma;
+                            assert!(
+                                rich || full || grey || fill == own,
+                                "{name}: {had:?} to {has:?}"
+                            );
                             if had.chroma > 12.0 && has.chroma > 12.0 {
                                 let turned = (had.hue - has.hue).abs();
                                 assert!(turned.min(360.0 - turned) < 6.0, "{name}: {turned}");
