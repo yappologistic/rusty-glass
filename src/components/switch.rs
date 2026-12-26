@@ -111,7 +111,8 @@ impl Switch {
         let grip = rune::el()
             .absolute(left, from)
             .size(side, side)
-            .radius(side * 0.5)
+            // Round at every size on the way: the radius would be there before the size.
+            .radius(PRESSED)
             .frame_motion(MotionScheme::EXPRESSIVE.fast_spatial)
             .fill(handle)
             .motion(MotionScheme::EXPRESSIVE.fast_effects);

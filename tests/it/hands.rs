@@ -1,0 +1,265 @@
+//! What glass does in a hand: a press that goes along, away and back.
+
+use rune::{Color, El, Key};
+use rusty_glass::components::{Button, Menu, MenuItem, Segments, Switch, Toolbar};
+use rusty_glass::material3::Seed;
+
+use crate::history::{Bare, FRAME};
+use crate::rig::{Picture, Rig, State};
+
+/// Three choices, and what was chosen goes to `page`. Each of them is written down as well.
+fn spans(state: &State, backward: bool) -> El {
+    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+    let mut group = state.glass.group("spans");
+    let spans = Segments::new(&scheme, "span", "Span", state.page)
+        .item("Day")
+        .item("Week")
+        .item("Month")
+        .right_to_left(backward)
+        .on_choose(&mut group, |state: &mut State, page, _| {
+            state.page = page;
+            state.log.push(format!("{page}"));
+        });
+    rune::el()
+        .w_full()
+        .h_full()
+        .fill(Color::WHITE)
+        .child(rune::row().absolute(16.0, 16.0).child(group.el(spans)))
+}
+
+/// A press goes on along the row and takes the marker with it. The choice is made where the hand
+/// lets go, once, and not at all where it comes back or gives up.
+#[test]
+fn a_hand_takes_the_marker_of_a_row_along() {
+    for backward in [false, true] {
+        let mut rig = Bare::sized(
+            (340.0, 80.0),
+            State {
+                view: if backward {
+                    |state| spans(state, true)
+                } else {
+                    |state| spans(state, false)
+                },
+                ..State::default()
+            },
+            |state, _| (state.view)(state),
+            |state| &state.glass,
+        );
+        rig.rest();
+        let place = |rig: &Bare<State>, at: usize| rig.runtime.find(&format!("span/{at}")).unwrap();
+        let drag = |rig: &mut Bare<State>, way: &[usize]| {
+            let (x, y) = place(rig, way[0]);
+            rig.runtime.pointer_move(x, y);
+            rig.runtime.pointer_down(x, y);
+            for at in way {
+                let (x, y) = place(rig, *at);
+                rig.runtime.pointer_move(x, y);
+                rig.frame(FRAME);
+            }
+            place(rig, way[way.len() - 1])
+        };
+        let (x, y) = drag(&mut rig, &[0, 1, 2]);
+        assert!(rig.runtime.state.log.is_empty(), "chosen on the way");
+        rig.runtime.pointer_up(x, y);
+        rig.rest();
+        assert_eq!(rig.runtime.state.log, ["2"]);
+        // Not the one that is marked, but one beside it: the marker comes to the hand.
+        let (x, y) = drag(&mut rig, &[0, 1]);
+        rig.runtime.pointer_up(x, y);
+        rig.rest();
+        assert_eq!(rig.runtime.state.log, ["2", "1"]);
+        // There and back again, and away with Escape.
+        let (x, y) = drag(&mut rig, &[1, 0, 1]);
+        rig.runtime.pointer_up(x, y);
+        rig.rest();
+        let (x, y) = drag(&mut rig, &[1, 2]);
+        rig.key(Key::Escape);
+        rig.frame(FRAME);
+        rig.runtime.pointer_up(x, y);
+        rig.rest();
+        // Down out of the row is no way along it, and no press on it either.
+        let (x, y) = place(&rig, 0);
+        rig.runtime.pointer_down(x, y);
+        rig.runtime.pointer_move(x, 200.0);
+        rig.frame(FRAME);
+        rig.runtime.pointer_up(x, 200.0);
+        rig.rest();
+        assert_eq!(rig.runtime.state.log, ["2", "1"], "backward {backward}");
+        assert_eq!(rig.runtime.state.page, 1);
+    }
+}
+
+/// The marker reaches for a choice that is pressed, and gives it up when the finger goes away.
+#[test]
+fn a_marker_answers_a_press_on_another_choice() {
+    let Some(mut rig) = Rig::new((340.0, 260.0), 1.0, |s| {
+        s.view = |state| spans(state, false);
+    }) else {
+        return;
+    };
+    rig.settle();
+    let (x, y) = rig.place("span/2");
+    let to = |rig: &mut Rig, (x, y): (f32, f32), row: f32| {
+        rig.stepper.runtime_mut().pointer_move(x, y);
+        rig.frames(60);
+        rig.settle();
+        // How dark the row is, which is how large the marker is.
+        let picture = rig.picture();
+        let along = (64..1200_u16).map(|at| f32::from(at) * 0.25);
+        along.map(|x| 255.0 - picture.level(x, row)).sum::<f32>()
+    };
+    let hovered = to(&mut rig, (x, y), y);
+    rig.press("span/2");
+    let pressed = to(&mut rig, (x, y), y);
+    // Straight down, which is no way along the row.
+    let gone = to(&mut rig, (x, 250.0), y);
+    let back = to(&mut rig, (x, y), y);
+    assert!(pressed > hovered + 500.0, "{hovered} to {pressed}");
+    assert!(gone < pressed - 500.0, "{pressed} to {gone}");
+    assert!((back - pressed).abs() < 100.0, "{pressed} to {back}");
+    rig.release("span/2");
+    rig.settle();
+    assert_eq!(rig.stepper.state().log, ["2"]);
+}
+
+/// One of each kind that answers a press: glass, what lies on glass, a switch and a line of a menu.
+fn pressable(state: &State) -> El {
+    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+    let mut group = state.glass.group("all");
+    let says = |what: &'static str| move |state: &mut State| state.log.push(what.into());
+    let glass = Button::new(&scheme, "glass", "Glass").on_press(says("glass"));
+    let bar = Toolbar::new(&scheme, "bar", "Tools")
+        .child(|ground| {
+            let flat = Button::new(&scheme, "flat", "Flat");
+            flat.on_press(says("flat")).on(ground)
+        })
+        .child(|ground| {
+            let switch = Switch::new("switch", "Switch", false);
+            switch.on_press(says("switch")).on(ground)
+        })
+        .el(&mut group);
+    let opener = Button::new(&scheme, "more", "More").on_press(says("more"));
+    let menu = Menu::new(&scheme, "lines", opener, true)
+        .item(MenuItem::new("Line"))
+        .on_choose(|state: &mut State, _, _| state.log.push("lines/0".into()))
+        .el(&mut group);
+    let all = rune::row()
+        .gap(16.0)
+        .child(glass.el(&mut group))
+        .child(bar)
+        .child(menu);
+    rune::el()
+        .w_full()
+        .h_full()
+        .fill(Color::WHITE)
+        .child(rune::row().absolute(16.0, 16.0).child(group.el(all)))
+}
+
+/// A control whose press would not count if it ended now does not look pressed, looks so again when
+/// the pointer is back, and then counts.
+#[test]
+fn a_press_that_leaves_a_control_lets_it_go() {
+    let Some(mut rig) = Rig::new((620.0, 180.0), 1.0, |s| s.view = pressable) else {
+        return;
+    };
+    rig.settle();
+    let away = (8.0, 170.0);
+    for key in ["glass", "flat", "switch", "lines/0"] {
+        let (x, y) = rig.place(key);
+        let to = |rig: &mut Rig, (x, y): (f32, f32)| {
+            rig.stepper.runtime_mut().pointer_move(x, y);
+            // Rune's own movements are not the glass's, and take less than this.
+            for _ in 0..14 {
+                rig.stepper.step_by(0.05).unwrap();
+            }
+            rig.arrive();
+            // Rune draws words sharp again when their scale has stood still for a moment.
+            rig.frames(20);
+            rig.picture()
+        };
+        let still = to(&mut rig, away);
+        rig.press(key);
+        let pressed = to(&mut rig, (x, y));
+        let apart = |a: &Picture, b: &Picture| {
+            let (mut most, mut count) = (0, 0);
+            for y in 0..a.height {
+                for x in 0..a.width {
+                    let pair = a.pixel(x, y).into_iter().zip(b.pixel(x, y));
+                    let far = pair.map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0);
+                    most = most.max(far);
+                    count += usize::from(far > 3);
+                }
+            }
+            (most, count)
+        };
+        assert!(apart(&still, &pressed).1 > 20, "{key} does not answer");
+        let left = to(&mut rig, away);
+        assert!(apart(&still, &left).0 <= 3, "{key} stays pressed");
+        let back = to(&mut rig, (x, y));
+        assert!(apart(&pressed, &back).0 <= 3, "{key} is not pressed again");
+        to(&mut rig, away);
+        rig.stepper.runtime_mut().pointer_up(away.0, away.1);
+        rig.settle();
+        assert!(rig.stepper.state().log.is_empty(), "{key} counted");
+        rig.press(key);
+        to(&mut rig, away);
+        to(&mut rig, (x, y));
+        rig.release(key);
+        rig.settle();
+        let log = std::mem::take(&mut rig.stepper.runtime_mut().state.log);
+        assert_eq!(log, [key], "a press that came back counts");
+    }
+}
+
+/// The handle of a switch grows and shrinks as a circle: its corners are not there before its size.
+#[test]
+fn the_handle_of_a_switch_stays_round() {
+    fn switch(state: &State) -> El {
+        let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+        let mut group = state.glass.group("all");
+        let bar = Toolbar::new(&scheme, "bar", "Tools")
+            .child(|ground| {
+                let switch = Switch::new("switch", "Switch", !state.out);
+                switch.on_press(|s: &mut State| s.out = true).on(ground)
+            })
+            .el(&mut group);
+        let all = rune::row().absolute(16.0, 16.0).child(group.el(bar));
+        rune::el().w_full().h_full().fill(Color::WHITE).child(all)
+    }
+    let Some(mut rig) = Rig::new((120.0, 96.0), 4.0, |s| s.view = switch) else {
+        return;
+    };
+    rig.settle();
+    let (x, y) = rig.place("switch");
+    rig.press("switch");
+    rig.frames(30);
+    rig.release("switch");
+    let mut seen = 0;
+    for frame in 0..40 {
+        rig.frames(1);
+        let picture = rig.picture();
+        // Inside of the outline of the track, a pill of 52 by 32 points with a line of 2.
+        let dark = |dx: i16, dy: i16| {
+            let [dx, dy] = [dx, dy].map(|v| f32::from(v) * 0.25);
+            let inside = (dx.abs() - 10.0).max(0.0).hypot(dy) < 13.0;
+            inside && picture.level(x + dx, y + dy) < 100.0
+        };
+        let all = (-92..92).flat_map(|dx| (-52..52).map(move |dy| (dx, dy)));
+        let handle: Vec<_> = all.filter(|(dx, dy)| dark(*dx, *dy)).collect();
+        let ends = |of: fn(&(i16, i16)) -> i16| {
+            let low = handle.iter().map(of).min().unwrap_or(0);
+            f32::from(handle.iter().map(of).max().unwrap_or(0) - low + 1)
+        };
+        let (wide, high) = (ends(|at| at.0), ends(|at| at.1));
+        // While the track is dark as well, or the handle as high as the track, there is no telling.
+        if wide > 96.0 || high > 96.0 || handle.is_empty() {
+            continue;
+        }
+        seen += 1;
+        let count = f32::from(u16::try_from(handle.len()).unwrap());
+        let share = count / (wide * high);
+        // A circle fills 0.785 of the square around it.
+        assert!((0.74..0.82).contains(&share), "{share} in {frame}");
+    }
+    assert!(seen > 20, "it was seen in {seen} frames");
+}

@@ -5,6 +5,10 @@
 //! springs. The one in front is quick and the one behind is slow, so the marker stretches on its
 //! way and comes together where it stops.
 //!
+//! A hand can take it along: the edge in front stays under the finger, and the one behind follows.
+//! It stays solid while it is held. Apple's turns into glass then, and here that would be glass on
+//! glass; it grows a little instead, over the edge of its row, as something that was picked up.
+//!
 //! What stands on the bar is laid out twice: once in the ink of the glass, and once in the ink of
 //! the marker, inside the marker, which cuts it off at its own edge. So each icon changes colour
 //! exactly where the marker covers it, and at no moment is there a mixed colour.
@@ -12,16 +16,27 @@
 use std::fmt;
 use std::rc::{Rc, Weak};
 
-use rune::{Color, Direction, El, Live, Orientation, Tx};
+use rune::{Color, Direction, Drag, El, Live, Orientation, Phase, Tx};
 
 use crate::env::Env;
 use crate::group::opposite;
-use crate::motion::{LEAD, TRAIL, Value};
+use crate::motion::{self, LEAD, TRAIL, Value};
 use crate::piece::{self, Axis};
 use crate::stage::Stage;
 
 /// Farthest the marker goes past the ends of the bar, in points.
 const SLACK: f32 = 4.0;
+/// A radius beyond any size, which Rune makes half of the shorter side.
+const ROUND: f32 = 4096.0;
+/// How much larger it is on every side while it is held: half of the room that Material leaves
+/// around a marker of 40 on a bar of 48.
+const LIFT: f32 = 2.0;
+/// How far it reaches toward another choice that is pressed: the answer to a press that has not
+/// ended.
+const REACH: f32 = 4.0;
+/// The most speed that a hand leaves to it when it lets go, in points a second. With it the marker
+/// swings 8 points past its place, and not into the next choice.
+const THROW: f32 = 500.0;
 
 type Make = Box<dyn Fn(&Live<Color>) -> El>;
 
@@ -221,17 +236,16 @@ impl Selection {
         self
     }
 
-    /// The element. `choose` is told which choice was pressed, or reached with an arrow key.
+    /// The element. `choose` is told which choice was pressed, or reached with an arrow key, or
+    /// where the marker was let go: a hand can take it along the row.
     #[must_use = "an element is there only where the view lays it out"]
     pub fn on_choose<S: 'static>(self, choose: impl Fn(&mut S, usize, &mut Tx) + 'static) -> El {
         let choose = Rc::new(choose);
-        let total: f32 = self.cells.iter().map(|c| c.length).sum();
-        let span = self.selected.and_then(|index| {
-            let start: f32 = self.cells.iter().take(index).map(|c| c.length).sum();
-            let cell = self.cells.get(index)?;
-            Some([start, start + cell.length])
-        });
+        let row = Row::new(self.cells.iter().map(|c| c.length));
+        let total = row.total;
+        let span = self.selected.and_then(|index| row.span(index));
         let (axis, thickness, on_fill) = (self.axis, self.thickness, self.on_fill);
+        let row = Rc::new(row);
         let (lives, alive) = self.stage.marker(&self.place, |marker, env| {
             marker.aim((axis, thickness, total), span, on_fill, env);
             marker.hold()
@@ -301,7 +315,8 @@ impl Selection {
                 .live_rect(&way.rect)
                 .live_opacity(&lives.opacity)
                 .fill(self.fill)
-                .clip_rounded(radius)
+                // While it stretches a pill stays one.
+                .clip_rounded(self.radius.unwrap_or(ROUND))
                 .inert()
                 .a11y_hidden()
                 .child(covered)
@@ -330,7 +345,17 @@ impl Selection {
             Axis::X => rune::row().absolute(0.0, beyond).size(total, target),
             Axis::Y => rune::col().absolute(beyond, 0.0).size(target, total),
         };
+        let (stage, known, selected) = (self.stage.clone(), self.place.clone(), self.selected);
+        let (carried, chosen) = (Rc::clone(&row), Rc::clone(&choose));
         keys = keys
+            .on_drag(move |state: &mut S, drag, tx| {
+                let on = stage.marker(&known, |marker, _| carry(marker, &carried, axis, drag));
+                if let Some(index) = on.filter(|on| Some(*on) != selected) {
+                    chosen(state, index, tx);
+                }
+            })
+            // A press is one on a choice until it moves along the row.
+            .claims_drag_axis(axis == Axis::X)
             .role(group)
             .orientation(match axis {
                 Axis::X => Orientation::Horizontal,
@@ -339,6 +364,11 @@ impl Selection {
             .focus_group()
             .children(self.cells.iter().enumerate().map(|(index, cell)| {
                 let choose = choose.clone();
+                let (stage, place_of) = (self.stage.clone(), self.place.clone());
+                let pressed = row.span(index);
+                let press = move |down: bool, _: &mut Tx| {
+                    stage.marker(&place_of, |marker, _| marker.press(pressed.filter(|_| down)));
+                };
                 let key = format!("{}/{index}", self.key);
                 let reach = match axis {
                     Axis::X => rune::row().size(cell.length, target),
@@ -379,6 +409,7 @@ impl Selection {
                     .focusable(true)
                     .press_on_return()
                     .no_focus_ring()
+                    .on_pressing_change_any(press)
                     .on_press(move |state: &mut S, tx: &mut Tx| choose(state, index, tx))
             }));
         if let Some(label) = self.label {
@@ -438,6 +469,91 @@ pub(crate) fn either([width, height]: [f32; 2], [forward, backward]: [El; 2]) ->
         )
 }
 
+/// The lengths of the choices, one after the other.
+#[derive(Debug)]
+struct Row {
+    /// Where each begins and ends.
+    spans: Vec<[f32; 2]>,
+    total: f32,
+}
+
+impl Row {
+    fn new(lengths: impl Iterator<Item = f32>) -> Self {
+        let mut total = 0.0;
+        let spans = lengths
+            .map(|length| {
+                let from = total;
+                total += length;
+                [from, total]
+            })
+            .collect();
+        Self { spans, total }
+    }
+
+    fn span(&self, index: usize) -> Option<[f32; 2]> {
+        self.spans.get(index).copied()
+    }
+
+    /// The choice at this point, or the one nearest to it.
+    fn at(&self, along: f32) -> Option<usize> {
+        let last = self.spans.len().checked_sub(1)?;
+        Some(
+            self.spans
+                .partition_point(|span| span[1] <= along)
+                .min(last),
+        )
+    }
+
+    /// Where a marker is that is held with its middle at this point: as long as the choices around
+    /// it, and past the first and the last one no farther than it can give way.
+    fn held(&self, middle: f32) -> Option<[f32; 2]> {
+        let centre = |[low, high]: [f32; 2]| f32::midpoint(low, high);
+        let (first, last) = (*self.spans.first()?, *self.spans.last()?);
+        let within = middle.clamp(centre(first), centre(last));
+        let past = SLACK * ((middle - within) / (4.0 * SLACK)).tanh();
+        let after = self.spans.partition_point(|span| centre(*span) < within);
+        let next = self.span(after).unwrap_or(last);
+        let before = after.checked_sub(1).and_then(|at| self.span(at));
+        let before = before.unwrap_or(next);
+        let way = centre(next) - centre(before);
+        let share = if way > 0.0 {
+            (within - centre(before)) / way
+        } else {
+            0.0
+        };
+        let [from, to] = [before, next].map(|[low, high]| high - low);
+        let length = from + (to - from) * share;
+        let half = length * 0.5;
+        Some([within + past - half, within + past + half])
+    }
+}
+
+/// One event of a drag along the row. Returns the choice it ends on.
+fn carry(marker: &mut Marker, row: &Row, axis: Axis, drag: &mut Drag) -> Option<usize> {
+    let ([x, y], [across, down]) = ([drag.x, drag.y], drag.velocity());
+    let (along, speed) = match (axis, drag.direction()) {
+        (Axis::X, Direction::Rtl) => (row.total - x, -across),
+        (Axis::X, _) => (x, across),
+        (Axis::Y, _) => (y, down),
+    };
+    match drag.phase {
+        Phase::Down => {
+            drag.data = marker.grab(along);
+            marker.lead(row.held(along - drag.data)?, false);
+            None
+        }
+        Phase::Move => {
+            marker.lead(row.held(along - drag.data)?, true);
+            None
+        }
+        Phase::Up => {
+            let on = row.at(along - drag.data).filter(|_| !drag.cancelled());
+            marker.let_go(on.and_then(|on| row.span(on)), speed);
+            on
+        }
+    }
+}
+
 /// Where the marker is, from the left end of the row, and how far back what it covers goes in it.
 #[derive(Clone, Debug)]
 struct WayLives {
@@ -463,6 +579,16 @@ pub(crate) struct MarkerLives {
     ink: Live<Color>,
 }
 
+/// What a hand does with a marker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hand {
+    Away,
+    /// A choice is pressed.
+    Presses,
+    /// The marker is held, and goes where the hand goes.
+    Holds,
+}
+
 /// The marker of one selection, across frames.
 #[derive(Debug)]
 pub(crate) struct Marker {
@@ -477,6 +603,14 @@ pub(crate) struct Marker {
     /// Whether the marker goes toward higher positions, so that its high edge leads.
     onward: bool,
     shown: Value,
+    /// Where the view wants it.
+    home: Option<[f32; 2]>,
+    hand: Hand,
+    lift: Value,
+    /// How far it reaches toward a choice that is pressed, back or onward, in points.
+    toward: Value,
+    /// Nothing travels but what a hand moves.
+    calm: bool,
     lives: MarkerLives,
 }
 
@@ -492,6 +626,11 @@ impl Marker {
             high: Value::resting(0.0),
             onward: true,
             shown: Value::resting(0.0),
+            home: None,
+            hand: Hand::Away,
+            lift: Value::resting(0.0),
+            toward: Value::resting(0.0),
+            calm: false,
             lives: MarkerLives {
                 forward: WayLives::new(),
                 backward: WayLives::new(),
@@ -527,17 +666,16 @@ impl Marker {
         self.thickness = thickness;
         self.total = total;
         self.lives.ink.set(ink);
-        self.shown.to = if span.is_some() { 1.0 } else { 0.0 };
-        if let Some([low, high]) = span {
-            if self.low.to.to_bits() != low.to_bits() || self.high.to.to_bits() != high.to_bits() {
-                self.onward = low + high > self.low.at + self.high.at;
-            }
-            self.low.to = low;
-            self.high.to = high;
-            // It appears where it is wanted, and does not come sliding in from elsewhere.
-            if first || env.reduced_motion || self.shown.at <= 0.0 {
-                self.low.snap();
-                self.high.snap();
+        self.calm = env.reduced_motion;
+        self.home = span;
+        if first {
+            self.hand = Hand::Away;
+            (self.lift, self.toward) = (Value::resting(0.0), Value::resting(0.0));
+        }
+        if self.hand != Hand::Holds {
+            self.shown.to = if span.is_some() { 1.0 } else { 0.0 };
+            if let Some(span) = span {
+                self.send(span, first || self.calm);
             }
         }
         if first {
@@ -546,12 +684,103 @@ impl Marker {
         }
     }
 
+    /// Gives it another place to go to.
+    fn send(&mut self, [low, high]: [f32; 2], at_once: bool) {
+        if self.low.to.to_bits() != low.to_bits() || self.high.to.to_bits() != high.to_bits() {
+            self.onward = low + high > self.low.at + self.high.at;
+        }
+        self.low.to = low;
+        self.high.to = high;
+        // It appears where it is wanted, and does not come sliding in from elsewhere.
+        if at_once || self.shown.at <= 0.0 {
+            self.low.snap();
+            self.high.snap();
+        }
+    }
+
+    /// A choice is pressed, the one with this place, or none is any more.
+    fn press(&mut self, span: Option<[f32; 2]>) {
+        self.hand = match (self.hand, span) {
+            // A hand that moves on from a choice takes the press from it and has the marker.
+            (Hand::Holds, _) => Hand::Holds,
+            (_, Some(_)) => Hand::Presses,
+            (_, None) => Hand::Away,
+        };
+        let way = match (span, self.home) {
+            (Some(on), Some(home)) if on[0] > home[0] => REACH,
+            (Some(on), Some(home)) if on[0] < home[0] => -REACH,
+            _ => 0.0,
+        };
+        self.toward.to = if self.calm { 0.0 } else { way };
+    }
+
+    /// A hand takes hold at this point. Returns how far that is from the middle: a marker that was
+    /// taken stays in the hand as it is, and one that was not comes there.
+    fn grab(&mut self, along: f32) -> f32 {
+        self.hand = Hand::Holds;
+        let on = self.shown.at > 0.0 && (self.low.at..=self.high.at).contains(&along);
+        self.shown.to = 1.0;
+        if on {
+            along - f32::midpoint(self.low.at, self.high.at)
+        } else {
+            0.0
+        }
+    }
+
+    /// The hand that holds it wants it here. As far as the hand has `moved` the edge in front is
+    /// there at once, and what it lacks beside that it makes up for on its spring.
+    fn lead(&mut self, [low, high]: [f32; 2], moved: bool) {
+        let by = (low + high) - (self.low.to + self.high.to);
+        if !moved || by == 0.0 {
+            self.send([low, high], self.calm);
+            return;
+        }
+        self.onward = by > 0.0;
+        let (front, to) = if self.onward {
+            (&mut self.high, high)
+        } else {
+            (&mut self.low, low)
+        };
+        front.at += to - front.to;
+        (self.low.to, self.high.to) = (low, high);
+        if self.calm {
+            self.low.snap();
+            self.high.snap();
+        }
+        self.publish();
+    }
+
+    /// The hand lets go of it over the choice with this place, at `speed`, or gives it back.
+    fn let_go(&mut self, span: Option<[f32; 2]>, speed: f32) {
+        self.hand = Hand::Away;
+        self.shown.to = if span.or(self.home).is_some() {
+            1.0
+        } else {
+            0.0
+        };
+        let Some(span) = span.or(self.home) else {
+            return;
+        };
+        // The edge in front has moved with the hand and not on its spring, which goes on from there.
+        let speed = if speed.is_finite() { speed } else { 0.0 };
+        let front = if self.onward {
+            &mut self.high
+        } else {
+            &mut self.low
+        };
+        front.speed += speed.clamp(-THROW, THROW);
+        self.send(span, self.calm);
+    }
+
     fn rests(&self) -> bool {
-        self.low.rests() && self.high.rests() && self.shown.rests()
+        let parts = [&self.low, &self.high, &self.shown, &self.lift, &self.toward];
+        parts.into_iter().all(Value::rests)
     }
 
     /// Returns whether it will look different in the next frame.
     pub(crate) fn step(&mut self, dt: f32) -> bool {
+        let up = self.hand != Hand::Away && !self.calm;
+        self.lift.to = if up { LIFT } else { 0.0 };
         if self.rests() {
             // It may have been moved without motion since the last frame.
             self.publish();
@@ -564,7 +793,9 @@ impl Marker {
         };
         self.low.step(low, dt, 0.02);
         self.high.step(high, dt, 0.02);
-        self.shown.step(crate::motion::EFFECT, dt, 0.002);
+        self.shown.step(motion::EFFECT, dt, 0.002);
+        self.lift.step(motion::GROW, dt, 0.01);
+        self.toward.step(motion::GROW, dt, 0.01);
         self.publish();
         true
     }
@@ -575,17 +806,20 @@ impl Marker {
             let past = v - v.clamp(0.0, self.total);
             v - past + SLACK * (past / SLACK).tanh()
         };
-        let (low, high) = (soft(self.low.at), soft(self.high.at));
+        let (lift, toward) = (self.lift.at, self.toward.at);
+        let low = soft(self.low.at - lift + toward.min(0.0));
+        let high = soft(self.high.at + lift + toward.max(0.0));
         let length = (high - low).max(1.0);
         // The copy inside goes back by as much as the marker goes on. In steps this fine both sums
         // are exact, and the copy stands on the original to the last digit.
         let fine = |v: f32| (v * 256.0).round() / 256.0;
-        let (low, length) = (fine(low), fine(length));
+        let (low, length, lift) = (fine(low), fine(length), fine(lift));
+        let thickness = self.thickness + 2.0 * lift;
         let turned = fine(self.total) - low - length;
         for (way, low) in [(&self.lives.forward, low), (&self.lives.backward, turned)] {
             let (rect, shift) = match self.axis {
-                Axis::X => ([low, 0.0, length, self.thickness], [-low, 0.0]),
-                Axis::Y => ([0.0, low, self.thickness, length], [0.0, -low]),
+                Axis::X => ([low, -lift, length, thickness], [-low, lift]),
+                Axis::Y => ([-lift, low, thickness, length], [lift, -low]),
             };
             way.rect.set(rect);
             way.shift.set(shift);
@@ -593,3 +827,6 @@ impl Marker {
         self.lives.opacity.set(self.shown.at);
     }
 }
+
+#[cfg(test)]
+mod tests;

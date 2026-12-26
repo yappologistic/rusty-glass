@@ -416,6 +416,8 @@ impl Piece<'_> {
         let (pressing, hovering) = (stage.clone(), stage.clone());
         room.on_press(press)
             .disabled(self.spec.disabled)
+            .pressing_tracks_bounds()
+            .hover_tracks_bounds()
             .on_pressing_change_any(move |down, _| pressing.press(group, id, down))
             .on_hover_change_any(move |over, _| hovering.hover(group, id, over))
             .on_pointer_move_any(move |at, tx| {
@@ -496,6 +498,9 @@ impl Piece<'_> {
             .press_on_return()
             .disabled(self.spec.disabled)
             .focus_ring(RING, RING, env.ring)
+            // A press that would not count if it ended here does not look like one.
+            .pressing_tracks_bounds()
+            .hover_tracks_bounds()
             .on_pressing_change_any(move |down, _| pressing.press(group, id, down))
             .on_hover_change_any(move |over, _| hovering.hover(group, id, over))
             .on_pointer_move_any(move |at, tx| {
