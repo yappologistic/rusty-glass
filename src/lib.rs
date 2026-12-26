@@ -107,6 +107,7 @@ mod compositor;
 mod cpu;
 mod edge;
 mod env;
+mod grip;
 mod group;
 pub mod material;
 pub mod material3;
