@@ -48,6 +48,8 @@ struct App {
     chosen: Option<usize>,
     /// Whether a card comes after the row in the view, and lies where the menu opens.
     card: bool,
+    /// Whether all of it is in a card with round corners that cuts off what leaves it.
+    round: bool,
     swept: String,
 }
 
@@ -118,11 +120,11 @@ fn view(app: &App, cx: &mut Cx<App>) -> El {
     } else {
         Direction::Ltr
     };
-    rune::el()
-        .w_full()
-        .h_full()
-        .fill(grey(0.6))
-        .dir(direction)
+    let mut page = rune::el().w_full().h_full().fill(grey(0.6));
+    if app.round {
+        page = page.clip_rounded(24.0);
+    }
+    page.dir(direction)
         .child(group.el(row).absolute(x, y))
         .children(app.card.then(|| {
             let card = rune::el().absolute(0.0, 100.0).size(420.0, 300.0);
@@ -309,6 +311,26 @@ fn a_menu_has_glass_under_all_of_it() {
         }
     });
     assert!(painted > 10, "{painted}");
+}
+
+/// Rune cuts round corners out of a layer of its own, and glass sees nothing outside of that.
+#[test]
+fn a_menu_keeps_its_glass_in_a_card_with_round_corners() {
+    let paint = |round| {
+        let mut rig = window(App {
+            at: [100.0, 44.0],
+            lines: 3,
+            open: true,
+            round,
+            ..App::default()
+        });
+        let [x, y, w, h] = place(&rig, "menu");
+        let picture = rig.paint(0.0, true);
+        level(&picture, [x + w * 0.8, y + h * 0.5])
+    };
+    let [open, card] = [paint(false), paint(true)];
+    assert!((open - card).abs() < 2.0, "{open} and in a card {card}");
+    assert!((card - 0.6 * 255.0).abs() > 12.0, "no glass: {card}");
 }
 
 /// What comes after it in the view would else hide it, and take its presses.
