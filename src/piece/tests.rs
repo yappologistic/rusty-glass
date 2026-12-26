@@ -729,6 +729,25 @@ fn corners_the_view_changes_move_and_do_not_jump() {
     assert_eq!(shape(&piece).radii, [20.0; 4]);
 }
 
+/// Corners on their way are for a moment those of both directions. The piece keeps the one it had,
+/// or it would be drawn the other way round for a frame.
+#[test]
+fn corners_that_say_nothing_do_not_turn_a_piece_round() {
+    let mut piece = piece(0.0, [64.0, 48.0], spec(None, true));
+    piece.spec.turns = true;
+    piece.spec.radii = [20.0, 4.0, 4.0, 20.0];
+    for (laid, turned) in [
+        ([20.0, 4.0, 4.0, 20.0], false),
+        ([12.0; 4], false),
+        ([4.0, 20.0, 20.0, 4.0], true),
+        ([12.0; 4], true),
+        ([18.0, 6.0, 6.0, 18.0], false),
+    ] {
+        piece.face(laid);
+        assert_eq!(piece.turned, turned, "{laid:?}");
+    }
+}
+
 #[test]
 fn with_reduced_motion_corners_change_at_once() {
     let env = Air::from(&Env {
