@@ -400,7 +400,7 @@ fn look_up(tex: texture_2d<f32>, p: vec2<f32>, share: f32) -> vec4<f32> {
 fn exactly(p: vec2<f32>) -> vec4<f32> {
     let at = clamp(mirrored(p), g.copied.xy + 0.5, g.copied.zw - 0.5) - g.origin;
     let s = textureSampleLevel(page, smp, at / vec2<f32>(textureDimensions(page)), 0.0);
-    return vec4(select(s.rgb, decode(s.rgb), g.encoded > 0.5), s.a);
+    return vec4(select(s.rgb, decode(colour_of(s)) * s.a, g.encoded > 0.5), s.a);
 }
 
 // The colour of what is there, however little of it.

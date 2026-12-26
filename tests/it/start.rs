@@ -133,7 +133,7 @@ fn like_the_card(rig: &mut Rig, name: &str) {
 }
 
 /// Two pieces far apart in a box that cuts them off: on page 0 at round corners, on page 1 it fades
-/// out. Behind the second one the window is half there.
+/// out. Behind the second one the page is half there.
 fn cut(state: &State) -> El {
     let mut group = state.glass.group("cut");
     let mut place = |key: &str, x: f32, y: f32| {
@@ -153,12 +153,14 @@ fn cut(state: &State) -> El {
         let part = rune::el().absolute(x, 0.0).size(width, SIZE.1);
         part.fill(colour)
     };
-    rune::el()
-        .w_full()
-        .h_full()
+    // What fades is painted on a surface of its own, and only there can the page be half there.
+    let layer = rune::el().w_full().h_full().absolute(0.0, 0.0).opacity(0.8);
+    let layer = layer
         .child(part(0.0, 140.0, Color::srgb(0x0030_5a9c)))
         .child(part(140.0, 220.0, Color::srgb(0x00c0_8030).alpha(0.5)))
-        .child(hole.absolute(12.0, 14.0))
+        .child(hole.absolute(12.0, 14.0));
+    let page = rune::el().w_full().h_full().fill(Color::WHITE);
+    page.child(layer)
 }
 
 #[test]
