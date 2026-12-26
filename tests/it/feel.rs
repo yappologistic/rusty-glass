@@ -6,8 +6,8 @@
     reason = "pixels and frames, all of them small and positive"
 )]
 
-use rune::{Color, Direction, El, Key, TouchPhase};
-use rusty_glass::components::{Ground, Switch};
+use rune::{Color, Direction, El, Key, KeyEvent, Mods, TouchPhase};
+use rusty_glass::components::{Ground, Slider, Switch};
 use rusty_glass::material3::{Fill, Scheme, Seed};
 
 use crate::history::{Bare, FRAME};
@@ -36,6 +36,105 @@ fn alone(state: &State, control: impl FnOnce(&Ground<'_>) -> El) -> El {
             Direction::Ltr
         })
         .child(control(&ground))
+}
+
+fn slider(state: &State) -> El {
+    alone(state, |ground| {
+        let level = state.round as f32 / 100.0;
+        let slider = Slider::new("slider", "Volume", level).width(160.0);
+        let slider = if state.page > 1 {
+            slider.vertical()
+        } else {
+            slider
+        };
+        slider
+            .on_change(|state: &mut State, level, _| {
+                state.round = (level * 100.0).round() as usize;
+            })
+            .on(ground)
+    })
+}
+
+/// How long the stretches on a line are whose level is under `dark`, and the lighter ones between
+/// them, in points.
+fn stretches(levels: impl Iterator<Item = f32>, dark: f32, scale: f32) -> Vec<(bool, f32)> {
+    let mut out: Vec<(bool, f32)> = vec![];
+    for level in levels {
+        let is_dark = level < dark;
+        match out.last_mut() {
+            Some((of, length)) if *of == is_dark => *length += 1.0 / scale,
+            _ => out.push((is_dark, 1.0 / scale)),
+        }
+    }
+    out
+}
+
+/// A key moves the handle and both parts of the track as one: the gap before the handle is as wide in
+/// every frame as at rest.
+#[test]
+fn a_key_moves_a_slider_as_one() {
+    for page in 0..3 {
+        let Some(mut rig) = Rig::new((200.0, 200.0), 2.0, |s| {
+            s.view = slider;
+            s.page = page;
+            s.round = 40;
+        }) else {
+            return;
+        };
+        // The gap between the accent and the first line of the ring, in the direction it goes.
+        let gap = |picture: &Picture| {
+            let middle = picture.width / 2;
+            let along = 0..picture.width;
+            let level = |at: usize| {
+                let pixel = match page {
+                    0 => picture.pixel(at, middle),
+                    1 => picture.pixel(picture.width - 1 - at, middle),
+                    _ => picture.pixel(middle, picture.height - 1 - at),
+                };
+                pixel.map(f32::from).iter().sum::<f32>() / 3.0
+            };
+            let parts = stretches(along.map(level), 160.0, picture.scale);
+            // The page, the track, the gap.
+            assert!(parts.len() > 3 && !parts[0].0, "{parts:?}");
+            parts[2].1
+        };
+        let tab = |rig: &mut Rig, key| {
+            rig.stepper.runtime_mut().key(KeyEvent {
+                key,
+                mods: Mods::default(),
+            });
+        };
+        tab(&mut rig, Key::Tab);
+        rig.frames(40);
+        let rest = gap(&rig.picture());
+        let mut ways = 0;
+        for key in [
+            Key::Right,
+            Key::PageUp,
+            Key::Home,
+            Key::PageUp,
+            Key::End,
+            Key::PageDown,
+        ] {
+            let before = rig.picture();
+            tab(&mut rig, key.clone());
+            for frame in 0..24 {
+                rig.frames(1);
+                let picture = rig.picture();
+                if rig.stepper.state().round == 0 {
+                    // There is nothing before the handle.
+                    continue;
+                }
+                let now = gap(&picture);
+                assert!(
+                    (now - rest).abs() <= 1.0,
+                    "page {page}, {key:?}, frame {frame}: {now} and not {rest}"
+                );
+                ways += usize::from(picture != before);
+            }
+        }
+        assert!(ways > 20, "it did not move");
+    }
 }
 
 fn switch(state: &State) -> El {
