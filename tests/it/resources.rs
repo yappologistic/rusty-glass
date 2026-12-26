@@ -185,8 +185,7 @@ mod screens {
         let Some(mut rig) = Rig::new(SIZE, 2.0, |s| (s.view, s.out) = (menu, true)) else {
             return;
         };
-        rig.settle();
-        rig.frames(250);
+        rig.arrive();
         // With it the second chain would be as large as the first.
         let both = chains(2 * 200 + 2 * 64, 2 * 236 + 2 * 64);
         let held = bytes(&rig);

@@ -178,7 +178,7 @@ mod screens {
         };
         let mut shot = |round: usize| {
             rig.stepper.update(|state, _| state.round = round);
-            rig.settle();
+            rig.arrive();
             rig.picture()
         };
         let first = shot(0);
@@ -204,7 +204,7 @@ mod screens {
                     ..Env::default()
                 });
             })?;
-            rig.settle();
+            rig.arrive();
             let picture = rig.picture();
             let pixels = usize::from(scale);
             // The mean of the pixels that make up a point.
