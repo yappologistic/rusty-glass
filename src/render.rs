@@ -211,8 +211,8 @@ struct Reads {
 struct Textures {
     size: [u32; 2],
     down: Vec<wgpu::TextureView>,
-    /// Made when a step first ends in one: the largest are half of all, and a wide blur has no use
-    /// for them.
+    /// Made when a step first ends in one: the first is three eighths of all, and a wide blur has no
+    /// use for it.
     up: Vec<Option<wgpu::TextureView>>,
     /// One for each way they have been read. There are 14.
     groups: Vec<(Reads, wgpu::BindGroup)>,
