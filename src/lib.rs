@@ -26,7 +26,8 @@
 //! }
 //!
 //! fn view(notes: &Notes, cx: &mut Cx<Notes>) -> El {
-//!     let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(cx.system_dark());
+//!     let seed = Seed::new(Color::srgb(0x0067_50a4)).system_contrast(cx);
+//!     let scheme = seed.scheme(cx.system_dark());
 //!     notes.glass.set_env(Env::of(cx, scheme.on_surface)); // 2
 //!     let mut group = notes.glass.group("actions"); // 3
 //!     let save = Button::new(&scheme, "save", if notes.saved { "Saved" } else { "Save" })

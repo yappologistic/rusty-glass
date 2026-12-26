@@ -40,8 +40,8 @@ nothing is ever behind, glass has nothing to do, and a surface of Material is th
   `shape::concentric`.
 - **Let things come from where they were called.** A menu opens out of its button and a message out
   of its bar, with `behind`.
-- **Leave the system the last word.** Hand `Env::of` to the stage in every view, and make the scheme
-  with more contrast where `Cx::system_increased_contrast` says so.
+- **Leave the system the last word.** Hand `Env::of` to the stage in every view, make the scheme
+  with `Seed::system_contrast`, and give the text size of the system to `Cx::zoom`.
 
 ## Do not
 
