@@ -218,7 +218,7 @@ fn a_marker_without_motion_fades_and_does_not_travel() {
 }
 
 /// One event of a drag that was pressed at `start` and is at `now`.
-fn event(phase: Phase, start: f32, now: f32) -> Drag {
+pub(crate) fn event(phase: Phase, start: f32, now: f32) -> Drag {
     Drag {
         phase,
         x: now,

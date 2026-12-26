@@ -239,12 +239,14 @@ impl Hand {
         let (x, speed) = (onward(drag.x), onward(drag.velocity()[0]));
         let inside = (0.0..=drag.w).contains(&drag.x) && (0.0..=drag.h).contains(&drag.y);
         self.grip(|grip| match drag.phase {
+            // Not held yet: of a press that a dialog takes away Rune can tell the end first, and a
+            // handle held from here would never be let go.
             Phase::Down => {
                 drag.data = x;
-                grip.take();
                 false
             }
             Phase::Move => {
+                grip.take();
                 grip.lead(x - drag.data, WAY);
                 false
             }
@@ -259,5 +261,47 @@ impl Hand {
                 on != self.on
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::selection::tests::event;
+
+    /// A dialog that opens in the moment of a press takes the press away, and then the end of it can
+    /// come before its beginning. The handle is not held for good by a hand that is not there, and
+    /// the next hand has it as ever.
+    #[test]
+    fn a_press_that_was_taken_away_holds_no_handle() {
+        let stage = Stage::new();
+        let hand = |on| Hand {
+            stage: stage.clone(),
+            key: "switch".to_owned(),
+            on,
+        };
+        let hold = |at| stage.grip("switch", |grip| grip.hold(at, [16.0, 28.0], false));
+        let (lives, _alive) = hold(0.0);
+        let mut end = event(Phase::Up, 10.0, 10.0);
+        end.cancelled = true;
+        assert!(!hand(false).drag(&mut end));
+        assert!(!hand(false).drag(&mut event(Phase::Down, 10.0, 10.0)));
+        let _again = hold(WAY);
+        while stage.grip("switch", |grip| grip.step(1.0 / 60.0)) {}
+        assert!((lives.at.get() - WAY).abs() < 0.01, "{}", lives.at.get());
+        let mut drag = event(Phase::Down, 40.0, 40.0);
+        hand(true).drag(&mut drag);
+        for x in [37.0, 32.0] {
+            (drag.phase, drag.x) = (Phase::Move, x);
+            hand(true).drag(&mut drag);
+            assert!((lives.at.get() - (WAY + x - 40.0)).abs() < 0.01);
+        }
+        drag.phase = Phase::Up;
+        assert!(!hand(true).drag(&mut drag), "not half way yet");
+        // A press after that is no drag.
+        let mut press = event(Phase::Down, 40.0, 40.0);
+        hand(true).drag(&mut press);
+        press.phase = Phase::Up;
+        assert!(hand(true).drag(&mut press));
     }
 }
