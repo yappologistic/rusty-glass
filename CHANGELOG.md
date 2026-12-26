@@ -85,8 +85,8 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - A menu takes only the room of its button. It lies over what is near it, turns to where the window has
   room, and scrolls in a low window. `Menu::above` and `Menu::max_height` are needed less often.
 - A switch can be dragged and thrown. The handle and the track of a slider move as one, also by key.
-- Buttons and switches that are on have the secondary colour, on glass of their own and on a bar. The
-  accent is for the one main action.
+- A `checked` button has the secondary colour, on glass of its own as on a bar. The accent is for the
+  one main action.
 - With reduced motion a marker fades to its new choice.
 - The rim reads the page less than half as often, and the first frames of a window, before there is a
   graphics card, are painted on all processors.

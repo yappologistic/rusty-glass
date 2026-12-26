@@ -293,8 +293,8 @@ the light goes on into them. The marker of a row of choices can be taken along b
   [WCAG 2.2](https://www.w3.org/TR/WCAG22/#contrast-minimum) asks for, in every scheme and at every
   strength.
 - **Reduced transparency** makes glass nearly solid. **Increased contrast** makes it solid, with an
-  outline. **Reduced motion** lets pieces fade where they stand. `Env::of` reads all three from the
-  system, and they win over `Env::strength`.
+  outline. **Reduced motion** lets pieces and markers fade where they stand. `Env::of`
+  reads all three from the system, and they win over `Env::strength`.
 - **Borders** around every piece are one switch, `Env::show_borders`, for people who want to see
   where a control ends. **Bright effects** are another, `Env::reduced_bright_effects`: a press does
   not flash.
