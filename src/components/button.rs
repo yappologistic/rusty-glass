@@ -693,8 +693,7 @@ impl<'a> IconButton<'a> {
         let (width, height) = (self.across(), self.common.size.height());
         let calm = group.stage().env().reduced_motion;
         let help = self.spoken();
-        // Both parts of a split button are of one glass.
-        let piece = (self.common.piece(group, self.part.is_some())).size(width, height);
+        let piece = self.common.piece(group, false).size(width, height);
         let ink = piece.ink();
         let [size, _] = self.common.size.numbers().icon;
         let icon = self.icon()(&|icon| icon.live_text_color(&ink));

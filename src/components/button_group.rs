@@ -21,14 +21,15 @@ const fn between(size: Size) -> f32 {
     }
 }
 
-/// Points between two buttons of a connected group. Material has 2 for every size (`BetweenSpace` in
-/// `ConnectedButtonGroupSmallTokens.kt`, and `between-space` in
+/// Points between two buttons of a connected group, and between the parts of a split button. Material
+/// has 2 for every size (`BetweenSpace` in `ConnectedButtonGroupSmallTokens.kt` and in
+/// `SplitButtonSmallTokens.kt`, and `between-space` in
 /// `_md-comp-button-group-connected-xsmall.scss` and its four siblings, in the same folder).
 ///
 /// Glass has a thin dark line around it, a device pixel wide, where the page is as bright as it is.
 /// On a display with one pixel to the point the lines of two buttons fill a gap of 2, and it is one
 /// thick line. With 3 there is page between them on every display.
-const CONNECTED: f32 = 3.0;
+pub(super) const CONNECTED: f32 = 3.0;
 
 /// The corners between two buttons of a connected group, at rest and under a press:
 /// `inner-corner-corner-size` and `pressed-inner-corner-corner-size` in the same files.

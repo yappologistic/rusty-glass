@@ -4,13 +4,12 @@ use std::fmt;
 
 use rune::{El, Icon, IntoPressHandler, TxHandler};
 
+use super::button::Joint;
+use super::button_group::CONNECTED;
 use super::menu::home;
 use super::{Button, IconButton, Size};
 use crate::Group;
 use crate::material3::{Role, Scheme, shape};
-
-/// `SplitButtonSmallTokens.kt`, `BetweenSpace`.
-const BETWEEN: f32 = 2.0;
 
 /// Material's `keyboard_arrow_down`, drawn as a line.
 static DOWN: Icon = Icon {
@@ -21,14 +20,15 @@ static DOWN: Icon = Icon {
 
 /// From `SplitButtonSmallTokens.kt` and its four siblings: how wide the second part is with
 /// `TrailingButtonLeadingSpace` and `TrailingButtonTrailingSpace`, its `TrailingIconSize`,
-/// `InnerCornerSize`, and the `LeadingButtonTrailingSpace` of the first part.
-const fn numbers(size: Size) -> ([f32; 2], f32, f32) {
+/// `InnerCornerSize` with `InnerPressedCornerCornerSize`, and the `LeadingButtonTrailingSpace` of the
+/// first part.
+const fn numbers(size: Size) -> ([f32; 2], [f32; 2], f32) {
     match size {
-        Size::ExtraSmall => ([48.0, 22.0], shape::EXTRA_SMALL, 10.0),
-        Size::Small => ([48.0, 22.0], shape::EXTRA_SMALL, 12.0),
-        Size::Medium => ([56.0, 26.0], shape::EXTRA_SMALL, 24.0),
-        Size::Large => ([96.0, 38.0], shape::SMALL, 48.0),
-        Size::ExtraLarge => ([136.0, 50.0], shape::MEDIUM, 64.0),
+        Size::ExtraSmall => ([48.0, 22.0], [shape::EXTRA_SMALL, shape::SMALL], 10.0),
+        Size::Small => ([48.0, 22.0], [shape::EXTRA_SMALL, shape::MEDIUM], 12.0),
+        Size::Medium => ([56.0, 26.0], [shape::EXTRA_SMALL, shape::MEDIUM], 24.0),
+        Size::Large => ([96.0, 38.0], [shape::SMALL, shape::LARGE_INCREASED], 48.0),
+        Size::ExtraLarge => ([136.0, 50.0], [shape::MEDIUM, shape::LARGE_INCREASED], 64.0),
     }
 }
 
@@ -180,14 +180,19 @@ impl<'a> SplitButton<'a> {
     /// Both parts, as pieces of glass in `group`.
     #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, group: &mut Group) -> El {
-        let (part, inner, end) = numbers(self.size);
+        let (part, [inner, tight], end) = numbers(self.size);
         let round = shape::full(self.size.height());
         let more_key = self.more_key();
         let mut first = Button::new(self.scheme, &self.key, self.label)
             .size(self.size)
             .color(self.color)
             .disabled(self.disabled)
-            .part([round, inner], end);
+            .part([round, inner], end)
+            .joint(Joint {
+                sides: [round, inner],
+                pressed: [round, tight],
+                words: true,
+            });
         if let Some(icon) = self.icon {
             first = first.icon(icon);
         }
@@ -195,17 +200,26 @@ impl<'a> SplitButton<'a> {
             first = first.on_press(press);
         }
         // `TrailingButtonSelectedCornerSizePercent`: 50.
-        let start = if self.open { round } else { inner };
+        let [start, held] = if self.open {
+            [round; 2]
+        } else {
+            [inner, tight]
+        };
         let mut second = IconButton::new(self.scheme, &more_key, &DOWN, self.more)
             .size(self.size)
             .color(self.color)
             .disabled(self.disabled)
             .expanded(self.open)
-            .part(part, [start, round]);
+            .part(part, [start, round])
+            .joint(Joint {
+                sides: [start, round],
+                pressed: [held, round],
+                words: true,
+            });
         if let Some(toggle) = self.toggle {
             second = second.on_press(toggle);
         }
-        rune::row().gap(BETWEEN).child(first.el(group)).child(
+        rune::row().gap(CONNECTED).child(first.el(group)).child(
             rune::row()
                 .key(home(group, &more_key))
                 .child(second.el(group)),
