@@ -425,14 +425,16 @@ fn matter(p: vec2<f32>) -> Matter {
         if (d < one) { two = one; one = d; lead = i; }
         else if (d < two) { two = d; }
     }
-    // How far colour runs beside the nearest piece, and beside all others.
+    // How far colour runs beside the nearest piece, and beside all others. What covers this place counts
+    // as near, however deep it is in another piece: one that has only begun to come lies deepest in the
+    // button, and would hide the one that is on its way.
     var by_lead = 0.0;
     var by_rest = 0.0;
     for (var i = 0u; i < count; i++) {
         let run = g.shapes[i].page.y;
-        by_rest = max(by_rest, run * (1.0 - smoothstep(0.0, BESIDE * g.scale, each[i].x - one)));
+        by_rest = max(by_rest, run * (1.0 - smoothstep(0.0, BESIDE * g.scale, each[i].x - max(one, 0.0))));
         if (i != lead) {
-            by_lead = max(by_lead, run * (1.0 - smoothstep(0.0, BESIDE * g.scale, each[i].x - two)));
+            by_lead = max(by_lead, run * (1.0 - smoothstep(0.0, BESIDE * g.scale, each[i].x - max(two, 0.0))));
         }
     }
     var m = Matter(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0);

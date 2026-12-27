@@ -579,7 +579,7 @@ impl<'a> Tile<'a> {
             let looks = self.looks.iter().zip(away);
             let looks = looks.filter(|(look, _)| Some(look.index) != but);
             looks.fold(0.0_f32, |most, (look, away)| {
-                let near = 1.0 - smoothstep(0.0, BESIDE * k, away - beside);
+                let near = 1.0 - smoothstep(0.0, BESIDE * k, away - beside.max(0.0));
                 most.max(look.run() * near)
             })
         };
