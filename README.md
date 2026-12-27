@@ -182,7 +182,7 @@ glass on glass.
 | Component | For |
 |---|---|
 | `Button`, `IconButton` | one action or one switch, in five sizes, of glass or on it |
-| `ButtonGroup` | buttons side by side that give way to the one that is pressed |
+| `ButtonGroup` | buttons side by side that give way to the one that is pressed, or that have the shape of one, as tools or as a choice |
 | `SplitButton` | one action, and a menu of more of its kind beside it |
 | `Fab`, `FabMenu` | the main action of a page, and a few more that come out of it |
 | `Toolbar` | actions for what is on screen, with a floating button that can part from it |
@@ -196,6 +196,7 @@ glass on glass.
 | `Dialog` | a question or a few settings that come first, solid and over a scrim |
 | `Slider`, `Switch` | a value, and on or off, on a bar of glass or a solid page |
 | `Progress` | how far work is, or that it goes on, as a bar or a ring, on glass or a solid page |
+| `symbol` | an icon that goes over into the one that replaces it, on glass of your own |
 | `tooltip` | the name of a button that has only a symbol |
 
 The app keeps what is chosen, open or shown, and the component draws it. The documentation of each
