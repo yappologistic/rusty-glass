@@ -10,10 +10,16 @@
 //! The formulas are those of `glass.wgsl`, where they are explained. Everything is in encoded
 //! values, which is what such a window is made of.
 
+use std::collections::HashMap;
+use std::num::NonZeroUsize;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
+
 use rune::compose::{CpuBackdrop, CpuEffectSite};
 
 use crate::colour::{self, Encoded};
-use crate::render::{BLEED, Draw, MAX_PIECES, Shape, Style};
+use crate::render::{APART, BLEED, Draw, MAX_PIECES, PAIRS, Shape, Style, every, float, pixels};
 use crate::shape::{self, Body, Field};
 
 const WEIGHTS: Encoded = [0.2126, 0.7152, 0.0722];
@@ -47,8 +53,22 @@ const NEAR: f32 = 10.0;
 const BESIDE: f32 = 24.0;
 /// Points over which the light under a press fades.
 const GLOW_RADIUS: f32 = 40.0;
+/// Rows of tiles that are painted before they are laid over the page. It bounds the memory for them.
+const ROWS: u32 = 32;
+/// Most threads that paint a group. Rune paints the page on as many.
+const THREADS: u32 = 12;
+/// Pixels that take several times as long as a thread needs to start.
+const WORTH_A_THREAD: u32 = 8192;
 /// The longest way that a shadow falls down, in points.
 const DROP: f32 = 8.0;
+
+/// What counts as plain and as full of words, and what that means for the shadow: the constants of
+/// these names in the shader.
+const PLAIN: f32 = 0.01;
+const BUSY: f32 = 0.09;
+const CALM: f32 = 0.45;
+const CALM_FROST: f32 = 0.9;
+const DEEP: f32 = 1.7;
 
 /// Paints the group at `site`.
 pub(crate) fn paint(site: &mut CpuEffectSite<'_>, draw: &Draw) {
@@ -62,27 +82,135 @@ pub(crate) fn paint(site: &mut CpuEffectSite<'_>, draw: &Draw) {
         .map(|shape| Look::new(shape, draw.style, site.scale))
         .collect();
     let reach = looks.iter().fold(0.0_f32, |most, l| most.max(l.body.reach));
+    let depth = {
+        let calm = lerp(CALM_FROST, CALM, draw.style.liquid.min(1.0));
+        lerp(calm, DEEP, busy(&looks, backdrop, site.origin, site.scale))
+    };
     let decoded = colour::decoded();
-    let mut colours = vec![[0.0; 4]; wide * TILE as usize];
-    for from in (top..top + height).step_by(TILE as usize) {
+    for from in (top..top + height).step_by((TILE * ROWS) as usize) {
         let group = Group {
             looks: &looks,
             reach,
+            depth,
             decoded: &decoded,
             backdrop,
             site,
         };
-        colours.fill([0.0; 4]);
-        group.band(from, &mut colours);
-        for (y, line) in (from..top + height).zip(colours.chunks_exact(wide)) {
-            for (x, colour) in (left..).zip(line) {
-                // Where there is no alpha there is no colour either.
-                let [.., alpha] = *colour;
-                if alpha > 0.0 {
-                    site.target.blend_over_rgba(x, y, *colour);
+        for (top, colours) in group.rows(from) {
+            for (y, line) in (top..).zip(colours.chunks_exact(wide)) {
+                for (x, colour) in (left..).zip(line) {
+                    // Where there is no alpha there is no colour either.
+                    let [.., alpha] = *colour;
+                    if alpha > 0.0 {
+                        site.target.blend_over_rgba(x, y, *colour);
+                    }
                 }
             }
         }
+    }
+}
+
+/// How many threads can run at a time. The system is asked once, because that takes a while.
+fn processors() -> u32 {
+    static FOUND: OnceLock<u32> = OnceLock::new();
+    let count = |found: NonZeroUsize| u32::try_from(found.get()).unwrap_or(THREADS);
+    let most = || thread::available_parallelism().map_or(1, count);
+    *FOUND.get_or_init(|| most().min(THREADS))
+}
+
+/// Whether the group lies over words and other fine detail, `busy` in the shader. What it reads from a
+/// texture is found here when it is first asked for.
+fn busy(looks: &[Look<'_>], page: CpuBackdrop<'_>, origin: [f32; 2], scale: f32) -> f32 {
+    let detail = Detail::new(page, scale);
+    let [left, top, width, height] = page.rect().map(float);
+    let bleed = BLEED * scale;
+    let cells = |centre: f32, reach: f32, start: f32, length: f32| {
+        let from = ((centre - reach).max(start) / detail.cell).floor();
+        let to = ((centre + reach).min(start + length) / detail.cell).ceil();
+        pixels(from.max(0.0))..pixels(to.max(0.0))
+    };
+    let mut known = HashMap::new();
+    let mut sum = [0.0; 2];
+    for look in looks.iter().filter(|look| look.presence > 0.0) {
+        let Body { centre, half, .. } = look.body;
+        // The backdrop begins where the target does.
+        let ([x, y], [half_w, half_h]) = (centre, half);
+        let (x, y) = (x - origin[0], y - origin[1]);
+        let near = |cell: u32, centre: f32, half: f32| {
+            let away = ((float(cell) + 0.5) * detail.cell - centre).abs();
+            1.0 - smoothstep(half, half + bleed, away)
+        };
+        for row in cells(y, half_h + bleed, top, height) {
+            let weight = look.presence * near(row, y, half_h);
+            for column in cells(x, half_w + bleed, left, width) {
+                let weight = weight * near(column, x, half_w);
+                if weight <= 0.0 {
+                    continue;
+                }
+                let place = [column, row];
+                let found: [f32; 2] = *known.entry(place).or_insert_with(|| detail.at(place));
+                sum[0] += weight * found[0];
+                sum[1] += weight * found[1];
+            }
+        }
+    }
+    let [sum, all] = sum;
+    smoothstep(PLAIN, BUSY, sum / f32::max(all, 1e-3))
+}
+
+/// How much detail the page has, `detail` in the shader, in cells of 8 by 8 pairs of places.
+struct Detail<'a> {
+    page: CpuBackdrop<'a>,
+    /// Pixels across a cell.
+    cell: f32,
+    /// Pixels from one place to the next: one, or two and then a place is the mean of four pixels.
+    every: u32,
+    /// Pixels down and across from one place of a pair to the other.
+    apart: u32,
+}
+
+impl<'a> Detail<'a> {
+    fn new(page: CpuBackdrop<'a>, scale: f32) -> Self {
+        let every = every(scale);
+        Self {
+            page,
+            cell: every * float(PAIRS),
+            every: pixels(every),
+            apart: pixels((APART * scale).round()),
+        }
+    }
+
+    /// The mean difference of a pair, times the share of the pairs that lie on the page, and that share.
+    fn at(&self, [column, row]: [u32; 2]) -> [f32; 2] {
+        let [left, top, width, height] = self.page.rect();
+        let (right, bottom) = (left + width, top + height);
+        let side = PAIRS * self.every;
+        let (mut sum, mut count) = (0.0, 0);
+        for y in (row * side..(row + 1) * side).step_by(self.every as usize) {
+            for x in (column * side..(column + 1) * side).step_by(self.every as usize) {
+                if x < left || y < top || x >= right || y >= bottom {
+                    continue;
+                }
+                sum += (self.level(x, y) - self.level(x + self.apart, y + self.apart)).abs();
+                count += 1;
+            }
+        }
+        [sum, float(count)].map(|v| v / float(PAIRS * PAIRS))
+    }
+
+    /// Encoded brightness of a place.
+    fn level(&self, x: u32, y: u32) -> f32 {
+        let [left, top, width, height] = self.page.rect();
+        let (right, bottom) = (left + width, top + height);
+        let mut sum = 0.0;
+        for down in 0..self.every {
+            for across in 0..self.every {
+                let (x, y) = ((x + across).min(right - 1), (y + down).min(bottom - 1));
+                let [blue, green, red, _] = self.page.get_bgra(x, y).unwrap_or_default();
+                sum += grey([red, green, blue].map(f32::from));
+            }
+        }
+        sum / (255.0 * float(self.every * self.every))
     }
 }
 
@@ -91,6 +219,8 @@ struct Group<'a> {
     looks: &'a [Look<'a>],
     /// The longest reach of a piece.
     reach: f32,
+    /// How deep its shadow is.
+    depth: f32,
     /// Every value of eight bits as light.
     decoded: &'a [f32; 256],
     backdrop: CpuBackdrop<'a>,
@@ -104,6 +234,39 @@ impl Group<'_> {
         [centre(x) + left, centre(y) + top]
     }
 
+    /// Paints [`ROWS`] rows of tiles, and says with each where it begins. They know nothing of each
+    /// other, so any thread that is free takes the next. On a busy computer one that comes too late
+    /// finds nothing left to do.
+    fn rows(&self, top: u32) -> Vec<(u32, Vec<[f32; 4]>)> {
+        let [_, first, width, height] = self.site.scissor;
+        let lines = (first + height - top).min(TILE * ROWS);
+        let next = AtomicU32::new(0);
+        let paint = || {
+            let mut done = Vec::new();
+            loop {
+                let row = next.fetch_add(1, Ordering::Relaxed) * TILE;
+                if row >= lines {
+                    return done;
+                }
+                let size = width * TILE.min(lines - row);
+                let mut colours = vec![[0.0; 4]; size as usize];
+                self.band(top + row, &mut colours);
+                done.push((top + row, colours));
+            }
+        };
+        let threads = (width * lines / WORTH_A_THREAD).clamp(1, processors());
+        thread::scope(|scope| {
+            // Where the system has no thread left there is one fewer.
+            let start = |_| thread::Builder::new().spawn_scoped(scope, paint).ok();
+            let others: Vec<_> = (1..threads).filter_map(start).collect();
+            let mut done = paint();
+            for other in others {
+                done.extend(other.join().unwrap_or_default());
+            }
+            done
+        })
+    }
+
     /// The premultiplied colours of the glass in the lines from `top` on, which are a row of tiles.
     fn band(&self, top: u32, colours: &mut [[f32; 4]]) {
         let [left, first, width, height] = self.site.scissor;
@@ -113,7 +276,7 @@ impl Group<'_> {
         let mut lines: [Line; TILE as usize] = Default::default();
         for from in (left..right).step_by(TILE as usize) {
             let corner = self.place(from, top);
-            let Some(tile) = Tile::new(corner, self.looks, self.reach, self.site.scale) else {
+            let Some(tile) = Tile::new(corner, self) else {
                 continue;
             };
             let clipped = !clear_of_clip(self.site, corner);
@@ -157,11 +320,16 @@ impl Group<'_> {
             return None;
         }
         line.page.see(under, self.decoded);
+        let pale;
         let mut paint = match seen {
-            Seen::One(look) => line.pixel(field, look, row.tile.glow(p)),
+            Seen::One(look) => {
+                pale = look.pale;
+                line.pixel(field, look, row.tile.glow(p))
+            }
             // Between two pieces no pixel is like the next.
             Seen::Several(shape) => {
                 let look = Look::new((0, &shape), row.tile.style, row.tile.k);
+                pale = look.pale;
                 line.page
                     .under(field, &look, &look.edge(field), row.tile.glow(p))
             }
@@ -169,7 +337,9 @@ impl Group<'_> {
         let cover = (0.5 - field.distance).clamp(0.0, 1.0);
         if cover < 1.0 {
             paint = paint.map(|v| v * cover);
-            paint[3] += (1.0 - paint[3]) * row.shade(p, field) * line.page.thin;
+            let [soft, edge] = row.shade(p, field);
+            let edge = edge * (1.0 - 0.8 * drowned(line.page.bright, pale));
+            paint[3] += (1.0 - paint[3]) * (soft + edge) * line.page.thin;
         }
         let there = clip * line.page.there;
         if there < 1.0 {
@@ -203,7 +373,7 @@ struct Row<'t, 'a> {
     /// The outline, where it is the same all along: beside or in a straight side of one piece.
     level: Option<(Field, &'a Look<'a>)>,
     /// The shadow where that is the same too.
-    even: Option<f32>,
+    even: Option<[f32; 2]>,
     /// Room for those that can join.
     bodies: &'t mut [Body; MAX_PIECES],
 }
@@ -263,7 +433,7 @@ impl<'a> Row<'_, 'a> {
         Some((first, seen, count))
     }
 
-    fn shade(&self, p: [f32; 2], field: Field) -> f32 {
+    fn shade(&self, p: [f32; 2], field: Field) -> [f32; 2] {
         self.even.unwrap_or_else(|| self.tile.shade(p, field))
     }
 }
@@ -280,6 +450,8 @@ struct Tile<'a> {
     lit: bool,
     /// The longest reach in the group.
     reach: f32,
+    /// How deep its shadow is.
+    depth: f32,
     /// The widest ramp over which a piece goes over into the next, half of it.
     ramp: f32,
     k: f32,
@@ -319,7 +491,8 @@ impl<'a> Few<'a> {
 
 impl<'a> Tile<'a> {
     /// `from` is the centre of the first pixel. `None` where nothing is painted.
-    fn new(from: [f32; 2], looks: &'a [Look<'a>], reach: f32, k: f32) -> Option<Self> {
+    fn new(from: [f32; 2], group: &Group<'a>) -> Option<Self> {
+        let (looks, reach, k) = (group.looks, group.reach, group.site.scale);
         let middle = from.map(|v| v + TILE_HALF);
         let mut away = [f32::MAX; MAX_PIECES];
         let mut least = f32::MAX;
@@ -355,6 +528,7 @@ impl<'a> Tile<'a> {
             looks,
             lit: looks.iter().any(|look| look.light() > 0.0),
             reach,
+            depth: group.depth,
             ramp,
             k,
             style: any.style,
@@ -451,7 +625,7 @@ impl<'a> Tile<'a> {
         let even = level.and_then(|(field, _)| {
             self.cast.only()?;
             let shade = self.shade(first, field);
-            (shade.to_bits() == self.shade(last, field).to_bits()).then_some(shade)
+            (shade.map(f32::to_bits) == self.shade(last, field).map(f32::to_bits)).then_some(shade)
         });
         Row {
             tile: self,
@@ -461,8 +635,8 @@ impl<'a> Tile<'a> {
         }
     }
 
-    /// How much light the shadow takes at `p` from a white page.
-    fn shade(&self, p: [f32; 2], field: Field) -> f32 {
+    /// How much light the shadow takes at `p` from a white page, and how much the dark edge.
+    fn shade(&self, p: [f32; 2], field: Field) -> [f32; 2] {
         let k = self.k;
         let mut away = [0.0; MAX_PIECES];
         let mut least = f32::MAX;
@@ -487,10 +661,12 @@ impl<'a> Tile<'a> {
         let bleed = BLEED * k;
         let shade = lerp(0.10, 0.16, high) / (1.0 + (below / (lerp(4.6, 7.0, high) * k)).exp())
             + 0.05 * fall(field.distance.max(0.0) / (1.3 * k));
+        let shade = shade * self.depth;
         let [across, _] = field.normal;
         let far = field.distance.max(0.0) / (0.6 * k);
-        let shade = shade + 0.26 * self.style.liquid.min(1.0) * across * across * fall(far * far);
-        shade * cast * self.style.shadow * (1.0 - smoothstep(bleed * 0.6, bleed, field.distance))
+        let edge = 0.26 * self.style.liquid.min(1.0) * across * across * fall(far * far);
+        let fades = 1.0 - smoothstep(bleed * 0.6, bleed, field.distance);
+        [shade, edge].map(|v| v * cast * self.style.shadow * fades)
     }
 }
 
@@ -711,7 +887,7 @@ impl<'a> Look<'a> {
         let line = fall(lerp(0.9, 1.0, liquid)) * lerp(0.66, lerp(0.5, 1.25, pale), liquid)
             + fall(wide) * lerp(0.15, 0.30, liquid);
         let gleam = self.style.rim * self.presence;
-        let shoulder = (fall(6.0) - fall(1.2)) * (0.35 + 0.65 * lobe);
+        let shoulder = (fall((self.round / k).clamp(1.3, 6.0)) - fall(1.2)) * (0.35 + 0.65 * lobe);
         let dome = (1.0 - inside / (0.5 * self.half).min(self.round.max(1.0))).clamp(0.0, 1.0);
         let lit_side = facing * dome * liquid * gleam;
         let gather = if lit_side < 0.0 {
@@ -719,13 +895,13 @@ impl<'a> Look<'a> {
         } else {
             0.0
         };
-        let edge = (inside - 0.4 * k) / (0.7 * k);
+        let edge = (inside - lerp(0.4, 0.3, liquid) * k) / (lerp(0.7, 0.5, liquid) * k);
         let border = self.style.border;
         Edge {
             brim: lerp(0.34, 0.5, liquid) * brim * brim * self.style.lens * (1.0 - clear),
             line: line * lobe * gleam * rim,
             shoulder: lerp(0.03, 0.13, pale) * shoulder * gleam * (1.0 - 0.6 * liquid),
-            entry: lit_side.max(0.0) * dome * lerp(0.10, 0.12, pale),
+            entry: lit_side.max(0.0) * dome * lerp(0.10, 0.05, pale),
             gather,
             fine: self::fall(edge * edge) * pale * lerp(0.6, 1.0, liquid) * gleam,
             facing,
@@ -745,7 +921,7 @@ impl<'a> Look<'a> {
         let [.., clear] = self.shape.fx;
         let [side, ..] = self.shape.more;
         let [_, _, limit, chroma] = self.shape.touch;
-        let drowned = bright * (1.0 - pale);
+        let drowned = drowned(bright, pale);
         let against = drowned.max((1.0 - bright) * pale);
 
         let level = grey(under);
@@ -758,13 +934,20 @@ impl<'a> Look<'a> {
         e = colour::mix(e, [tr, tg, tb], density * open);
 
         let caught = lerp(lerp(0.55, 0.95, liquid), 1.3, level);
-        let light = edge.line * caught * (1.0 - lerp(0.75, 0.45, liquid) * drowned);
+        let strongest = under.iter().fold(0.0_f32, |most, v| most.max(*v));
+        let some = (strongest / 0.2).min(1.0);
+        let light = edge.line * caught * lerp(0.7, 1.0, some);
+        let light = light * (1.0 - lerp(0.75, 0.95, liquid) * drowned);
+        let most = e.iter().fold(0.0_f32, |most, v| most.max(*v)) + 0.02;
+        let own = e.map(|v| lerp(1.0, (v + 0.02) / most, 0.5));
         let shade = edge.shoulder * caught + edge.entry;
         e = e.map(|v| (v - shade).max(0.0));
-        e = colour::mix(e, [1.0; 3], edge.gather * (1.0 - 0.6 * drowned));
+        e = colour::mix(e, own, edge.gather * (1.0 - 0.95 * drowned));
         let fine = edge.fine * bright;
-        let strongest = under.iter().fold(0.2_f32, |most, v| most.max(*v));
-        let tint = under.map(|v| lerp(1.0, v / strongest, 0.3));
+        let mut tint = own;
+        for (tint, beside) in tint.iter_mut().zip(under) {
+            *tint *= lerp(1.0, beside / strongest.max(1e-3), 0.3 * some);
+        }
         e = colour::mix(e, tint, (light * 1.25).clamp(0.0, 1.0) * (1.0 - fine));
         e = e.map(|v| v - 0.07 * fine * (1.25 - 0.5 * edge.facing));
         if glow > 0.0005 {
@@ -779,7 +962,7 @@ impl<'a> Look<'a> {
 }
 
 /// Depth of the rim.
-pub(crate) fn shoulder(half: f32, radii: [f32; 4], liquid: f32, k: f32) -> f32 {
+fn shoulder(half: f32, radii: [f32; 4], liquid: f32, k: f32) -> f32 {
     let round = radii.iter().fold(half, |least, r| least.min(*r));
     let frosted = (half * 0.62).min(30.0 * k).min(round);
     let beyond = (liquid - 1.0).max(0.0);
@@ -798,6 +981,11 @@ fn strengthen(e: Encoded, grey: f32, by: f32, liquid: f32) -> Encoded {
     let more = (by - 1.0).max(0.0);
     let gain = lerp(by, 1.0 + more * room / (more + room).max(1e-3), liquid);
     from.map(|v| (grey + v * gain).clamp(0.0, 1.0))
+}
+
+/// How much of its light the rim of dark glass loses to a bright page.
+fn drowned(bright: f32, pale: f32) -> f32 {
+    smoothstep(0.2, 0.8, bright) * (1.0 - pale)
 }
 
 /// How much green a darkened yellow gives up, `AMBER` in the shader.
@@ -826,12 +1014,9 @@ fn squeeze(e: Encoded, side: f32, lift: f32, liquid: f32, clear: f32) -> Encoded
     e.map(|v| side + (v - side) * (1.0 - l) * (1.0 + q) / (1.0 + q * most) + smoke)
 }
 
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "pixels of a window, exact up to 16 million"
-)]
+/// Centre of a pixel.
 fn centre(pixel: u32) -> f32 {
-    pixel as f32 + 0.5
+    float(pixel) + 0.5
 }
 
 #[cfg(test)]
@@ -839,6 +1024,36 @@ mod tests {
     use super::*;
     use crate::env::{Air, Env};
     use crate::material::Glass;
+
+    /// A number that both painters use stands in both, beside what it is for.
+    #[test]
+    fn the_shader_has_the_same_numbers() {
+        let shader = include_str!("glass.wgsl");
+        let there = |name: &str| -> f32 {
+            let mut found = shader.lines().filter_map(|line| {
+                let line = line.strip_prefix("const ")?.strip_prefix(name)?;
+                let (_, value) = line.strip_prefix(": ")?.split_once(" = ")?;
+                value.trim_end_matches([';', 'u']).parse().ok()
+            });
+            found.next().unwrap_or_else(|| panic!("no {name}"))
+        };
+        macro_rules! same {
+            ($($name:ident)*) => {
+                [$((stringify!($name), $name)),*]
+            };
+        }
+        let here =
+            same!(NEAR BESIDE GLOW_RADIUS PLAIN BUSY CALM CALM_FROST DEEP AMBER SQUEEZE SMOKE);
+        for (name, value) in here {
+            assert_eq!(value.to_bits(), there(name).to_bits(), "{name}");
+        }
+        for (name, value) in [
+            ("MAX", float(u32::try_from(MAX_PIECES).unwrap())),
+            ("PAIRS", float(PAIRS)),
+        ] {
+            assert_eq!(value.to_bits(), there(name).to_bits(), "{name}");
+        }
+    }
 
     /// `Look::extremes` looks at black and at white. No colour between them is worse: not the
     /// strongest red, which dark glass dims less than white.

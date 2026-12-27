@@ -3,6 +3,8 @@
 use rune::compose::{Compositor as _, CpuFrame};
 use rune::render::cpu_boot::CpuPainter;
 use rune::{App, AppSpec, Color, Cx, El};
+use rusty_glass::components::{Button, Menu, MenuItem};
+use rusty_glass::material3::Seed;
 use rusty_glass::{Edge, Env, Glass, GlassCompositor, GlassPass, scroll_edge, warm};
 
 use crate::rig::{Picture, Rig, State, grey};
@@ -110,19 +112,234 @@ fn glass_without_a_card_looks_like_glass_with_one() {
                     return;
                 };
                 rig.arrive();
-                let card = rig.picture();
-                let own = without_card(&mut rig);
-                for y in 0..card.height {
-                    for x in 0..card.width {
-                        let (a, b) = (card.pixel(x, y), own.pixel(x, y));
-                        assert!(
-                            a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 3),
-                            "{which} glass of strength {strength} on a {page} page at {scale}: \
-                             {a:?} with a card and {b:?} without one at {x}, {y}"
-                        );
-                    }
-                }
+                let name = format!("{which} glass of strength {strength} on a {page} page");
+                like_the_card(&mut rig, &name);
             }
+        }
+    }
+}
+
+/// Two pieces, of which one lies over fine lines that end well inside of it.
+fn lines(state: &State) -> El {
+    let page = rune::el().w_full().h_full().fill(grey(0.9));
+    let lines = (0..30_u8).map(|line| {
+        let line = rune::el().absolute(84.0 + f32::from(line) * 4.0, 70.0);
+        line.size(2.0, 60.0).fill(Color::BLACK)
+    });
+    let mut group = state.glass.group("bar");
+    let one = group.piece("one", state.quiet).size(200.0, 120.0);
+    let one = one.radius(28.0).el();
+    let two = group.piece("two", state.quiet).size(48.0, 48.0).pill().el();
+    let row = group.el(rune::row().gap(16.0).child(one).child(two));
+    page.children(lines)
+        .child(rune::row().absolute(40.0, 40.0).child(row))
+}
+
+/// Both painters look at the page under the glass, and find it as busy. Beside the glass, where
+/// nothing is bent or blurred, their shadows are the same.
+#[test]
+fn the_shadow_over_words_is_as_deep_without_a_card() {
+    for scale in [1.0, 1.5, 2.0] {
+        let Some(mut rig) = Rig::new(SIZE, scale, |s| s.view = lines) else {
+            return;
+        };
+        rig.arrive();
+        let card = rig.picture();
+        let own = without_card(&mut rig);
+        let page = card.level(4.0, 4.0);
+        for (x, y) in [(140.0, 162.0), (140.0, 170.0), (36.0, 100.0), (280.0, 93.0)] {
+            let [card, own] = [&card, &own].map(|picture| page - picture.level(x, y));
+            assert!((card - own).abs() <= 2.0, "{card} and {own} at {x}, {y}");
+            assert!(y > 165.0 || card > 8.0, "{card} at {x}, {y}");
+        }
+    }
+}
+
+/// Two pieces of a group far from each other, and fine lines: a field of them between the two, which
+/// lies under neither, and a narrow strip across one, in another place on every page.
+fn far_apart(state: &State) -> El {
+    let page = rune::el().w_full().h_full().fill(grey(0.9));
+    let lines = |x: f32, y: f32, count: u8, height: f32| {
+        let line = move |index: u8| {
+            let line = rune::el().absolute(x + f32::from(index) * 4.0, y);
+            line.size(2.0, height).fill(Color::BLACK)
+        };
+        (0..count).map(line)
+    };
+    #[expect(clippy::cast_precision_loss, reason = "a few pages")]
+    let strip = 36.0 + 23.0 * state.page as f32;
+    let mut group = state.glass.group("far");
+    let mut place = |key: &str, x: f32, y: f32| {
+        let piece = group.piece(key, state.quiet).size(80.0, 40.0).pill();
+        piece.el().absolute(x, y)
+    };
+    let pieces = [place("one", 40.0, 40.0), place("two", 380.0, 220.0)];
+    let whole = rune::el().w_full().h_full().children(pieces);
+    let glass = group.el(whole).absolute(0.0, 0.0).w_full().h_full();
+    page.children(lines(170.0, 20.0, 40, 260.0))
+        .children(lines(strip, 36.0, 6, 48.0))
+        .child(glass)
+}
+
+/// What is near no piece counts for nothing, however large the group is, and the rest counts by how
+/// near it is. Both painters add it up in their own way.
+#[test]
+fn only_words_near_a_piece_deepen_the_shadow() {
+    for scale in [1.0, 2.0] {
+        let mut deepest = 0.0_f32;
+        for page in 0..3 {
+            let Some(mut rig) = Rig::new((500.0, 300.0), scale, |s| {
+                (s.view, s.page) = (far_apart, page);
+            }) else {
+                return;
+            };
+            rig.arrive();
+            let card = rig.picture();
+            let own = without_card(&mut rig);
+            // Under the piece that no line comes near. The mean, or the dither would count.
+            let shadow = |picture: &Picture| {
+                let places = (0..40_u8).map(|i| 400.0 + f32::from(i));
+                let row = places.map(|x| picture.level(300.0, 4.0) - picture.level(x, 262.0));
+                row.sum::<f32>() / 40.0
+            };
+            let [card, own] = [shadow(&card), shadow(&own)];
+            assert!(
+                (card - own).abs() < 0.7,
+                "{card} and {own} on page {page} at {scale}"
+            );
+            assert!(card < 17.0, "{card} on page {page} at {scale}");
+            deepest = deepest.max(card);
+        }
+        assert!(deepest > 7.0, "{deepest}: the lines are not seen at all");
+    }
+}
+
+/// Glass over fine lines that lie under its right half alone, on a card. On page 1 the card fades,
+/// so it is painted on a surface of its own that begins inside the window.
+fn card(state: &State) -> El {
+    let lines = (0..24_u8).map(|line| {
+        let line = rune::el().absolute(134.0 + f32::from(line) * 4.0, 40.0);
+        line.size(2.0, 60.0).fill(Color::BLACK)
+    });
+    let mut group = state.glass.group("one");
+    let glass = group.piece("one", state.quiet).size(200.0, 100.0);
+    let glass = glass.radius(28.0).el();
+    let glass = group.el(rune::row().child(glass));
+    let card = rune::el().absolute(100.0, 50.0).size(260.0, 170.0);
+    let card = card.fill(grey(0.9)).children(lines);
+    let card = card.child(glass.absolute(30.0, 20.0));
+    let card = card.opacity([1.0, 0.9][state.page % 2]);
+    rune::el().w_full().h_full().fill(grey(0.9)).child(card)
+}
+
+/// The glass looks for words where they are, also on a card that fades.
+#[test]
+fn the_shadow_over_words_is_as_deep_on_a_card_that_fades() {
+    for scale in [1.0, 2.0] {
+        let shadow = |page: usize| {
+            let mut rig = Rig::new((400.0, 260.0), scale, |s| (s.view, s.page) = (card, page))?;
+            rig.arrive();
+            let picture = rig.picture();
+            Some(picture.level(4.0, 4.0) - picture.level(230.0, 174.0))
+        };
+        let (Some(whole), Some(faded)) = (shadow(0), shadow(1)) else {
+            return;
+        };
+        assert!(whole > 10.0 && faded > 0.8 * whole, "{whole} and {faded}");
+    }
+}
+
+fn like_the_card(rig: &mut Rig, name: &str) {
+    let card = rig.picture();
+    let own = without_card(rig);
+    for y in 0..card.height {
+        for x in 0..card.width {
+            let (a, b) = (card.pixel(x, y), own.pixel(x, y));
+            assert!(
+                a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 3),
+                "{name} at {}: {a:?} with a card and {b:?} without one at {x}, {y}",
+                rig.scale
+            );
+        }
+    }
+}
+
+/// Two pieces far apart in a box that cuts them off: on page 0 at round corners, on page 1 it fades
+/// out. Behind the second one the page is half there.
+fn cut(state: &State) -> El {
+    let mut group = state.glass.group("cut");
+    let mut place = |key: &str, x: f32, y: f32| {
+        let piece = group.piece(key, state.quiet).size(90.0, 44.0).radius(14.0);
+        piece.el().absolute(x, y)
+    };
+    let pieces = [place("above", 10.3, -8.0), place("below", 170.0, 90.4)];
+    let whole = rune::el().w_full().h_full().children(pieces);
+    let glass = group.el(whole).absolute(0.0, 0.0).w_full().h_full();
+    let hole = rune::el().size(250.0, 170.0).child(glass);
+    let hole = if state.page == 0 {
+        hole.clip_rounded(30.0)
+    } else {
+        hole.clip_fade(30.0, 0.0, 30.0, 0.0)
+    };
+    let part = |x: f32, width: f32, colour: Color| {
+        let part = rune::el().absolute(x, 0.0).size(width, SIZE.1);
+        part.fill(colour)
+    };
+    // What fades is painted on a surface of its own, and only there can the page be half there.
+    let layer = rune::el()
+        .size(330.0, 180.0)
+        .absolute(9.0, 7.0)
+        .opacity(0.8);
+    let layer = layer
+        .child(part(0.0, 140.0, Color::srgb(0x0030_5a9c)))
+        .child(part(140.0, 220.0, Color::srgb(0x00c0_8030).alpha(0.5)))
+        .child(hole.absolute(12.0, 14.0));
+    let page = rune::el().w_full().h_full().fill(Color::WHITE);
+    page.child(layer)
+}
+
+#[test]
+fn glass_that_is_cut_off_looks_the_same_without_a_card() {
+    for (page, scale) in [(0, 1.0), (1, 1.0), (0, 1.5)] {
+        let Some(mut rig) = Rig::new(SIZE, scale, |s| {
+            (s.view, s.page) = (cut, page);
+            s.quiet = Glass::regular(grey(0.97), grey(0.09));
+        }) else {
+            return;
+        };
+        rig.arrive();
+        like_the_card(&mut rig, &format!("glass cut off on page {page}"));
+    }
+}
+
+/// A button near an end of the window, with a menu that lies outside of its group.
+fn reaching(state: &State) -> El {
+    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+    let mut group = state.glass.group("group");
+    let button = Button::new(&scheme, "opener", "Sort").on_press(|_: &mut State| {});
+    let menu = Menu::new(&scheme, "menu", button, state.out).width(150.0);
+    let menu = menu.item(MenuItem::new("Name").checked(true));
+    let menu = menu.item(MenuItem::new("Age").checked(false));
+    let row = rune::row().child(menu.el(&mut group));
+    let [x, y] = [[4.0, 4.0], [250.0, 140.0]][state.page];
+    let page = rune::el().w_full().h_full().fill(grey(0.3));
+    page.child(group.el(row).absolute(x, y))
+}
+
+/// Its surface begins far from its container and is cut off by the window.
+#[test]
+fn a_menu_looks_the_same_without_a_card() {
+    for (page, scale) in [(0, 1.0), (1, 1.5)] {
+        let Some(mut rig) = Rig::new(SIZE, scale, |s| {
+            (s.view, s.page) = (reaching, page);
+        }) else {
+            return;
+        };
+        rig.arrive();
+        for out in [false, true, false] {
+            rig.stepper.update(|state, _| state.out = out);
+            rig.settle();
+            like_the_card(&mut rig, &format!("a menu, {out}, at place {page}"));
         }
     }
 }

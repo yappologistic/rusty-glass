@@ -1,19 +1,53 @@
 //! What each component looks like and does in the states that `components.rs` does not go through.
 
 use rune::{Color, Cx, Direction, El, ElementInfo, Key, KeyEvent, Mods, TouchPhase};
+use rusty_glass::Stage;
 use rusty_glass::components::{
-    Button, ButtonGroup, Fab, IconButton, Menu, MenuItem, SearchBar, Segments, Size, Slider,
-    SplitButton, Switch, Toolbar, Width, tooltip,
+    Button, ButtonGroup, Fab, Ground, IconButton, Menu, MenuItem, SearchBar, Segments, Size,
+    Slider, Snackbar, SplitButton, Switch, Toolbar, Width, tooltip,
 };
-use rusty_glass::material3::{Role, Seed};
+use rusty_glass::material3::{Fill, Role, Seed};
 
 use crate::components::{SIGN, click, click_at, focused, key, log, note, page, rect, rig, scheme};
 use crate::history::Bare;
-use crate::rig::{Rig, State, contrast, near};
+use crate::rig::{Picture, Rig, State, contrast, near};
 
 /// How much more blue than green there is: the scheme of these tests is violet.
 fn violet([_, g, b]: [u8; 3]) -> i32 {
     i32::from(b) - i32::from(g)
+}
+
+/// What is on looks the same on a bar and on glass of its own, and the accent is that of the one
+/// main action.
+#[test]
+fn a_button_that_is_on_is_quieter_than_the_main_one() {
+    let view = |state: &State| {
+        let scheme = scheme(state);
+        let mut group = state.glass.group("buttons");
+        let button =
+            |name: &str| IconButton::new(&scheme, name, &SIGN, name).on_press(note("pressed"));
+        let main = button("main").color(Role::Primary).el(&mut group);
+        let own = button("own").checked(true).el(&mut group);
+        let bar = Toolbar::new(&scheme, "bar", "Bar")
+            .item(button("on it").checked(true))
+            .item(button("asked").color(Role::Primary).checked(true))
+            .el(&mut group);
+        let all = rune::row().gap(24.0).child(main).child(own).child(bar);
+        page(group.el(all))
+    };
+    for round in [0, 1] {
+        let Some(mut rig) = rig(view, |state| state.round = round) else {
+            return;
+        };
+        let picture = rig.picture();
+        let [main, own, on, asked] = ["main", "own", "on it", "asked"].map(|name| {
+            let [x, y, _, h] = rect(&rig, "button", name);
+            violet(picture.at(x + 9.0, y + h * 0.5))
+        });
+        let tell = format!("{round}: {main}, {own}, {on}, {asked}");
+        assert!(3 * own < 2 * main && 3 * on < 2 * asked, "{tell}");
+        assert!((own - on).abs() < 14 && own > 0 && on > 0, "{tell}");
+    }
 }
 
 #[test]
@@ -209,7 +243,7 @@ fn a_slider_shows_its_steps_and_who_holds_it() {
     let track = picture.colour(x + 30.0, line);
     assert_eq!(track, picture.colour(x + 70.0, line));
     // The handle is 4 wide, and 2 while the keyboard has it, with a ring around it.
-    let dark = |picture: &crate::rig::Picture, at: f32| {
+    let dark = |picture: &Picture, at: f32| {
         contrast(
             picture.colour(x + 100.0 + at, y + 12.0),
             picture.colour(x + 30.0, y + 12.0),
@@ -387,7 +421,9 @@ fn every_line_of_a_menu_can_be_reached_in_any_room() {
 
 #[test]
 fn a_menu_can_open_upward() {
-    let Some(mut rig) = rig(chapters, |state| state.page = 1) else {
+    // Lower than what is over the button, or it would turn to the other side.
+    let low = |state: &State| chapters_in(state, 160.0);
+    let Some(mut rig) = rig(low, |state| state.page = 1) else {
         return;
     };
     let button = rect(&rig, "button", "Chapters");
@@ -563,7 +599,7 @@ fn the_parts_of_a_split_button_stay_two() {
         }) else {
             return;
         };
-        rig.settle();
+        rig.arrive();
         let send = rect(&rig, "button", "Send");
         let more = rect(&rig, "button", "More ways to send");
         let edge = send[0] + send[2];
@@ -576,7 +612,7 @@ fn the_parts_of_a_split_button_stay_two() {
                 let runtime = rig.stepper.runtime_mut();
                 runtime.pointer_move(x + w * 0.5, y + h * 0.5);
                 runtime.pointer_down(x + w * 0.5, y + h * 0.5);
-                rig.settle();
+                rig.arrive();
             }
             // The page is a darker grey than the glass on it. A part that is held is larger, the
             // other makes room, and the gap goes with the two.
@@ -592,7 +628,7 @@ fn the_parts_of_a_split_button_stay_two() {
             if let Some(name) = name {
                 rig.release(if name == "Send" { "send" } else { "send/more" });
                 rig.stepper.update(|state, _| state.out = false);
-                rig.settle();
+                rig.arrive();
             }
         }
     }
@@ -812,6 +848,269 @@ fn a_finger_scrolls_past_a_slider_and_moves_it_only_along() {
                 (along, !along),
                 "standing {stands}, along {along}: {heard:?} {now:?}"
             );
+        }
+    }
+}
+
+/// In a dialog a button without a fill is told from the text around it by its colour, as Material's
+/// is. On glass it has the ink of the glass, which can be read there, and so has one that is greyed.
+#[test]
+fn a_text_button_has_the_accent_on_a_page_alone() {
+    let ink = |solid: bool, disabled: bool| {
+        let mut rig = Bare::new((solid, disabled, Stage::new()), dialog, |app| &app.2);
+        rig.rest();
+        let all = rig.runtime.elements();
+        let words = all.iter().find(|el| el.text.as_deref() == Some("Later"));
+        words.and_then(|el| el.text_color).unwrap().hex()
+    };
+    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+    assert_eq!(ink(true, false), scheme.primary.hex());
+    assert_eq!(ink(true, true), scheme.on_surface.hex());
+    assert_eq!(ink(false, false), scheme.glass().ink().hex());
+}
+
+fn dialog((solid, disabled, stage): &(bool, bool, Stage), _: &mut Cx<(bool, bool, Stage)>) -> El {
+    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
+    let later = Button::new(&scheme, "later", "Later").disabled(*disabled);
+    if *solid {
+        let fill = Fill {
+            color: scheme.surface_container_high,
+            ink: scheme.on_surface,
+        };
+        return later.on(&Ground::solid(&scheme, stage, fill));
+    }
+    let mut group = stage.group("bar");
+    let bar = Toolbar::new(&scheme, "bar", "Bar").child(|ground| later.on(ground));
+    let bar = bar.el(&mut group);
+    group.el(rune::row().child(bar))
+}
+
+/// Middle of what in `rect` has nearly the strongest contrast to `ground` there is, and that
+/// contrast.
+fn mark(picture: &Picture, [x, y, w, h]: [f32; 4], ground: Color) -> ([f32; 2], f32) {
+    let steps = |length: f32| {
+        std::iter::successors(Some(0.25_f32), |at| Some(at + 0.5))
+            .take_while(move |at| *at < length)
+    };
+    let points: Vec<([f32; 2], f32)> = steps(w)
+        .flat_map(|dx| steps(h).map(move |dy| [x + dx, y + dy]))
+        .map(|at| (at, contrast(picture.colour(at[0], at[1]), ground)))
+        .collect();
+    let best = points.iter().map(|(_, seen)| *seen).fold(0.0, f32::max);
+    let strong = points.iter().filter(|(_, seen)| *seen > best * 0.8);
+    let (sum, count) = strong.fold(([0.0; 2], 0.0), |([a, b], n), ([x, y], _)| {
+        ([a + x, b + y], n + 1.0)
+    });
+    (sum.map(|v| v / count), best)
+}
+
+#[test]
+fn a_slider_and_a_switch_that_cannot_be_used_have_no_colour() {
+    let view = |state: &State| {
+        let scheme = scheme(state);
+        let mut group = state.glass.group("controls");
+        let slider = Slider::new("level", "Volume", 1.0)
+            .width(204.0)
+            .disabled(state.out)
+            .on_change(|_: &mut State, _, _| {});
+        let switch = Switch::new("grid", "Grid", true)
+            .disabled(state.out)
+            .on_press(|_: &mut State| {});
+        let bar = Toolbar::new(&scheme, "bar", "Bar")
+            .child(|ground| slider.on(ground))
+            .child(|ground| switch.on(ground))
+            .el(&mut group);
+        page(group.el(rune::row().child(bar)))
+    };
+    for round in [0, 1] {
+        for out in [false, true] {
+            let Some(mut rig) = rig(view, |state| {
+                state.out = out;
+                state.round = round;
+            }) else {
+                return;
+            };
+            let picture = rig.picture();
+            let [x, y, w, h] = rect(&rig, "slider", "Volume");
+            let track = picture.at(x + w * 0.5, y + h * 0.5);
+            let [x, y, _, h] = rect(&rig, "switch", "Grid");
+            let on = picture.at(x + 10.0, y + h * 0.5);
+            for colour in [track, on] {
+                assert_eq!(violet(colour) < 18, out, "{colour:?}, {round}");
+            }
+        }
+    }
+}
+
+/// The arrow has the ink of the words beside it, and stands off the middle, away from the round
+/// end. While the menu is open that part is round on both sides, and the arrow is in the middle.
+#[test]
+fn the_arrow_of_a_split_button_is_in_ink_and_looks_centred() {
+    for (toward, view) in [
+        (-1.0, split as fn(&State) -> El),
+        (1.0, |state| split(state).dir(Direction::Rtl)),
+    ] {
+        for round in [0, 1] {
+            let Some(mut rig) = rig(view, |state| {
+                state.page = 4;
+                state.round = round;
+            }) else {
+                return;
+            };
+            // While the menu is open the button is out of reach, and its place is the same.
+            let [words, part] =
+                ["Send", "More ways to send"].map(|name| rect(&rig, "button", name));
+            for open in [false, true] {
+                rig.stepper.update(move |state, _| state.out = open);
+                rig.settle();
+                let picture = rig.picture();
+                let inner = |[x, y, w, h]: [f32; 4]| [x + w * 0.2, y + h * 0.25, w * 0.6, h * 0.5];
+                let ground = picture.colour(part[0] + part[2] * 0.5, part[1] + part[3] * 0.2);
+                let (_, said) = mark(&picture, inner(words), ground);
+                let (at, seen) = mark(&picture, inner(part), ground);
+                assert!(seen > said * 0.85, "{seen} beside {said}, {round} {open}");
+                // `ExtraLarge` has corners of 12 and 68.
+                let off = if open { 0.0 } else { toward * 0.11 * 56.0 };
+                let from = at[0] - part[0] - part[2] * 0.5;
+                assert!((from - off).abs() < 0.8, "{from} and not {off}, {round}");
+            }
+        }
+    }
+}
+
+/// `SnackbarTokens` leaves nothing beside the target of the cross, so it stands where the round end
+/// has its middle.
+#[test]
+fn the_cross_of_a_message_is_in_the_middle_of_its_round_end() {
+    let view = |state: &State| {
+        let scheme = scheme(state);
+        let mut group = state.glass.group("message");
+        let message = Snackbar::new(&scheme, "message", "Moved", true)
+            .dismiss("Dismiss", |_: &mut State| {})
+            .el(&mut group);
+        page(group.el(rune::row().child(message)))
+    };
+    let Some(mut rig) = rig(view, |_| {}) else {
+        return;
+    };
+    rig.settle();
+    let mut all = rig.stepper.runtime().elements().into_iter();
+    let [x, _, w, h] = all.find(|el| el.path.ends_with("/message")).unwrap().rect;
+    let [cx, _, cw, _] = rect(&rig, "button", "Dismiss");
+    let left = x + w - (cx + cw * 0.5);
+    assert!((left - h * 0.5).abs() < 0.6, "{left} from the end of {h}");
+}
+
+/// A line that is in force and cannot be chosen is fainter than one that can, words and fill.
+#[test]
+fn a_line_in_force_that_cannot_be_chosen_is_faint() {
+    let view = |state: &State| {
+        let scheme = scheme(state);
+        let mut group = state.glass.group("lines");
+        let button = IconButton::new(&scheme, "button", &SIGN, "Lines");
+        let menu = Menu::new(&scheme, "menu", button, true)
+            .item(MenuItem::new("One").checked(true).disabled(state.out))
+            .item(MenuItem::new("Two").checked(false))
+            .on_choose(|_: &mut State, _, _| {})
+            .on_dismiss(|_: &mut State| {})
+            .el(&mut group);
+        page(group.el(rune::row().child(menu)))
+    };
+    for round in [0, 1] {
+        let fill = |out: bool| {
+            let mut rig = rig(view, |state| {
+                state.out = out;
+                state.round = round;
+            })?;
+            rig.settle();
+            let picture = rig.picture();
+            let [own, other] = ["One", "Two"].map(|name| {
+                let [x, y, w, h] = rect(&rig, "menuitemradio", name);
+                picture.at(x + w * 0.8, y + h * 0.5)
+            });
+            Some(
+                (0..3)
+                    .map(|c| u32::from(own[c].abs_diff(other[c])))
+                    .sum::<u32>(),
+            )
+        };
+        let (Some(usable), Some(greyed)) = (fill(false), fill(true)) else {
+            return;
+        };
+        assert!(greyed > 0 && greyed * 2 < usable, "{greyed} of {usable}");
+    }
+}
+
+/// Buttons with words keep as far from the end of their bar as buttons with a symbol.
+#[test]
+fn a_bar_leaves_the_same_room_at_both_ends() {
+    let view = |state: &State| {
+        let scheme = scheme(state);
+        let mut group = state.glass.group("ends");
+        let bar = Toolbar::new(&scheme, "bar", "Bar")
+            .item(IconButton::new(&scheme, "like", &SIGN, "Like").color(Role::Primary))
+            .child(|ground| {
+                Button::new(&scheme, "follow", "Follow")
+                    .color(Role::Primary)
+                    .on(ground)
+            })
+            .el(&mut group);
+        page(group.el(rune::row().child(bar)))
+    };
+    let Some(mut rig) = rig(view, |_| {}) else {
+        return;
+    };
+    let mut all = rig.stepper.runtime().elements().into_iter();
+    let [x, y, w, h] = all.find(|el| el.path.ends_with("/bar")).unwrap().rect;
+    let picture = rig.picture();
+    let ends = [1.0_f32, -1.0].map(|side| {
+        let from = if side > 0.0 { x } else { x + w };
+        (8..160_u8)
+            .map(|step| f32::from(step) * 0.25)
+            .find(|step| violet(picture.at(from + side * step, y + h * 0.5)) > 30)
+            .unwrap()
+    });
+    assert!((ends[0] - ends[1]).abs() < 0.6, "{ends:?}");
+}
+
+/// A colour says the same on every button of glass, whatever stands on it and lies behind it.
+#[test]
+fn a_symbol_and_words_stand_on_the_same_colour() {
+    fn view(state: &State) -> El {
+        let scheme = scheme(state);
+        let mut group = state.glass.group("colours");
+        let sign = IconButton::new(&scheme, "sign", &SIGN, "Sign")
+            .color(Role::Primary)
+            .on_press(note(""));
+        let words = Button::new(&scheme, "words", "Words")
+            .color(Role::Primary)
+            .on_press(note(""));
+        let fab = Fab::new(&scheme, "fab", &SIGN, "New")
+            .color(Role::Primary)
+            .on_press(note(""));
+        let row = rune::row()
+            .gap(24.0)
+            .items_center()
+            .child(sign.el(&mut group))
+            .child(words.el(&mut group))
+            .child(fab.el(&mut group));
+        page(group.el(row))
+    }
+    for view in [
+        (|state| view(state).fill(Color::WHITE)) as fn(&State) -> El,
+        |state| view(state).fill(Color::BLACK),
+    ] {
+        for round in [0, 1] {
+            let Some(mut rig) = rig(view, |state| state.round = round) else {
+                return;
+            };
+            let picture = rig.picture();
+            let [sign, words, fab] = ["Sign", "Words", "New"].map(|name| {
+                let [x, y, w, h] = rect(&rig, "button", name);
+                picture.at(x + w * 0.5, y + h * 0.27)
+            });
+            assert!(near(sign, words, 8), "{sign:?} {words:?} {round}");
+            assert!(near(fab, words, 8), "{fab:?} {words:?} {round}");
         }
     }
 }

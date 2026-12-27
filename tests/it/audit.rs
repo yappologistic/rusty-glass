@@ -450,7 +450,9 @@ fn a_long_name_stays_in_its_place() {
     let mut rig = Bare::new(Dial::default(), wordy, |state| &state.stage);
     rig.rest();
     let elements = rig.runtime.elements();
-    let places: Vec<_> = elements.iter().filter(|el| el.role == "radio").collect();
+    let places: Vec<_> = (elements.iter())
+        .filter(|el| ["radio", "tab"].contains(&el.role))
+        .collect();
     // Every name, and that of the choice in force once more on its marker.
     let words = elements.iter().filter(|el| el.visible[2] > 0.0);
     let words: Vec<_> = words.filter(|el| el.text.is_some()).collect();

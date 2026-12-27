@@ -1,9 +1,9 @@
 //! The progress indicators, read back as pixels and as a screen reader has them.
 
 use rune::{Color, Direction, El, ScrollSpec};
-use rusty_glass::Env;
 use rusty_glass::components::{Ground, Progress};
 use rusty_glass::material3::Fill;
+use rusty_glass::{Env, Stage};
 
 use crate::components::{rig, scheme};
 use crate::rig::{Rig, State, contrast, grey};
@@ -215,6 +215,22 @@ fn only_what_is_seen_and_unknown_keeps_the_window_awake() {
         rig.stepper.update(|state, _| state.out = true);
         rig.frames(60);
         assert_eq!(asked(&mut rig, 20), 0, "out of sight again");
+    }
+}
+
+/// An app may begin again with a new stage. What it shows then goes on, though it never went out of
+/// sight.
+#[test]
+fn it_goes_on_when_the_app_begins_again() {
+    let Some(mut rig) = rig(on_a_page, |state| state.page = 40) else {
+        return;
+    };
+    rig.stepper.update(|state, _| state.page = 200);
+    rig.frames(5);
+    for _ in 0..3 {
+        assert_eq!(asked(&mut rig, 30), 30);
+        rig.stepper.update(|state, _| state.glass = Stage::new());
+        rig.frames(3);
     }
 }
 

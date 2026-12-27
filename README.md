@@ -82,9 +82,12 @@ struct Player {
 }
 
 fn view(player: &Player, cx: &mut Cx<Player>) -> El {
-    // Every colour comes from one seed, light or dark as the system is.
-    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(cx.system_dark());
-    // What the person asked of the system, such as less motion, and the ink of the focus ring.
+    // Every colour comes from one seed, as light, dark and strong as the system is.
+    let seed = Seed::new(Color::srgb(0x0067_50a4)).system_contrast(cx);
+    let scheme = seed.scheme(cx.system_dark());
+    // Larger text of the system makes everything larger.
+    cx.zoom(cx.system_text_scale());
+    // What else the person asked for, such as less motion, and the ink of the focus ring.
     player.glass.set_env(Env::of(cx, scheme.on_surface));
 
     // Pieces of one group can join.
@@ -130,7 +133,9 @@ from:
 | `cargo run --example notes` | a whole small app: two panes, a menu, a message, settings |
 | `cargo run --example gallery` | every component in one window, with all kinds of glass |
 
-An app draws a picture of itself, without a window, when it is started with `-- --snap app.png`.
+An app draws a picture of itself, without a window, when it is started with `-- --snap app.png`. Add
+`--theme dark`, `--size 412x860`, `--text-scale 1.6` or `--prefer increase-contrast` to see it as
+others will.
 
 Glass takes some arithmetic in every frame. If your debug builds stutter, let Cargo optimise your
 dependencies. They are compiled only once:
@@ -171,7 +176,8 @@ Google say.
 </p>
 
 Material 3 decides sizes, icons, type and colour roles. Glass takes the place of the container, with
-its press, its light and its shadow. What lies on glass is solid or a film of ink, so there is never glass on glass.
+its press, its light and its shadow. What lies on glass is solid or a film of ink, so there is never
+glass on glass.
 
 | Component | For |
 |---|---|
@@ -181,43 +187,20 @@ its press, its light and its shadow. What lies on glass is solid or a film of in
 | `Fab`, `FabMenu` | the main action of a page, and a few more that come out of it |
 | `Toolbar` | actions for what is on screen, with a floating button that can part from it |
 | `NavigationBar`, `NavigationRail` | the places of an app, at the foot or at the side |
+| `Badge` | news at a place or a button: a dot or a count on its icon |
 | `Segments` | one of two to five choices |
 | `SearchBar` | a field to search from, with room for an action at its end |
 | `Menu` | a list of actions or choices that opens out of its button |
 | `Snackbar` | a message that comes out of a bar, with one answer |
+| `RadioGroup`, `Checkbox` | one of several, and each by itself, in a dialog, on a page or on glass |
+| `Dialog` | a question or a few settings that come first, solid and over a scrim |
 | `Slider`, `Switch` | a value, and on or off, on a bar of glass or a solid page |
 | `Progress` | how far work is, or that it goes on, as a bar or a ring, on glass or a solid page |
 | `tooltip` | the name of a button that has only a symbol |
 
-A toolbar whose button parts from it while nothing is selected:
-
-```rust
-use rune::{El, Icon, row};
-use rusty_glass::Stage;
-use rusty_glass::components::{Fab, IconButton, Toolbar};
-use rusty_glass::material3::Scheme;
-
-static BOLD: Icon = Icon { name: "bold", view: 24.0, body: "<path d='M6 4h8v16H6z'/>" };
-static ADD: Icon = Icon { name: "add", view: 24.0, body: "<path d='M11 4h2v16h-2z'/>" };
-
-struct Editor { glass: Stage, scheme: Scheme, bold: bool, selecting: bool }
-
-fn tools(editor: &Editor) -> El {
-    let mut group = editor.glass.group("tools");
-    let bold = IconButton::new(&editor.scheme, "bold", &BOLD, "Bold")
-        .checked(editor.bold)
-        .on_press(|editor: &mut Editor| editor.bold = !editor.bold);
-    let add = Fab::new(&editor.scheme, "add", &ADD, "Add").on_press(|_: &mut Editor| {});
-    let bar = Toolbar::new(&editor.scheme, "bar", "Format")
-        .item(bold)
-        .action(add, !editor.selecting)
-        .el(&mut group);
-    group.el(row().child(bar))
-}
-```
-
-The app keeps what is chosen, open or shown, and the component draws it. For anything that is not in
-the table, `Group::piece` makes glass of any size with your own content.
+The app keeps what is chosen, open or shown, and the component draws it. The documentation of each
+has an example. For anything that is not in the table, `Group::piece` makes glass of any size with
+your own content.
 
 ## Materials
 
@@ -270,7 +253,7 @@ let scheme = seed.scheme(true); // dark
 
 let card = scheme.surface_container_low; // on the page
 let bar = scheme.glass(); // over it
-let button = scheme.glass_icon_prominent(); // the accent, for one symbol
+let button = scheme.glass_prominent(); // the accent, for the main action
 let delete = scheme.fill(Role::Error).glass().prominent();
 ```
 
@@ -302,8 +285,8 @@ way, and carries its speed over.
 - `behind` with `unrolls` and `stagger` sends out rows one after the other.
 - `quick` is for titles and messages, which must not be a scene of their own.
 
-Pressed glass grows and lights up from under the finger, its neighbours give way, and the light goes
-on into them.
+Pressed glass grows, lights up from under the finger and leans after it. Its neighbours give way, and
+the light goes on into them. The marker of a row of choices can be taken along by hand.
 
 ## Accessibility
 
@@ -311,8 +294,8 @@ on into them.
   [WCAG 2.2](https://www.w3.org/TR/WCAG22/#contrast-minimum) asks for, in every scheme and at every
   strength.
 - **Reduced transparency** makes glass nearly solid. **Increased contrast** makes it solid, with an
-  outline. **Reduced motion** lets pieces fade where they stand. `Env::of` reads all three from the
-  system, and they win over `Env::strength`.
+  outline. **Reduced motion** lets pieces and markers fade where they stand. `Env::of`
+  reads all three from the system, and they win over `Env::strength`.
 - **Borders** around every piece are one switch, `Env::show_borders`, for people who want to see
   where a control ends. **Bright effects** are another, `Env::reduced_bright_effects`: a press does
   not flash.
@@ -340,6 +323,8 @@ its numbers only with others from the same computer.
 
 - Pieces that can meet belong to one `Group`. Glass on glass has nothing left to show.
 - Send a piece away with `shown(false)` and keep writing it. One that is left out is gone at once.
+  Its room in the layout stays: use `absolute` where that is in the way. A `Menu` takes no more room
+  than its button.
 - Do not fade, blur or rotate a parent of a group. Rune then paints that parent on a surface of its
   own, with nothing behind the glass.
 
@@ -348,7 +333,10 @@ its numbers only with others from the same computer.
 - Glass and what stands on it move together, one frame after the input that moves them.
 - A group shows at most 16 pieces as glass. Any more are painted opaque.
 - The heights of components are Material's and do not grow with the text in them. Hand the text size
-  of the system to Rune's `Cx::zoom`, which enlarges everything together.
+  of the system to Rune's `Cx::zoom`, which enlarges everything together. A narrow window has fewer
+  points then. Bars, choices and a search bar become as narrow as their parent, and the tools of a
+  toolbar scroll. A slider keeps its `width` unless it `fills`, and below 48 points for each choice
+  nothing gives way.
 - Light glass stays light and dark glass dark, unless a piece or a button is told to turn with the
   page, with `adapts`. It learns how bright the page is a frame or two late, so a new one first
   stands there in its own glass. Where the app knows the colour behind, `Glass::suited` chooses at

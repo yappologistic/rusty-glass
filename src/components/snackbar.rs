@@ -10,9 +10,10 @@ use crate::Group;
 use crate::material3::{Fill, Role, Scheme, type_scale};
 use crate::piece::length;
 
-/// `Snackbar.kt`: `HorizontalSpacing`, `HorizontalSpacingButtonSide` and `SnackbarVerticalPadding`.
+/// `Snackbar.kt`: `HorizontalSpacing`, `HorizontalSpacingButtonSide`, of which the target of the
+/// button has 4, and `SnackbarVerticalPadding`.
 const START: f32 = 16.0;
-const END: f32 = 8.0;
+const END: f32 = 4.0;
 const ABOVE: f32 = 14.0;
 
 /// A message about what just happened, with one answer at most (`SnackbarTokens.kt`): it comes out
@@ -86,7 +87,8 @@ impl<'a> Snackbar<'a> {
         }
     }
 
-    /// How wide it is, in points: 344 without this. Material goes to 600.
+    /// How wide it is, in points: 344 without this. Material goes to 600. In a parent that has a
+    /// width of its own and less room, it is narrower and its words take a second line.
     #[must_use]
     pub fn width(mut self, points: f32) -> Self {
         self.width = length(points);
@@ -126,6 +128,7 @@ impl<'a> Snackbar<'a> {
     /// The message as a piece of glass in `group`.
     #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self, group: &mut Group) -> El {
+        group.yields(false);
         let fill = Fill {
             ink: self.scheme.surface,
             ..self.scheme.fill(Role::Inverse)
@@ -141,10 +144,11 @@ impl<'a> Snackbar<'a> {
             piece = piece.behind(parent);
         }
         let ground = Ground::new(self.scheme, &stage, glass, &piece.ink());
-        let ends = if self.action.is_some() || self.dismiss.is_some() {
-            END
-        } else {
-            START
+        let ends = match (&self.action, &self.dismiss) {
+            // The cross stands in the middle of the round end.
+            (_, Some(_)) => 0.0,
+            (Some(_), None) => END,
+            (None, None) => START,
         };
         let content = rune::row()
             .w_full()
@@ -173,10 +177,9 @@ impl<'a> Snackbar<'a> {
                     .on_press(press)
                     .on(&ground)
             }));
-        piece
-            .child(content)
-            .el()
+        piece.child(content).el()
             .w(self.width)
+            .max_w_full()
             // Read out when it comes, and after what is being said.
             .role("status")
     }

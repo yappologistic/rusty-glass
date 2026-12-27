@@ -14,9 +14,12 @@ struct Player {
 }
 
 fn view(player: &Player, cx: &mut Cx<Player>) -> El {
-    // Every colour comes from one seed, light or dark as the system is.
-    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(cx.system_dark());
-    // What the person asked of the system, such as less motion, and the ink of the focus ring.
+    // Every colour comes from one seed, as light, dark and strong as the system is.
+    let seed = Seed::new(Color::srgb(0x0067_50a4)).system_contrast(cx);
+    let scheme = seed.scheme(cx.system_dark());
+    // Larger text of the system makes everything larger.
+    cx.zoom(cx.system_text_scale());
+    // What else the person asked for, such as less motion, and the ink of the focus ring.
     player.glass.set_env(Env::of(cx, scheme.on_surface));
 
     // Pieces of one group can join.

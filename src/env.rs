@@ -57,9 +57,10 @@ pub struct Env {
     pub focused: bool,
     /// How much glass, from 0 to 1. At 0 it is as solid as with
     /// [`reduced_transparency`](Self::reduced_transparency). At 0.25 it is frosted: a dense tone
-    /// over a blurred picture. At 0.5 it is liquid, as it was designed: a faint sharp picture
-    /// in a haze, and a thick rim that bends it and catches light. At 1 the picture is sharp, and it is as clear and bends as much as it can
-    /// while everything on it can still be read. A change glides, and may come with every frame.
+    /// over a blurred picture. At 0.5 it is liquid, as it was designed: a faint sharp picture in a
+    /// haze, and a thick rim that bends it and catches light. At 1 the picture is sharp, and the
+    /// glass is as clear and bends as much as it can while everything on it can still be read. A
+    /// change glides, and may come with every frame.
     pub strength: f32,
     /// Colour of the keyboard focus ring. It lies on the page, 2 points outside the glass, so it
     /// is the page's ink and not the glass's. A thin stroke in black or white, whichever is its

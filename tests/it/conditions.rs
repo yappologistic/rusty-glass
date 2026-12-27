@@ -1,10 +1,12 @@
 //! What glass does with the page under it and with what the person asked for, in pixels.
 
-use rune::{Color, El};
+use rune::{Color, Cx, El};
+use rusty_glass::material3::{Scheme, Seed};
 use rusty_glass::{
-    BODY_CONTRAST, Edge, Env, Glass, SYMBOL_CONTRAST, Variant, hard_scroll_edge, shape,
+    BODY_CONTRAST, Edge, Env, Glass, SYMBOL_CONTRAST, Stage, Variant, hard_scroll_edge, shape,
 };
 
+use crate::history::Bare;
 use crate::rig::{Dice, Picture, Rig, State, contrast, grey};
 
 const SIZE: (f32, f32) = (296.0, 116.0);
@@ -64,9 +66,7 @@ fn show(rig: &mut Rig, page: usize, glass: Glass, env: Env) -> Picture {
         state.quiet = glass;
         state.env = Some(env);
     });
-    rig.frames(2);
-    rig.stepper.runtime_mut().state.glass.settle();
-    rig.frames(2);
+    rig.arrive();
     rig.picture()
 }
 
@@ -336,4 +336,25 @@ fn the_page_chooses_between_light_and_dark_glass() {
     assert_eq!(on(grey(0.4)), dark);
     assert_eq!(on(Color::srgb(0x00ff_e000)), light);
     assert_eq!(on(Color::srgb(0x0000_2a80)), dark);
+}
+
+/// Whoever asks the system for more contrast gets it in the colours of the page too, and an app that
+/// has a level of its own keeps it otherwise.
+#[test]
+fn a_seed_hears_what_the_system_asks_for() {
+    #[derive(Default)]
+    struct App(Stage, std::cell::Cell<Option<Scheme>>);
+    let seed = Seed::new(Color::srgb(0x0067_50a4)).contrast(0.5);
+    let view = |app: &App, cx: &mut Cx<App>| {
+        let seed = Seed::new(Color::srgb(0x0067_50a4)).contrast(0.5);
+        app.1.set(Some(seed.system_contrast(cx).scheme(false)));
+        rune::el()
+    };
+    let mut rig = Bare::new(App::default(), view, |app| &app.0);
+    for more in [false, true, false] {
+        rig.runtime.set_system_increased_contrast(more);
+        rig.rest();
+        let wanted = if more { seed.contrast(1.0) } else { seed };
+        assert_eq!(rig.runtime.state.1.get(), Some(wanted.scheme(false)));
+    }
 }

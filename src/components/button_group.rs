@@ -7,7 +7,10 @@ use rune::El;
 use super::{Button, IconButton, Size, TARGET};
 use crate::Group;
 
-/// Points between two buttons (`ButtonGroupSmallTokens.kt`, `BetweenSpace`, and its four siblings).
+/// Points between two buttons, which Material Web has for every size (`between-space` in
+/// `_md-comp-button-group-standard-xsmall.scss` and its four siblings,
+/// <https://github.com/material-components/material-web/tree/main/tokens/versions/latest/sass>) and
+/// Compose for the small one (`StandardButtonGroupSmallTokens.kt`).
 const fn between(size: Size) -> f32 {
     match size {
         Size::ExtraSmall => 18.0,
@@ -21,8 +24,8 @@ enum Item<'a> {
     Words(Button<'a>),
 }
 
-/// Buttons of glass side by side (`ButtonGroupSmallTokens.kt` and its siblings). The one that is
-/// pressed grows, and its neighbours make room for it.
+/// Buttons of glass side by side (`StandardButtonGroupSmallTokens.kt`). The one that is pressed
+/// grows, and its neighbours make room for it.
 ///
 /// All have one size, and as much room between them as Material gives that size. The movement is
 /// that of the glass itself: see [`Piece::on_press`](crate::Piece::on_press). Material makes the

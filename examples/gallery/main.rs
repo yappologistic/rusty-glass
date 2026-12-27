@@ -3,7 +3,8 @@
 //! `cargo run --example gallery`
 //!
 //! Keys: `d` dark and light, `s` the next seed, `m` reduced motion, `t` reduced transparency,
-//! `c` more contrast, `l` leaves instead of covers, `-` and `=` less and more glass.
+//! `c` more contrast, `l` leaves instead of covers, `-` and `=` less and more glass, `q` a question,
+//! `o` an order to choose and `r` something longer to read, each in a dialog.
 //!
 //! Pictures without a window: `cargo run --example gallery -- --snap light.png --scene light
 //! --scale 2`. `--list-scenes` names the scenes. `phone` is made for `--size 412x860` and `banner`
@@ -26,6 +27,9 @@ use wall::{Pictures, Wall};
 
 /// Between the edge of the window and what floats at it.
 const EDGE: f32 = 24.0;
+/// The same in a narrow window: Material's margin there (`WindowClass::margin`), at which the
+/// covers begin as well.
+const NARROW_EDGE: f32 = 16.0;
 
 /// Seeds to choose from.
 const SEEDS: [(u32, &str); 5] = [
@@ -42,6 +46,15 @@ enum Page {
     Banner,
     Sizes,
     Sheet(Sheet),
+}
+
+/// What the dialog is about.
+#[derive(Clone, Copy, PartialEq)]
+enum Asks {
+    Nothing,
+    Question,
+    Sorting,
+    Terms,
 }
 
 #[expect(
@@ -71,6 +84,7 @@ struct State {
     more: bool,
     create: bool,
     told: bool,
+    asks: Asks,
     /// What is searched for.
     words: TextEdit,
 }
@@ -124,6 +138,7 @@ impl State {
             more: false,
             create: false,
             told: false,
+            asks: Asks::Nothing,
             words: TextEdit::default(),
         }
     }
@@ -159,7 +174,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         .dir(direction)
         .fill(scheme.surface)
         .child(wall::wall(state.wall, &state.pictures, width));
-    match state.page {
+    let page = match state.page {
         Page::App if WindowClass::of(width) == WindowClass::Compact => {
             narrow(window, state, &scheme)
         }
@@ -167,7 +182,10 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         Page::Banner => banner(window, state, &scheme),
         Page::Sheet(sheet) => window.child(sheets::sheet(sheet, state, &scheme)),
         Page::Sizes => window.child(middle(parts::sizes(state, &scheme))),
-    }
+    };
+    page.child(parts::sorting(state, &scheme))
+        .child(parts::question(state, &scheme))
+        .child(parts::terms(state, &scheme))
 }
 
 /// A row over the whole width with its content in the middle, at the head or the foot of the
@@ -185,9 +203,9 @@ fn middle(content: El) -> El {
 }
 
 /// At the end of the line, right in most languages.
-fn end(top: Option<f32>, bottom: Option<f32>, content: El) -> El {
+fn end(edge: f32, top: Option<f32>, bottom: Option<f32>, content: El) -> El {
     rune::row()
-        .pin(None, top, Some(EDGE), bottom)
+        .pin(None, top, Some(edge), bottom)
         .child(content)
 }
 
@@ -197,24 +215,26 @@ fn narrow(window: El, state: &State, scheme: &Scheme) -> El {
     // The button makes way for the message.
     let above = if state.told { 168.0 } else { 112.0 };
     window
-        .child(scroll_edge(Edge::Top, scheme.surface, 88.0, EDGE).key("top"))
+        .child(scroll_edge(Edge::Top, scheme.surface, 116.0, 0.0).key("top"))
         .child(across(Some(320.0), None, parts::transport(state, scheme)).key("transport place"))
         .child(
             rune::row()
                 .key("spans place")
-                .absolute(16.0, 28.0)
+                .absolute(NARROW_EDGE, 28.0)
                 .child(parts::spans(state, scheme)),
         )
         .child(across(None, Some(EDGE), parts::bar(state, scheme)).key("bar place"))
-        .child(end(None, Some(above), parts::create(state, scheme)).key("create place"))
-        .child(end(Some(EDGE), None, parts::more(state, scheme)).key("more place"))
+        .child(
+            end(NARROW_EDGE, None, Some(above), parts::create(state, scheme)).key("create place"),
+        )
+        .child(end(NARROW_EDGE, Some(EDGE), None, parts::more(state, scheme)).key("more place"))
 }
 
 /// A desktop. Everything stands on the lines through the middle of the window, or at its edge and
 /// always as far from it.
 fn wide(window: El, state: &State, scheme: &Scheme) -> El {
     window
-        .child(scroll_edge(Edge::Top, scheme.surface, 88.0, EDGE).key("top"))
+        .child(scroll_edge(Edge::Top, scheme.surface, 116.0, 0.0).key("top"))
         .child(
             rune::col()
                 .key("rail place")
@@ -231,8 +251,8 @@ fn wide(window: El, state: &State, scheme: &Scheme) -> El {
                 .pin(Some(EDGE), None, None, Some(28.0))
                 .child(parts::expand(state, scheme)),
         )
-        .child(end(None, Some(28.0), parts::create(state, scheme)).key("create place"))
-        .child(end(Some(EDGE), None, parts::more(state, scheme)).key("more place"))
+        .child(end(EDGE, None, Some(28.0), parts::create(state, scheme)).key("create place"))
+        .child(end(EDGE, Some(EDGE), None, parts::more(state, scheme)).key("more place"))
 }
 
 /// For the head of a page: few things, and one quiet picture.
@@ -252,6 +272,9 @@ fn key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
         "s" => state.seed = (state.seed + 1) % SEEDS.len(),
         "m" => state.still = !state.still,
         "t" => state.solid = !state.solid,
+        "q" => state.asks = Asks::Question,
+        "o" => state.asks = Asks::Sorting,
+        "r" => state.asks = Asks::Terms,
         "c" => state.contrast = !state.contrast,
         "-" => state.strength = (state.strength - 0.05).max(0.0),
         "=" | "+" => state.strength = (state.strength + 0.05).min(1.0),
@@ -316,6 +339,7 @@ fn main() {
             }),
             ("buttons", |s| s.page = Page::Sheet(Sheet::Buttons)),
             ("controls", |s| s.page = Page::Sheet(Sheet::Controls)),
+            ("choices", |s| s.page = Page::Sheet(Sheet::Choices)),
             ("places", |s| s.page = Page::Sheet(Sheet::Places)),
             ("menus", |s| {
                 s.page = Page::Sheet(Sheet::Menus);
@@ -335,6 +359,13 @@ fn main() {
                 s.page = Page::Sheet(Sheet::Messages);
                 s.create = true;
             }),
+            ("question", |s| s.asks = Asks::Question),
+            ("question-dark", |s| {
+                s.asks = Asks::Question;
+                s.dark = true;
+            }),
+            ("sorting", |s| s.asks = Asks::Sorting),
+            ("terms", |s| s.asks = Asks::Terms),
             ("right-to-left", |s| {
                 hero(s);
                 s.backward = true;

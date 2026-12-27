@@ -3,6 +3,7 @@
 use std::fmt;
 use std::rc::Rc;
 
+use rune::el::PressFn;
 use rune::{Color, El, IntoPressHandler, Live, TextStyle, Tx, TxHandler};
 
 use crate::colour;
@@ -65,6 +66,17 @@ pub struct Group {
     id: u32,
     alive: Rc<()>,
     seen: Vec<u32>,
+    /// Whether something in it is as narrow, or as low, as it has to be.
+    yields: [bool; 2],
+    /// How far its glass can lie outside of its container, on every side.
+    reach: [f32; 2],
+    /// Whether it lies over what comes after it in its parent.
+    over: bool,
+}
+
+/// `key` with the name of the group before it.
+pub(crate) fn scoped(group: u32, key: &str) -> String {
+    format!("glass {group}/{key}")
 }
 
 impl Group {
@@ -74,6 +86,9 @@ impl Group {
             id,
             alive,
             seen: Vec::new(),
+            yields: [false; 2],
+            reach: [0.0; 2],
+            over: false,
         }
     }
 
@@ -104,7 +119,33 @@ impl Group {
 
     /// `key` with the name of this group before it, for what knows all keys of the window.
     pub(crate) fn scoped(&self, key: &str) -> String {
-        format!("glass {}/{key}", self.id)
+        scoped(self.id, key)
+    }
+
+    /// What is written here becomes narrower, or lower if it is `vertical`, where there is less room,
+    /// so the container has to as well: Rune makes one in the middle of a row or a column as large as
+    /// what is in it wants.
+    pub(crate) fn yields(&mut self, vertical: bool) {
+        let [narrower, lower] = &mut self.yields;
+        *(if vertical { lower } else { narrower }) = true;
+    }
+
+    /// Has the group lie over what comes after it in the same parent.
+    pub(crate) fn lies_over(&mut self) {
+        self.over = true;
+    }
+
+    /// Whether glass of the piece `key` can be seen, also while it goes.
+    pub(crate) fn shows(&self, key: &str) -> bool {
+        self.stage.shows(self.id, key)
+    }
+
+    /// Has the surface go on for `points` past the container on every side, for a piece that has no
+    /// place in the layout. What lies past the surface is not drawn.
+    pub(crate) fn reaches(&mut self, points: [f32; 2]) {
+        for (reach, points) in self.reach.iter_mut().zip(points) {
+            *reach = reach.max(points);
+        }
     }
 
     /// The stage this group is drawn on.
@@ -123,6 +164,11 @@ impl Group {
     /// The piece nearest to the pointer is pressed, and `choose` gets its key when the pointer is
     /// let go, wherever that is. Pieces that are away or disabled are passed over. `container`
     /// holds the pieces and goes on to [`el`](Self::el).
+    ///
+    /// A piece with an [`on_press`](Piece::on_press) of its own, which the keyboard needs, keeps
+    /// what starts on it. Give what this returns
+    /// [`claims_drag_axis`](rune::El::claims_drag_axis) as well: a press is one on the piece then,
+    /// and becomes a sweep once it moves along the row.
     #[must_use = "an element is there only where the view lays it out"]
     pub fn sweep<S: 'static>(
         &self,
@@ -149,7 +195,8 @@ impl Group {
 
     /// Finishes the group. `container` holds the elements of the pieces, in any layout, and is
     /// large enough for all of them at their places. The glass is drawn first in it, over
-    /// everything the window painted before.
+    /// everything the window painted before. With a bar or choices in it, which become as narrow as
+    /// they have to, it is not wider or higher than its parent unless it says so itself.
     ///
     /// Do not fade the container or a parent of it: Rune paints a faded element on a surface of
     /// its own, and the glass would have nothing behind it. Hide the pieces instead, with
@@ -162,11 +209,13 @@ impl Group {
     pub fn el(self, mut container: El) -> El {
         let there = self.stage.commit(self.id, &self.seen);
         let alive = self.alive;
+        leave_to_parent(&mut container, false);
+        let [wide, high] = self.reach;
         let surface = rune::effect(GROUP)
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .pin(Some(-wide), Some(-high), Some(-wide), Some(-high))
             .inert()
             .a11y_hidden()
-            .effect_data([f32::from_bits(self.id), 0.0, 0.0, 0.0])
+            .effect_data([f32::from_bits(self.id), wide, high, 0.0])
             .effect_bleed(BLEED)
             .effect_backdrop(true)
             .effect_backdrop_bounded(true)
@@ -178,6 +227,18 @@ impl Group {
                 tx.live_only();
             });
         container.children.insert(0, surface);
+        if self.over {
+            // Not `raise`: glass is not painted in what Rune has taken out of a rounded clip.
+            container = container.paint_order(1);
+        }
+        // What the app says goes.
+        let (most, [narrower, lower]) = (container.style.max_size(), self.yields);
+        if narrower && most.width.is_auto() {
+            container = container.max_w_full();
+        }
+        if lower && most.height.is_auto() {
+            container = container.max_h_full();
+        }
         container.mount_whole().transition(rune::Transition::none())
     }
 }
@@ -220,6 +281,18 @@ impl Piece<'_> {
         self
     }
 
+    /// It gives way in a parent that is narrower than it, or lower if it is `vertical`, down to
+    /// `least`.
+    pub(crate) fn yields(mut self, vertical: bool, least: f32) -> Self {
+        self.group.yields(vertical);
+        self.root = if vertical {
+            self.root.max_h_full().min_h(least)
+        } else {
+            self.root.max_w_full().min_w(least)
+        };
+        self
+    }
+
     /// Corner radius in points. A radius that changes with the state moves there on a spring.
     #[must_use]
     pub fn radius(self, radius: f32) -> Self {
@@ -248,7 +321,8 @@ impl Piece<'_> {
     }
 
     /// Whether the piece is there. When it changes the piece comes or goes on its own. Keep
-    /// writing a piece that is away, or it cannot leave.
+    /// writing a piece that is away, or it cannot leave. Its room in the layout stays, so that
+    /// nothing jumps: where the others should close up, lay it over them with `absolute`.
     #[must_use]
     pub fn shown(mut self, shown: bool) -> Self {
         self.spec.shown = shown;
@@ -321,7 +395,7 @@ impl Piece<'_> {
     }
 
     /// The piece is a button: it answers hover, press and keyboard focus. The handler is any that
-    /// [`El::on_press`] takes.
+    /// [`El::on_press`](rune::El::on_press) takes.
     #[must_use]
     pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.press = Some(handler.into_tx_handler());
@@ -397,12 +471,15 @@ impl Piece<'_> {
         &self.group.stage
     }
 
+    pub(crate) fn group(&self) -> u32 {
+        self.group.id
+    }
+
     /// Room beside a small piece, `wide` and `high` points more than the piece in all, where a
     /// press is one on the piece. It has to lie under the piece and has no place in the layout.
     pub(crate) fn beside(&self, [wide, high]: [f32; 2]) -> El {
         let group = &*self.group;
         let id = group.stage.reserve(group.id, &self.key, &self.spec).0;
-        let (x, y) = (wide * 0.5, high * 0.5);
         let room =
             rune::el()
                 .role("none")
@@ -411,21 +488,18 @@ impl Piece<'_> {
         let Some(press) = self.press.clone().filter(|_| self.spec.shown) else {
             return room;
         };
-        let (stage, group) = (group.stage.clone(), group.id);
-        let (pressing, hovering) = (stage.clone(), stage.clone());
-        room.on_press(press)
-            .disabled(self.spec.disabled)
-            .on_pressing_change_any(move |down, _| pressing.press(group, id, down))
-            .on_hover_change_any(move |over, _| hovering.hover(group, id, over))
-            .on_pointer_move_any(move |at, tx| {
-                if !stage.touch(group, id, [at.x - x, at.y - y]) {
-                    tx.live_only();
-                }
-            })
+        let room = room.on_press(press).disabled(self.spec.disabled);
+        feels(room, &group.stage, (group.id, id), [wide * 0.5, high * 0.5])
     }
 
     /// The element. Lay it out like any other. Handlers for hover, press and pointer movement are
     /// taken.
+    ///
+    /// It is a surface: a press on it goes to what stands on it, or to an element of the group
+    /// around it that answers, and never to what lies behind. Only the wheel and a finger that
+    /// scrolls reach that. Rune knows no round corners, so what is cut off there counts as well. One
+    /// that is only an ornament lets everything through with [`inert`](rune::El::inert) on what this
+    /// returns. A piece that is not [`shown`](Self::shown) does so by itself.
     #[must_use = "an element is there only where the view lays it out"]
     pub fn el(self) -> El {
         let (id, lives) = {
@@ -484,26 +558,69 @@ impl Piece<'_> {
             // It may have been a button a moment ago, and held. Nothing would tell the end of that.
             stage.press(group, id, false);
             stage.hover(group, id, false);
-            return root;
+            // Compose does the same, "Blocking touch propagation behind the surface" (`Surface.kt`),
+            // and a screen reader hears of it as little.
+            root.handlers.on_hover = Some(surface());
+            return root.wheel_passes_below();
         };
-        let (pressing, hovering, moving) = (stage.clone(), stage.clone(), stage);
         let inverse = opposite(env.ring);
-        root.child(second_stroke(self.spec.radii, inverse))
+        let root = root
+            .child(second_stroke(self.spec.radii, inverse))
             .on_press(press)
             .role("button")
             .focusable(true)
             .press_on_return()
             .disabled(self.spec.disabled)
-            .focus_ring(RING, RING, env.ring)
-            .on_pressing_change_any(move |down, _| pressing.press(group, id, down))
-            .on_hover_change_any(move |over, _| hovering.hover(group, id, over))
-            .on_pointer_move_any(move |at, tx| {
-                // Only a held piece shows where the pointer is.
-                if !moving.touch(group, id, [at.x, at.y]) {
-                    tx.live_only();
-                }
-            })
+            .focus_ring(RING, RING, env.ring);
+        feels(root, &stage, (group, id), [0.0; 2])
     }
+}
+
+thread_local! {
+    static SURFACE: PressFn = Rc::new(|_, tx| tx.live_only());
+}
+
+/// The handler that makes a target of a piece and does nothing. For Rune a press belongs to what
+/// listens for the pointer coming over it.
+fn surface() -> PressFn {
+    SURFACE.with(PressFn::clone)
+}
+
+/// Takes the surface from the pieces of an element that answers itself, such as a row that is swept
+/// or a bar that is dragged: a press on them is one on that, and does not get past it either.
+fn leave_to_parent(el: &mut El, answers: bool) {
+    if el.handlers.on_hover.as_ref().is_some_and(is_surface) {
+        if answers {
+            el.handlers.on_hover = None;
+        }
+        return;
+    }
+    let answers = answers || el.handlers.has_primary();
+    for child in &mut el.children {
+        leave_to_parent(child, answers);
+    }
+}
+
+fn is_surface(hover: &PressFn) -> bool {
+    SURFACE.with(|surface| Rc::ptr_eq(hover, surface))
+}
+
+/// Has the element tell a piece of a group what the pointer does. The corner of the piece lies
+/// `inside` of that of the element by so many points.
+fn feels(el: El, stage: &Stage, (group, id): (u32, u32), inside: [f32; 2]) -> El {
+    let (pressing, hovering, moving) = (stage.clone(), stage.clone(), stage.clone());
+    let [x, y] = inside;
+    // A press that would not count if it ended here does not look like one.
+    el.pressing_tracks_bounds()
+        .hover_tracks_bounds()
+        .on_pressing_change_any(move |down, _| pressing.press(group, id, down))
+        .on_hover_change_any(move |over, _| hovering.hover(group, id, over))
+        .on_pointer_move_any(move |at, tx| {
+            // Only a held piece shows where the pointer is.
+            if !moving.touch(group, id, [at.x - x, at.y - y]) {
+                tx.live_only();
+            }
+        })
 }
 
 /// Black or white, whichever is farther from `ring`.

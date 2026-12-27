@@ -194,7 +194,6 @@ pub(crate) struct Look {
     pub clear: f32,
     /// Share of the blurred picture in the flat middle.
     pub soft: f32,
-    /// Density added in the middle of the piece.
     /// Least contrast of the ink over any backdrop.
     pub floor: f32,
 }
@@ -233,6 +232,26 @@ impl Look {
     pub(crate) fn worst(&self, ink: Encoded) -> f32 {
         let [dark, light] = self.extremes();
         colour::contrast(dark, ink).min(colour::contrast(light, ink))
+    }
+
+    /// `color`, moved toward the ink as far as it needs for this contrast over any backdrop. For a
+    /// look on its way to another one: at rest it is as it was chosen.
+    pub(crate) fn readable(&self, color: Color, floor: f32) -> Color {
+        let own = colour::encode(color);
+        if self.worst(own) >= floor {
+            return color;
+        }
+        let (mut short, mut far) = (0.0, 1.0);
+        // An eighth bit is less than what a pixel can show of it.
+        for _ in 0..8 {
+            let middle = f32::midpoint(short, far);
+            if self.worst(colour::mix(own, self.ink, middle)) >= floor {
+                far = middle;
+            } else {
+                short = middle;
+            }
+        }
+        colour::decode(colour::mix(own, self.ink, far))
     }
 
     /// The look over black and over white.

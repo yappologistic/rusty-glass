@@ -1,10 +1,11 @@
 //! One sheet for each family of components, with every state that needs no pointer and the odd
 //! cases beside the usual ones: long words, one choice and many, little room.
 
-use rune::{El, TextEdit};
+use rune::{Direction, El, TextEdit};
 use rusty_glass::components::{
-    Button, ButtonGroup, Fab, Ground, IconButton, Menu, MenuItem, NavigationBar, NavigationRail,
-    Progress, SearchBar, Segments, Size, Slider, Snackbar, SplitButton, Switch, Toolbar, Width,
+    Badge, Button, ButtonGroup, Checkbox, Fab, Ground, IconButton, Menu, MenuItem, NavigationBar,
+    NavigationRail, Progress, RadioGroup, SearchBar, Segments, Size, Slider, Snackbar, SplitButton,
+    Switch, Toolbar, Width,
 };
 use rusty_glass::material3::{Fill, Role, Scheme};
 
@@ -15,6 +16,7 @@ use crate::{State, icons, parts};
 pub(crate) enum Sheet {
     Buttons,
     Controls,
+    Choices,
     Places,
     Menus,
     Messages,
@@ -29,6 +31,7 @@ pub(crate) fn sheet(sheet: Sheet, state: &State, scheme: &Scheme) -> El {
     let lines = match sheet {
         Sheet::Buttons => buttons(state, scheme),
         Sheet::Controls => controls(state, scheme),
+        Sheet::Choices => choices(state, scheme),
         Sheet::Places => places(state, scheme),
         Sheet::Menus => menus(state, scheme),
         Sheet::Messages => messages(state, scheme),
@@ -257,6 +260,86 @@ fn progress(state: &State, scheme: &Scheme) -> Vec<El> {
     vec![line().child(group.el(rune::row().child(glass))).child(card)]
 }
 
+/// One of several and each by itself, on glass and on a card.
+fn choices(state: &State, scheme: &Scheme) -> Vec<El> {
+    let all = |name: &str, ground: &Ground<'_>| {
+        let radio = |key: &str| {
+            RadioGroup::new(&format!("{name} {key}"), "Sort by", state.span)
+                .item("Title")
+                .item("Date added")
+                .item(LONG)
+                .on_choose(|state: &mut State, span, _| state.span = span)
+        };
+        let check = |key: &str, words: &str, on: bool| {
+            Checkbox::new(&format!("{name} {key}"), words, on)
+                .on_press(|state: &mut State| state.liked = !state.liked)
+        };
+        let radios = rune::row()
+            .gap(24.0)
+            .items_start()
+            .child(radio("sort").on(ground))
+            .child(radio("greyed").disabled(true).on(ground).w(180.0));
+        let checks = rune::row()
+            .gap(24.0)
+            .child(check("on", "Liked", state.liked).on(ground))
+            .child(check("off", "Played", !state.liked).on(ground))
+            .child(check("greyed", "Mine", true).disabled(true).on(ground))
+            .child(check("none", "Lent", false).disabled(true).on(ground));
+        rune::col()
+            .padding(28.0)
+            .gap(16.0)
+            .child(radios)
+            .child(checks)
+    };
+    let mut group = state.glass.group("choices");
+    let piece = group.piece("card", scheme.glass()).radius(28.0);
+    let ground = Ground::of(scheme, &piece);
+    let content = all("glass", &ground);
+    let glass = piece.child(content).el();
+    let page = Fill {
+        color: scheme.surface,
+        ink: scheme.on_surface,
+    };
+    let solid = Ground::solid(scheme, &state.glass, page);
+    let card = rune::row()
+        .radius(28.0)
+        .fill(page.color)
+        .child(all("page", &solid));
+    vec![group.el(rune::row().child(glass)), card]
+}
+
+/// Badges on buttons of glass and on a bar, chosen or not, small and large, both ways.
+fn badges(state: &State, scheme: &Scheme) -> El {
+    let button = |key: &str, count: u32| {
+        let badge = match count {
+            0 => Badge::dot("New"),
+            count => Badge::count(count, format!("{count} new")),
+        };
+        IconButton::new(scheme, key, &icons::LIST, "Queue")
+            .badge(badge)
+            .on_press(|_: &mut State| {})
+    };
+    let mut content = line();
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let mut group = state.glass.group(&format!("badges {direction:?}"));
+        let bar = Toolbar::new(scheme, "bar", "Queues")
+            .item(button("dot", 0))
+            .item(button("some", 12))
+            .item(button("on", 4).checked(true))
+            .item(button("dot on", 0).checked(true))
+            .item(button("off", 7).disabled(true))
+            .el(&mut group);
+        let row = rune::row().gap(8.0).dir(direction).items_center();
+        let row = row
+            .child(bar)
+            .child(button("glass", 0).el(&mut group))
+            .child(button("large", 100).size(Size::Medium).el(&mut group))
+            .child(button("red", 1).color(Role::Error).el(&mut group));
+        content = content.child(group.el(row));
+    }
+    content
+}
+
 fn places(state: &State, scheme: &Scheme) -> Vec<El> {
     let mut lines = vec![];
     let names = ["Home", "Search", "Albums", LONG, "You", "Radio", "More"];
@@ -275,6 +358,12 @@ fn places(state: &State, scheme: &Scheme) -> Vec<El> {
         let mut bar = NavigationBar::new(scheme, "bar", "Places", state.place);
         for (name, icon) in names.into_iter().zip(signs).take(count) {
             bar = bar.item(icon, icon, name);
+            bar = match name {
+                "Home" => bar.badge(Badge::dot("Something new")),
+                "Search" => bar.badge(Badge::count(3, "3 found")),
+                "Albums" => bar.badge(Badge::count(128, "128 new")),
+                _ => bar.badge(Badge::count(0, "Nothing new")),
+            };
         }
         let bar = bar.on_choose(&mut group, |state: &mut State, place, _| {
             state.place = place;
@@ -282,6 +371,7 @@ fn places(state: &State, scheme: &Scheme) -> Vec<El> {
         content = content.child(group.el(rune::row().child(bar)));
     }
     lines.push(content);
+    lines.push(badges(state, scheme));
     for (key, names, width) in [
         ("two", &["Day", "Week"][..], 96.0),
         ("five", &["New", "Played", "Liked", "Mine", "All"][..], 72.0),
@@ -300,15 +390,22 @@ fn places(state: &State, scheme: &Scheme) -> Vec<El> {
         let spans = spans.on_choose(&mut group, |state: &mut State, span, _| state.span = span);
         lines.push(group.el(rune::row().child(spans)));
     }
-    let mut group = state.glass.group("rail");
-    let mut rail = NavigationRail::new(scheme, "rail", "Places", state.place);
-    for (name, icon) in names.into_iter().zip(signs).take(4) {
-        rail = rail.item(icon, icon, name);
+    let mut content = line();
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let mut group = state.glass.group(&format!("rail {direction:?}"));
+        let mut rail = NavigationRail::new(scheme, "rail", "Places", state.place);
+        for (name, icon) in names.into_iter().zip(signs).take(4) {
+            rail = rail.item(icon, icon, name);
+        }
+        let rail = rail.badge(Badge::count(5, "5 new")).on_choose(
+            &mut group,
+            |state: &mut State, place, _| {
+                state.place = place;
+            },
+        );
+        content = content.child(group.el(rune::row().dir(direction).child(rail)));
     }
-    let rail = rail.on_choose(&mut group, |state: &mut State, place, _| {
-        state.place = place;
-    });
-    lines.push(group.el(rune::row().child(rail)));
+    lines.push(content);
     lines
 }
 
@@ -362,11 +459,15 @@ fn menus(state: &State, scheme: &Scheme) -> Vec<El> {
         up = up.item(MenuItem::new(name).icon(icon));
     }
     let up = up.el(&mut group);
-    let row = || line().items_start();
+    // A menu takes the room of its button alone. All are open here, so each gets room below it.
+    let row = |menus: [El; 2], height: f32| {
+        let places = menus.map(|menu| rune::row().size(224.0, height).items_start().child(menu));
+        line().items_start().children(places)
+    };
     let all = rune::col()
         .gap(32.0)
-        .child(row().child(plain).child(icons))
-        .child(row().child(long).child(up));
+        .child(row([plain, icons], 274.0))
+        .child(row([long, up.pt(112.0)], 292.0));
     vec![group.el(all)]
 }
 
@@ -470,8 +571,7 @@ fn groups(state: &State, scheme: &Scheme) -> Vec<El> {
             .item(MenuItem::new("On Monday"))
             .on_dismiss(|state: &mut State| state.more = false)
             .el(&mut group);
-            // The room below is that of the next line, which is not as wide.
-            content = content.items_start().child(menu);
+            content = content.child(menu);
         }
         lines.push(group.el(content));
     }
