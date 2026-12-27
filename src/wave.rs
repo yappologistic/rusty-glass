@@ -38,8 +38,6 @@ const SWELL: Spring = Spring {
 const MOST: f32 = 200.0;
 /// The most pieces of any line.
 const PIECES: u16 = 8192;
-/// The fewest pieces of one wave, for the shortest and highest at one pixel to a point.
-const FEWEST: f32 = 16.0;
 /// Rune draws each piece of a line by itself, with an edge that is half covered over one pixel. Where
 /// two lie on each other the edge is covered twice, and the line would be thicker by this, in pixels
 /// on each side.
@@ -141,7 +139,7 @@ fn course(
     let (ran, step) = if straight {
         (0.0, step)
     } else {
-        let count = (crest.long / step).ceil().max(FEWEST);
+        let count = (crest.long / step).ceil();
         (crest.phase * crest.long, crest.long / count)
     };
     let point = |along: f32| {

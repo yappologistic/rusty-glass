@@ -93,6 +93,19 @@ fn a_line_does_not_jump() {
                 assert!(moved < 0.12, "{moved} at {x} of {to}, {crest:?}");
             }
         }
+        // It runs as one piece, corners and all, or it would flicker.
+        let ran = 0.3 * dice(&mut seed);
+        let after = draw(
+            to,
+            Crest {
+                phase: (crest.phase + ran).fract(),
+                ..crest
+            },
+        );
+        for x in (3_u8..200).map(f32::from).take_while(|x| x + 15.0 < to) {
+            let moved = (off(&before, x + ran * 40.0) - off(&after, x)).abs();
+            assert!(moved < 0.01, "{moved} at {x} of {to}, {crest:?}");
+        }
     }
 }
 
@@ -181,6 +194,7 @@ fn a_wave_asks_for_frames_only_while_it_moves() {
         let (drawn, _alive) = wave.aim(run(on, calm));
         wave.see(seen);
         for _ in 0..12 {
+            let said = (on, calm);
             match dice(&mut seed) {
                 0.0..0.35 => on = !on,
                 0.35..0.45 => calm = !calm,
@@ -193,7 +207,13 @@ fn a_wave_asks_for_frames_only_while_it_moves() {
                     wave.see(seen);
                 }
             }
-            let _again = wave.aim(run(on, calm));
+            // The view runs only for what an app says.
+            if (on, calm) != said {
+                let before = drawn.shown.get().crest.height;
+                let _again = wave.aim(run(on, calm));
+                let after = drawn.shown.get().crest.height;
+                assert!(calm || (after - before).abs() < 1e-6, "{before} to {after}");
+            }
             let mut asked = false;
             for _ in 0..90 {
                 let (before, rev) = (drawn.shown.get(), drawn.rev.get());
