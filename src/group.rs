@@ -99,6 +99,7 @@ impl Group {
             spec: Spec {
                 radii: [0.0; 4],
                 turns: false,
+                pressed: None,
                 glass,
                 other: None,
                 behind: None,

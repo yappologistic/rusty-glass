@@ -36,6 +36,7 @@ fn spec(behind: Option<&str>, shown: bool) -> Spec {
         shown,
         radii: [32.0; 4],
         turns: false,
+        pressed: None,
         turn: (0, 1),
         travel: Travel::Slides,
         quick: false,

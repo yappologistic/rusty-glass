@@ -235,6 +235,9 @@ pub(crate) struct Spec {
     /// Whether left and right of those change places where Rune lays the piece out from right to
     /// left, as they do for everything else.
     pub turns: bool,
+    /// The corners it takes under a press, written like `radii`. One that has them keeps its size
+    /// and its neighbours keep theirs: it stands too near to them to grow.
+    pub pressed: Option<[f32; 4]>,
     pub behind: Option<Rc<str>>,
     pub shown: bool,
     /// Place in a staggered row, and the length of the row.
@@ -945,8 +948,22 @@ impl Piece {
     }
 
     /// The place with what a press adds: size, tighter corners, and the lean toward the finger. The
-    /// side it leans away from stays where it is.
+    /// side it leans away from stays where it is. One with corners of its own for that has nothing
+    /// but those.
     fn pressed_place(&self, rest: &Place, mut place: Place) -> Place {
+        if let Some(pressed) = self.spec.pressed {
+            let short = place.short();
+            let pressed = if self.turned {
+                mirrored(pressed)
+            } else {
+                pressed
+            };
+            for (radius, to) in place.radii.iter_mut().zip(pressed) {
+                let to = length(to).min(short);
+                *radius = lerp(radius.min(short), to, self.corner.at).clamp(0.0, short);
+            }
+            return place;
+        }
         let [x, y] = self.lean.map(|value| value.at);
         let longer = (x * x - y * y) * STRETCH;
         let growth = Self::growth(rest);
