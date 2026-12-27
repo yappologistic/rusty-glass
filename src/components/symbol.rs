@@ -33,7 +33,8 @@ const SMALL: f32 = 0.6;
 ///         .label(if player.playing { "Pause" } else { "Play" })
 ///         .on_press(|player: &mut Player| player.playing = !player.playing);
 ///     let sign = symbol(if player.playing { &PAUSE } else { &PLAY }, 30.0, &button.ink());
-///     group.el(row().child(button.child(sign).el()))
+///     let button = button.child(sign).el();
+///     group.el(row().child(button))
 /// }
 /// # let _ = play(&Player { glass: Stage::new(), playing: true });
 /// ```
