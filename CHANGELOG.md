@@ -14,6 +14,7 @@ Versioning](https://semver.org/spec/v2.0.0.html).
   `RadioGroup`, `Checkbox`, `Progress`, `Badge` and `tooltip`.
   - `Ground` is what a control lies on: a piece of the app's own, or a solid page with
     `Ground::solid`. `Dialog` is solid itself and over a scrim, as Material has it.
+  - The parts of a `SplitButton` keep the page between them under a press.
   - They have names and roles for screen readers, answer the keyboard, and follow the direction of
     the window and the settings of the system.
   - Bars, choices and a search bar become as narrow as their parent, and the tools of a toolbar
@@ -28,6 +29,9 @@ Versioning](https://semver.org/spec/v2.0.0.html).
   - The buttons of a `ButtonGroup` can be `connected`: 3 points apart, they have the shape of one, the
     one that is on is round, and a press changes its corners. With `choice` one of them is on at any
     time, for screen readers and the arrow keys too.
+  - `Progress::wavy` and `Slider::wavy`: Material's wave, for work that somebody watches and for the
+    place in a song. It lies straight under a hand, where motion is reduced and while nothing runs,
+    and asks for frames only where it is seen.
   - `symbol`: an icon that goes over into the one that replaces it, such as play into pause. The
     buttons have it already, and the plus of a `FabMenu` turns into its cross.
 - `material3`: colour schemes from a seed colour by the rules of 2025, with six styles and a level
