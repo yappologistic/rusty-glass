@@ -395,6 +395,8 @@ fn a_wave_ends_before_the_handle_in_every_frame() {
     }
 }
 
+type Change = fn(&mut App);
+
 /// It runs while what it stands for does, and is quiet in a hand, out of sight and in peace.
 #[test]
 fn a_wave_asks_for_frames_only_while_it_runs() {
@@ -418,7 +420,7 @@ fn a_wave_asks_for_frames_only_while_it_runs() {
         count > 0
     };
     assert!(!runs(&mut rig), "it stands still");
-    let changes: [(fn(&mut App), bool); 8] = [
+    let changes: [(Change, bool); 8] = [
         (|app| app.wavy = Some(true), true),
         (|app| app.calm = true, false),
         (|app| app.calm = false, true),

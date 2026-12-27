@@ -11,6 +11,8 @@ use crate::rig::{Rig, State, contrast, grey};
 const BAR: [f32; 2] = [40.0, 40.0];
 const RING: [f32; 2] = [40.0, 80.0];
 
+type View = fn(&State) -> El;
+
 /// The value of a test, in hundredths. A `page` past them is work of unknown length.
 fn value(state: &State) -> Option<f32> {
     let hundredths = u8::try_from(state.page).ok().filter(|at| *at <= 100)?;
@@ -155,7 +157,7 @@ fn turned<const WAVY: bool>(state: &State) -> El {
 #[test]
 fn from_right_to_left_a_bar_is_a_mirror_and_a_ring_is_not() {
     // A wave is at rest only where the work has just begun.
-    let views: [(usize, [fn(&State) -> El; 2]); 2] = [
+    let views: [(usize, [View; 2]); 2] = [
         (30, [on_a_page::<false>, turned::<false>]),
         (5, [on_a_page::<true>, turned::<true>]),
     ];
