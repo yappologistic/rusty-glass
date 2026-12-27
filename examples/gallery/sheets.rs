@@ -575,5 +575,49 @@ fn groups(state: &State, scheme: &Scheme) -> Vec<El> {
         }
         lines.push(group.el(content));
     }
+    // A group for each size: one of glass has sixteen pieces.
+    let [small, large] = [
+        &[Size::ExtraSmall, Size::Small, Size::Medium][..],
+        &[Size::Large, Size::ExtraLarge],
+    ]
+    .map(|sizes| line().children(sizes.iter().map(|size| connected(state, scheme, *size))));
+    lines.push(small);
+    lines.push(large);
     lines
+}
+
+/// A choice and a row of tools, as buttons that together have the shape of one.
+fn connected(state: &State, scheme: &Scheme, size: Size) -> El {
+    let mut group = state.glass.group(&format!("{size:?} connected"));
+    let key = |what: &str| format!("{size:?} {what}");
+    let mut speeds = ButtonGroup::new("Speed").size(size).connected().choice();
+    for (index, speed) in ["1x", "1.5x", "2x"].into_iter().enumerate() {
+        speeds = speeds.button(
+            Button::new(scheme, &key(speed), speed)
+                .checked(state.span == index)
+                .on_press(move |state: &mut State| state.span = index),
+        );
+    }
+    let like = IconButton::new(scheme, &key("like"), &icons::HEART_LINE, "Like")
+        .icon_checked(&icons::HEART)
+        .checked(state.liked)
+        .on_press(|state: &mut State| state.liked = !state.liked);
+    let rate = IconButton::new(scheme, &key("rate"), &icons::STAR_LINE, "Rate")
+        .icon_checked(&icons::STAR)
+        .checked(state.rated)
+        .on_press(|state: &mut State| state.rated = !state.rated);
+    let queue = IconButton::new(scheme, &key("queue"), &icons::LIST, "Queue").on_press(nothing);
+    let tools = ButtonGroup::new("Song")
+        .size(size)
+        .connected()
+        .item(like)
+        .item(rate)
+        .item(queue)
+        .el(&mut group);
+    let mut content = line();
+    // Both of the largest are wider than the window.
+    if size != Size::ExtraLarge {
+        content = content.child(speeds.el(&mut group));
+    }
+    group.el(content.child(tools))
 }

@@ -43,6 +43,7 @@ enum Motion {
     Panel,
     Turn,
     Row,
+    Speeds,
     Controls,
     Message,
     Places,
@@ -98,6 +99,7 @@ const FAB: (f32, f32) = (152.0 + MARGIN * 2.0, 312.0 + MARGIN * 2.0);
 const BAR: (f32, f32) = (248.0 + MARGIN * 2.0, 120.0 + MARGIN * 2.0);
 const TURN: (f32, f32) = (296.0 + MARGIN * 2.0, 56.0 + MARGIN * 2.0);
 const ROW: (f32, f32) = (300.0 + MARGIN * 2.0, 56.0 + MARGIN * 2.0);
+const SPEEDS: (f32, f32) = (164.0 + MARGIN * 2.0, 48.0 + MARGIN * 2.0);
 const CONTROLS: (f32, f32) = (300.0 + MARGIN * 2.0, 128.0 + MARGIN * 2.0);
 const MESSAGE: (f32, f32) = (264.0 + MARGIN * 2.0, 120.0 + MARGIN * 2.0);
 const PLACES: (f32, f32) = (328.0 + MARGIN * 2.0, 64.0 + MARGIN * 2.0);
@@ -155,7 +157,7 @@ const fn hand(
     }
 }
 
-const FILMS: [Film; 47] = [
+const FILMS: [Film; 48] = [
     part("message-open", Motion::Message, false, MESSAGE, TAP),
     part("message-close", Motion::Message, true, MESSAGE, TAP),
     part("message-reversed", Motion::Message, false, MESSAGE, TWICE),
@@ -453,6 +455,20 @@ const FILMS: [Film; 47] = [
         columns: 6,
         events: &[(1, Down("second")), (24, Up("second"))],
     },
+    // One is chosen, and the next one held.
+    hand(
+        "connected",
+        Motion::Speeds,
+        false,
+        SPEEDS,
+        60,
+        &[
+            (1, Down("1.5x")),
+            (10, Up("1.5x")),
+            (26, Down("2x")),
+            (44, Up("2x")),
+        ],
+    ),
     Film {
         name: "switch",
         motion: Motion::Controls,
@@ -744,6 +760,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         Motion::Bar => parts::bar(state),
         Motion::Panel => parts::panel(state),
         Motion::Row => parts::row(state),
+        Motion::Speeds => parts::speeds(state),
         Motion::Controls => parts::controls(state),
         Motion::Message => parts::message(state),
         Motion::Places => parts::places(state),

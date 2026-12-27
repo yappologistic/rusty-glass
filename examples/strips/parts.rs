@@ -83,6 +83,22 @@ pub(crate) fn row(state: &State) -> El {
     group.el(rune::row().child(row))
 }
 
+/// A choice whose buttons have the shape of one, and keep their places under a press.
+pub(crate) fn speeds(state: &State) -> El {
+    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(state.dark);
+    let mut group = state.glass.group("speeds");
+    let mut speeds = ButtonGroup::new("Speed").connected().choice();
+    for (index, name) in ["1x", "1.5x", "2x"].into_iter().enumerate() {
+        speeds = speeds.button(
+            Button::new(&scheme, name, name)
+                .checked(state.page == index)
+                .on_press(move |state: &mut State| state.page = index),
+        );
+    }
+    let speeds = speeds.el(&mut group);
+    group.el(rune::row().child(speeds))
+}
+
 /// What lies on glass: three choices, and a bar with a switch and a slider.
 pub(crate) fn controls(state: &State) -> El {
     let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(state.dark);
