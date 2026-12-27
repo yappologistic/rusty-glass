@@ -8,8 +8,10 @@
 )]
 
 use rune::{Color, El, TextStyle};
-use rusty_glass::Glass;
+use rusty_glass::components::{Button, Fab, FabMenu, IconButton, symbol};
+use rusty_glass::{Glass, Group};
 
+use crate::components::scheme;
 use crate::rig::{Picture, Rig, State, grey, near};
 
 const PACES: [f64; 2] = [1.0 / 60.0, 1.0 / 165.0];
@@ -242,6 +244,113 @@ fn a_marker_glides_into_its_place() {
     for near in edges[20..].windows(3) {
         let change = (near[2] - near[1]) - (near[1] - near[0]);
         assert!(change.abs() < 0.35, "a step of {change}: {edges:.3?}");
+    }
+}
+
+static PLAY: rune::Icon = rune::Icon {
+    name: "play",
+    view: 24.0,
+    body: r#"<path d="M5 3l16 9-16 9z"/>"#,
+};
+
+/// The buttons whose symbol a view can change, each with another one while `out`.
+const CHANGING: [fn(&State, &mut Group) -> El; 5] = [
+    |state, group| {
+        let piece = group.piece("one", dark()).size(56.0, 56.0).label("one");
+        let sign = symbol(sign(state), 24.0, &piece.ink());
+        piece.child(sign).el()
+    },
+    |state, group| {
+        let scheme = scheme(state);
+        let button = IconButton::new(&scheme, "one", &PLAY, "one");
+        button
+            .icon_checked(&BARS)
+            .checked(state.out)
+            .on_press(turn)
+            .el(group)
+    },
+    |state, group| {
+        let scheme = scheme(state);
+        let button = Button::new(&scheme, "one", "one");
+        button.icon(sign(state)).on_press(turn).el(group)
+    },
+    |state, group| {
+        let scheme = scheme(state);
+        let button = Fab::new(&scheme, "one", sign(state), "one");
+        button.on_press(turn).el(group)
+    },
+    |state, group| {
+        let scheme = scheme(state);
+        let menu = FabMenu::new(&scheme, "one", &PLAY, "one", state.out);
+        menu.item(&BARS, "Item").on_toggle(turn).el(group)
+    },
+];
+
+fn sign(state: &State) -> &'static rune::Icon {
+    if state.out { &BARS } else { &PLAY }
+}
+
+fn turn(state: &mut State) {
+    state.out = !state.out;
+}
+
+/// How much of every pixel around `middle` is covered by the symbol there, whatever its ink is and
+/// the glass that it stands on.
+fn covered(picture: &Picture, middle: (f32, f32)) -> Vec<f32> {
+    let [x, y] = [middle.0, middle.1].map(|v| v as usize - 12);
+    let level = |x, y| picture.pixel(x, y).map(f32::from).iter().sum::<f32>();
+    let glass = level(x, y);
+    let apart = (0..24 * 24).map(|at| (level(x + at % 24, y + at / 24) - glass).abs());
+    let apart: Vec<f32> = apart.collect();
+    let most = apart.iter().copied().fold(1.0, f32::max);
+    apart.iter().map(|apart| apart / most).collect()
+}
+
+fn differ(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum()
+}
+
+/// A symbol that becomes another one goes over into it. In one frame it would be a jump cut on a
+/// button whose glass is still on its way.
+#[test]
+fn a_symbol_goes_over_into_another_one() {
+    for which in 0..CHANGING.len() {
+        let Some(mut rig) = Rig::new((240.0, 280.0), 1.0, |s| {
+            s.page = which;
+            s.view = |state| {
+                let mut group = state.glass.group("one");
+                let button = CHANGING[state.page](state, &mut group);
+                let button = rune::el().absolute(80.0, 120.0).child(group.el(button));
+                rune::el()
+                    .w_full()
+                    .h_full()
+                    .fill(Color::WHITE)
+                    .child(button)
+            };
+        }) else {
+            return;
+        };
+        rig.settle();
+        let (x, y) = rig.place("one");
+        // Of the button with words, whose symbol stands at its start.
+        let middle = if which == 2 { (106.0, y) } else { (x, y) };
+        let first = covered(&rig.picture(), middle);
+        rig.stepper.update(|state, tx| {
+            turn(state);
+            // As a press would.
+            tx.animated();
+        });
+        let mut last = first.clone();
+        let mut most = 0.0_f32;
+        for _ in 0..60 {
+            rig.stepper.step_by(PACES[0]).unwrap();
+            let now = covered(&rig.picture(), middle);
+            most = most.max(differ(&last, &now));
+            last = now;
+        }
+        let all = differ(&first, &last);
+        assert!(all > 60.0, "{which} changes by {all}");
+        assert!(most < 0.6 * all, "{which}: {most} of {all} in one frame");
     }
 }
 

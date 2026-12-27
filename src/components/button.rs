@@ -6,6 +6,7 @@ use std::fmt;
 use rune::{Color, El, HasPopup, Icon, IntoPressHandler, TextStyle, TxHandler};
 
 use super::ground::coloured;
+use super::symbol::changing;
 use super::{Badge, Ground, RING, reach};
 use crate::Group;
 use crate::group::Piece;
@@ -580,18 +581,20 @@ impl<'a> IconButton<'a> {
         self
     }
 
-    fn icon(&self) -> El {
+    /// The icon it has now, coloured by `paint`.
+    fn icon(&self) -> impl FnOnce(&dyn Fn(El) -> El) -> El + use<> {
         let [size, _] = self.common.size.numbers().icon;
         let chosen = self
             .icon_checked
             .filter(|_| self.common.checked == Some(true));
         let icon = chosen.unwrap_or(self.icon);
-        match self.part {
-            Some([_, size]) => rune::icon(icon, size)
-                .rotate(if self.turned { PI } else { 0.0 })
+        let (part, turned) = (self.part, self.turned);
+        move |paint| match part {
+            Some([_, size]) => paint(rune::icon(icon, size))
+                .rotate(if turned { PI } else { 0.0 })
                 .rotate_motion(MotionScheme::EXPRESSIVE.fast_spatial)
                 .frame_motion(MotionScheme::EXPRESSIVE.fast_spatial),
-            None => rune::icon(icon, size),
+            None => changing(icon, size, paint),
         }
     }
 
@@ -635,7 +638,7 @@ impl<'a> IconButton<'a> {
         let piece = (self.common.piece(group, self.part.is_some())).size(width, height);
         let ink = piece.ink();
         let [size, _] = self.common.size.numbers().icon;
-        let icon = self.icon().live_text_color(&ink);
+        let icon = self.icon()(&|icon| icon.live_text_color(&ink));
         let icon = Badge::on(
             self.badge.as_ref(),
             icon,
@@ -663,7 +666,7 @@ impl<'a> IconButton<'a> {
                 let [size, _] = size.numbers().icon;
                 let icon = Badge::on(
                     badge.as_ref(),
-                    ink.paint(icon),
+                    icon(&|icon| ink.paint(icon)),
                     [size, width.max(super::TARGET)],
                     &scheme,
                 );
@@ -796,7 +799,7 @@ fn content(
         .gap(numbers.gap)
         .pl(before)
         .pr(after)
-        .children(icon.map(|icon| ink(rune::icon(icon, side))))
+        .children(icon.map(|icon| changing(icon, side, &ink)))
         // Where a button gets less room than it asks for, its words end with dots.
         .child(ink(rune::text(words.to_owned())
             .font(numbers.words)

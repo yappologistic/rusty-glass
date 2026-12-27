@@ -90,6 +90,7 @@ mod slider;
 mod snackbar;
 mod split;
 mod switch;
+mod symbol;
 mod toolbar;
 mod tooltip;
 
@@ -113,6 +114,7 @@ pub use slider::Slider;
 pub use snackbar::Snackbar;
 pub use split::SplitButton;
 pub use switch::Switch;
+pub use symbol::symbol;
 pub use toolbar::Toolbar;
 pub use tooltip::tooltip;
 

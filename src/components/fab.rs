@@ -1,13 +1,15 @@
 //! The floating button, and the menu that comes out of it.
 
+use std::f32::consts::FRAC_PI_4;
 use std::fmt;
 
-use rune::{El, HasPopup, Icon, IntoPressHandler, TextStyle, Tx, TxHandler};
+use rune::{Color, El, HasPopup, Icon, IntoPressHandler, Live, TextStyle, Tx, TxHandler};
 
 use super::ground::coloured;
 use super::menu::{Choose, chooser, home};
+use super::symbol;
 use crate::Group;
-use crate::material3::{Role, Scheme, shape, type_scale};
+use crate::material3::{MotionScheme, Role, Scheme, shape, type_scale};
 
 /// A cross, for what closes. Drawn for this crate.
 pub(super) static CLOSE: Icon = Icon {
@@ -207,11 +209,11 @@ impl<'a> Fab<'a> {
         if let Some(press) = self.press {
             piece = piece.on_press(press);
         }
-        let icon = rune::icon(self.icon, numbers.icon);
+        let icon = symbol(self.icon, numbers.icon, &piece.ink());
         if !self.extended {
             return piece
                 .size(numbers.side, numbers.side)
-                .inked(icon)
+                .child(icon)
                 .el()
                 .help(self.label);
         }
@@ -221,7 +223,7 @@ impl<'a> Fab<'a> {
             .items_center()
             .gap(numbers.gap)
             .px(numbers.ends)
-            .child(icon.live_text_color(&ink))
+            .child(icon)
             .child(
                 rune::text(self.label)
                     .font(numbers.words)
@@ -231,6 +233,26 @@ impl<'a> Fab<'a> {
             );
         piece.child(content).el().h(numbers.side).shrink()
     }
+}
+
+/// The symbol of the button, and the cross it turns into while its menu is open: both turn by an
+/// eighth of a circle as one gives way to the other, so a plus is seen to become the cross.
+fn crossing(icon: &'static Icon, size: f32, open: bool, ink: &Live<Color>) -> El {
+    let motion = MotionScheme::EXPRESSIVE;
+    let one = |icon, side: f32, turn: f32, shown: bool| {
+        let inset = (size - side) * 0.5;
+        rune::icon(icon, side)
+            .absolute(inset, inset)
+            .live_text_color(ink)
+            .rotate(if shown { 0.0 } else { turn })
+            .rotate_motion(motion.fast_spatial)
+            .opacity(if shown { 1.0 } else { 0.0 })
+            .opacity_motion(motion.default_effects)
+    };
+    rune::el()
+        .size(size, size)
+        .child(one(icon, size, FRAC_PI_4, !open))
+        .child(one(&CLOSE, CLOSE_ICON, -FRAC_PI_4, open))
 }
 
 /// A floating button that opens into a few actions (`FabMenuBaselineTokens.kt`): they come out of
@@ -426,13 +448,9 @@ impl<'a> FabMenu<'a> {
         if let Some(toggle) = &self.toggle {
             button = button.on_press(toggle.clone());
         }
-        let sign = if self.open {
-            rune::icon(&CLOSE, CLOSE_ICON)
-        } else {
-            rune::icon(self.icon, numbers.icon)
-        };
+        let sign = crossing(self.icon, numbers.icon, self.open, &button.ink());
         let button = button
-            .inked(sign)
+            .child(sign)
             .el()
             .expanded(self.open)
             .has_popup(HasPopup::Menu)
