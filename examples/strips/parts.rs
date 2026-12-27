@@ -83,6 +83,22 @@ pub(crate) fn row(state: &State) -> El {
     group.el(rune::row().child(row))
 }
 
+/// A choice whose buttons have the shape of one, and keep their places under a press.
+pub(crate) fn speeds(state: &State) -> El {
+    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(state.dark);
+    let mut group = state.glass.group("speeds");
+    let mut speeds = ButtonGroup::new("Speed").connected().choice();
+    for (index, name) in ["1x", "1.5x", "2x"].into_iter().enumerate() {
+        speeds = speeds.button(
+            Button::new(&scheme, name, name)
+                .checked(state.page == index)
+                .on_press(move |state: &mut State| state.page = index),
+        );
+    }
+    let speeds = speeds.el(&mut group);
+    group.el(rune::row().child(speeds))
+}
+
 /// What lies on glass: three choices, and a bar with a switch and a slider.
 pub(crate) fn controls(state: &State) -> El {
     let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(state.dark);
@@ -215,6 +231,38 @@ pub(crate) fn work(state: &State) -> El {
         })
         .el(&mut group);
     group.el(rune::row().child(bar))
+}
+
+/// Waves: the place in a song that plays while it is `out`, and work.
+pub(crate) fn waves(state: &State) -> El {
+    let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(state.dark);
+    let mut group = state.glass.group("waves");
+    let sign = if state.out {
+        &icons::PAUSE
+    } else {
+        &icons::PLAY
+    };
+    let play = IconButton::new(&scheme, "main", sign, "Play")
+        .on_press(|state: &mut State| state.out = !state.out);
+    let place = Slider::new("slider", "Place in the song", state.level)
+        .width(188.0)
+        .wavy(state.out)
+        .on_change(|state: &mut State, level, _| state.level = level);
+    let player = Toolbar::new(&scheme, "player", "Player")
+        .item(play)
+        .child(|ground| rune::row().px(8.0).child(place.on(ground)))
+        .el(&mut group);
+    let work = Toolbar::new(&scheme, "bar", "Work")
+        .child(|ground| {
+            let line = Progress::linear("line", "Download").value(state.done);
+            line.size(160.0).wavy().on(ground)
+        })
+        .child(|ground| {
+            let ring = Progress::circular("ring", "Download").value(state.done);
+            ring.wavy().on(ground)
+        })
+        .el(&mut group);
+    group.el(rune::col().gap(12.0).child(player).child(work))
 }
 
 pub(crate) fn search(state: &State) -> El {

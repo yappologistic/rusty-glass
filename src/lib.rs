@@ -118,6 +118,7 @@ mod render;
 mod selection;
 pub mod shape;
 mod stage;
+mod wave;
 
 pub use compositor::{GlassCompositor, GlassPass, Warming, warm};
 pub use edge::{Edge, hard_scroll_edge, scroll_edge};

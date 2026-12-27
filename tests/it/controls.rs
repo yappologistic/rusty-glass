@@ -555,7 +555,6 @@ fn a_split_button_acts_and_opens() {
     assert!(issues.is_empty(), "{issues:?}");
 }
 
-/// Two points are little for glass that runs together where it comes near.
 /// The round ends are the outer ones, in glass and in either direction: nobody tells the button.
 #[test]
 fn a_split_button_is_round_at_both_ends_in_either_direction() {
@@ -590,6 +589,7 @@ fn a_split_button_is_round_at_both_ends_in_either_direction() {
     }
 }
 
+/// Three points are little for glass that grows under a press.
 #[test]
 fn the_parts_of_a_split_button_stay_two() {
     for index in [1, 3] {
@@ -603,9 +603,9 @@ fn the_parts_of_a_split_button_stay_two() {
         let send = rect(&rig, "button", "Send");
         let more = rect(&rig, "button", "More ways to send");
         let edge = send[0] + send[2];
-        assert!((more[0] - edge - 2.0).abs() < 0.1, "{send:?} {more:?}");
+        assert!((more[0] - edge - 3.0).abs() < 0.1, "{send:?} {more:?}");
         assert!(more[2] >= 47.9);
-        let (between, middle) = (edge + 1.0, send[1] + send[3] * 0.5);
+        let (between, middle) = (edge + 1.5, send[1] + send[3] * 0.5);
         for name in [None, Some("Send"), Some("More ways to send")] {
             if let Some(name) = name {
                 let [x, y, w, h] = rect(&rig, "button", name);
@@ -614,17 +614,12 @@ fn the_parts_of_a_split_button_stay_two() {
                 runtime.pointer_down(x + w * 0.5, y + h * 0.5);
                 rig.arrive();
             }
-            // The page is a darker grey than the glass on it. A part that is held is larger, the
-            // other makes room, and the gap goes with the two.
+            // The page is a darker grey than the glass on it. A part that is held is not larger: there
+            // is no room for it.
             let picture = rig.picture();
-            let darkest = (-24_i8..=24)
-                .map(|step| picture.level(between + f32::from(step) * 0.5, middle))
-                .fold(f32::MAX, f32::min);
+            let page = picture.level(between, middle);
             let glass = picture.level(send[0] + send[2] * 0.12 + 4.0, middle);
-            assert!(
-                darkest + 12.0 < glass,
-                "{index} {name:?}: {darkest} {glass}"
-            );
+            assert!(page + 12.0 < glass, "{index} {name:?}: {page} {glass}");
             if let Some(name) = name {
                 rig.release(if name == "Send" { "send" } else { "send/more" });
                 rig.stepper.update(|state, _| state.out = false);

@@ -26,18 +26,19 @@ const YIELD_CAP: f32 = 0.4;
 const NEIGHBOUR: f32 = 24.0;
 /// Size of a piece without a parent when it begins to form.
 const FORMING: f32 = 0.92;
-/// A piece lower than its parent by this share of the height keeps its own height on the way.
-/// Nearer to the parent's height it takes that, the more the nearer it is.
-const ALIKE: f32 = 0.3;
+/// A piece that is lower than its parent by the first share of the height or less takes that height
+/// on the way, so that the two are one bar. From the second share on it keeps its own, and between
+/// the two it takes the more of it the nearer it is.
+const ALIKE: [f32; 2] = [0.15, 0.4];
 /// Over this range of progress a piece on its way home is absorbed, and stops pulling at the
 /// corners of its parent. The end of the way is slow: waiting for it would look like a second
 /// movement.
 const ABSORBED: [f32; 2] = [0.05, 0.25];
 /// Longest reach of a travelling piece, as a share of half its present size.
 const REACH: f32 = 1.6;
-/// The same for a piece that unrolls. Rows lie close to each other and are of different lengths on
-/// the way: a longer reach would span a sail between their ends.
-const ROW_REACH: f32 = 1.1;
+/// The same for a piece that unrolls. With less, the ends of rows of different lengths would stand
+/// out of the drop that they still are as corners. With more, they would part all at once.
+const ROW_REACH: f32 = 1.8;
 /// How much of the lead of its near side a piece takes that slides whole. All of it would make it so
 /// narrow inside its parent, which it is as high as, that the lens shows a place twice.
 const LEAD: f32 = 0.7;
@@ -52,9 +53,9 @@ const HOVER_RIM: f32 = 0.35;
 /// Strength of the glow under a press.
 const GLOW: f32 = 0.16;
 
-/// A piece takes on its own colours over the last points of its gap to the other one, this many at
-/// most. By then there is a neck: any earlier the two are one body, and the change would be a seam.
-const PARTS: f32 = 8.0;
+/// A piece that comes out of another takes on its own colours over this share of the way, while the
+/// other one still hides it or nearly so: a rim of its own colour around the parent would be a seam.
+const OWN: f32 = 0.3;
 
 /// A dark piece that comes out of light glass, or the other way round, has its words only with more
 /// than this share of its own look. Below that its tone is on the way to the other one, over a grey
@@ -235,6 +236,9 @@ pub(crate) struct Spec {
     /// Whether left and right of those change places where Rune lays the piece out from right to
     /// left, as they do for everything else.
     pub turns: bool,
+    /// The corners it takes under a press, written like `radii`. One that has them keeps its size
+    /// and its neighbours keep theirs: it stands too near to them to grow.
+    pub pressed: Option<[f32; 4]>,
     pub behind: Option<Rc<str>>,
     pub shown: bool,
     /// Place in a staggered row, and the length of the row.
@@ -335,6 +339,8 @@ pub(crate) struct Body {
     /// at the left end, or at the top, where a row is read from: centred, it would stick out.
     pub lead: [f32; 2],
     pub reach: f32,
+    /// Points over which its colour goes over into that of the piece it hangs on.
+    pub run: f32,
     pub presence: f32,
     pub content: f32,
     /// The look of the parent, and how much of its own look the piece has instead.
@@ -905,7 +911,8 @@ impl Piece {
     /// it is so earlier, but not before its words are gone.
     fn close(&self) -> f32 {
         let progress = self.presence.at;
-        let size = motion::plan(progress, self.unrolls()).size;
+        // It becomes what it is while it comes away, not before.
+        let size = motion::range(progress, 0.2, 0.8);
         let home = self.homing.at.clamp(0.0, 1.0) * (1.0 - motion::range(progress, 0.25, 0.6));
         1.0 - size * (1.0 - home)
     }
@@ -941,12 +948,28 @@ impl Piece {
         } else {
             across.of(rest.half)
         };
-        ((1.0 - half / across.of(parent.half).max(1.0)) / ALIKE).clamp(0.0, 1.0)
+        let [alike, apart] = ALIKE;
+        let lower = 1.0 - half / across.of(parent.half).max(1.0);
+        ((lower - alike) / (apart - alike)).clamp(0.0, 1.0)
     }
 
     /// The place with what a press adds: size, tighter corners, and the lean toward the finger. The
-    /// side it leans away from stays where it is.
+    /// side it leans away from stays where it is. One with corners of its own for that has nothing
+    /// but those.
     fn pressed_place(&self, rest: &Place, mut place: Place) -> Place {
+        if let Some(pressed) = self.spec.pressed {
+            let short = place.short();
+            let pressed = if self.turned {
+                mirrored(pressed)
+            } else {
+                pressed
+            };
+            for (radius, to) in place.radii.iter_mut().zip(pressed) {
+                let to = length(to).min(short);
+                *radius = lerp(radius.min(short), to, self.corner.at).clamp(0.0, short);
+            }
+            return place;
+        }
         let [x, y] = self.lean.map(|value| value.at);
         let longer = (x * x - y * y) * STRETCH;
         let growth = Self::growth(rest);
@@ -1001,10 +1024,8 @@ impl Piece {
             Some(parent) => self.travelling(&rest, parent, progress),
             None => forming(rest, progress, air.reduced_motion || self.appears()),
         };
-        // A part of a drop has the colours of the drop, and takes on its own as it comes away.
-        // With its own from the start, the other one would be a box with a seam inside the glass
-        // that the two still are.
-        let own = parent.map_or(1.0, |parent| parted(&body.place, &rest, &parent.rest));
+        // It begins with the colours of the drop that it is a part of. Its own run into them.
+        let own = motion::range(progress, 0.0, OWN);
         body.beside = parent
             .map(|parent| (parent.look, 1.0 - (1.0 - own) * parent.presence))
             .filter(|(_, own)| *own < 1.0);
@@ -1074,7 +1095,7 @@ impl Piece {
         across.set(&mut half, lerp(across.of(whole), across.of(hidden), close));
         let mut radii = rest.radii;
         for (radius, theirs) in radii.iter_mut().zip(now.radii) {
-            *radius = lerp(radius.min(short), theirs, (1.0 - plan.size) * alike);
+            *radius = lerp(radius.min(short), theirs, close * alike);
         }
         let side = if way.of(seed) >= way.of(parent.centre) {
             1.0
@@ -1100,7 +1121,11 @@ impl Piece {
         let ahead =
             (motion::near(left) - progress.clamp(0.0, 1.0)) * (way.of(seed) - way.of(tucked)).abs();
         let mut ahead = motion::soft_min(ahead, way.of(half));
-        if !self.spec.quick && !self.unrolls() {
+        if self.unrolls() {
+            // It swells out of its parent before it pulls away. Ahead from the start, it would come
+            // out as a thorn.
+            ahead *= motion::range(progress, 0.2, 0.6);
+        } else if !self.spec.quick {
             ahead *= LEAD * motion::range(progress, 0.1, 0.5);
         }
         let there = way.of(centre) + side * ahead * 0.5;
@@ -1112,8 +1137,19 @@ impl Piece {
             let thin = across.of(half) - ahead * 0.5;
             across.set(&mut half, thin);
         } else {
+            // While the two are one bar it has a round end, for which it needs as much depth as it
+            // is high. That lies inside the parent.
+            let round = motion::capsule(progress) * alike;
+            let room = across.of(half).min(way.of(now.half)) - way.of(half);
+            let deep = room.max(0.0) * round;
+            let deeper = way.of(half) + deep;
+            way.set(&mut half, deeper);
+            let inner = way.of(centre) - side * deep;
+            way.set(&mut centre, inner);
             // What stands on it stays where it is, as seen from the far side.
-            way.set(&mut lead, side * ahead * -0.5);
+            way.set(&mut lead, side * (deep - ahead * 0.5));
+            let ends = half[0].min(half[1]);
+            radii = radii.map(|radius| ends * lerp((radius / short.max(0.5)).min(1.0), 1.0, round));
         }
         if self.unrolls() {
             let low = lerp(long.of(centre) - long.of(half), rest.low(long), plan.unroll);
@@ -1143,6 +1179,7 @@ impl Piece {
             lead,
             // A drop joins over a distance like its own size. With more it would be a wedge.
             reach: motion::soft_min(plan.reach, short * share),
+            run: motion::run(progress),
             presence: 1.0,
             content: plan.content,
             beside: None,
@@ -1207,7 +1244,7 @@ impl Piece {
             ],
             // Under words the page is a little softer than they are, or a line of its own would
             // lie in one plane with them. Under a symbol it is as clear as it can be.
-            page: [1.0 - look.words(), 0.0, 0.0, 0.0],
+            page: [1.0 - look.words(), body.run * scale, 0.0, 0.0],
         }
     }
 }
@@ -1230,18 +1267,6 @@ fn way(rest: &Place, parent: &Place) -> Axis {
     } else {
         Axis::Y
     }
-}
-
-/// How far a piece that is at `now` has come away from its parent, 0 to 1. At rest that is all of it,
-/// also for one that lies on its parent there.
-fn parted(now: &Place, rest: &Place, parent: &Place) -> f32 {
-    let way = way(rest, parent);
-    let gap = |place: &Place| {
-        let apart = (way.of(place.centre) - way.of(parent.centre)).abs();
-        apart - way.of(place.half) - way.of(parent.half)
-    };
-    let to = gap(rest).min(PARTS);
-    motion::range(gap(now), to - PARTS, to)
 }
 
 /// `clamp` that does not mind an empty range: it gives the middle.
@@ -1296,6 +1321,7 @@ fn opening(rest: &Place, parent: &Parent, progress: f32) -> Body {
         },
         lead: sub(rest.centre, centre),
         reach,
+        run: motion::run(progress),
         presence: glass,
         content,
         beside: None,
@@ -1319,6 +1345,7 @@ fn forming(rest: Place, progress: f32, still: bool) -> Body {
         },
         lead: [0.0; 2],
         reach: 0.0,
+        run: 0.0,
         presence: progress,
         content: progress,
         beside: None,

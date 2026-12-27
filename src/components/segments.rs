@@ -26,9 +26,11 @@ struct Segment {
 /// Two to five choices of which one is in force, for what is shown and how: Material's connected
 /// button group (`ConnectedButtonGroupSmallTokens.kt`).
 ///
-/// Material draws buttons with 2 points between them. As glass those would run together, so the
-/// group is one piece, and the choice is a solid marker with round ends that glides over it. The
-/// marker has the colour of a tonal button that is on.
+/// Material draws buttons with 2 points between them. Here the group is one piece of glass, and the
+/// choice is a solid marker with round ends that glides over it. The marker has the colour of a
+/// tonal button that is on. For a choice among buttons that are pieces of their own, also without
+/// words, there is a [`ButtonGroup`](super::ButtonGroup) that is
+/// [`connected`](super::ButtonGroup::connected).
 ///
 /// ```
 /// use rune::{Color, El, row};

@@ -14,6 +14,7 @@ Versioning](https://semver.org/spec/v2.0.0.html).
   `RadioGroup`, `Checkbox`, `Progress`, `Badge` and `tooltip`.
   - `Ground` is what a control lies on: a piece of the app's own, or a solid page with
     `Ground::solid`. `Dialog` is solid itself and over a scrim, as Material has it.
+  - The parts of a `SplitButton` keep the page between them under a press.
   - They have names and roles for screen readers, answer the keyboard, and follow the direction of
     the window and the settings of the system.
   - Bars, choices and a search bar become as narrow as their parent, and the tools of a toolbar
@@ -25,6 +26,14 @@ Versioning](https://semver.org/spec/v2.0.0.html).
   - A button that is `checked` has the secondary colour. The accent is for the one main action.
   - Accents and quiet words can be read in every frame while the theme changes.
   - A `Badge` is a dot or a count on the icon of a place or a button.
+  - The buttons of a `ButtonGroup` can be `connected`: 3 points apart, they have the shape of one, the
+    one that is on is round, and a press changes its corners. With `choice` one of them is on at any
+    time, for screen readers and the arrow keys too.
+  - `Progress::wavy` and `Slider::wavy`: Material's wave, for work that somebody watches and for the
+    place in a song. It lies straight under a hand, where motion is reduced and while nothing runs,
+    and asks for frames only where it is seen.
+  - `symbol`: an icon that goes over into the one that replaces it, such as play into pause. The
+    buttons have it already, and the plus of a `FabMenu` turns into its cross.
 - `material3`: colour schemes from a seed colour by the rules of 2025, with six styles and a level
   of contrast (`Seed`, `Style`, `Scheme`), Material's colour space (`Hct`, `TonalPalette`), the type
   and shape scales, `MotionScheme`, `Elevation`, state layers and `WindowClass` with the width of
@@ -71,7 +80,8 @@ Versioning](https://semver.org/spec/v2.0.0.html).
 - A press, a parting and a joining are as quick as in Apple's film. Held glass leans after the finger
   and springs back once when it is let go, and its light goes on into the pieces beside it. What
   `opens` like a menu closes more softly.
-- Pieces part and join on a neck that is seen, and wear their parent's colour until they part.
+- Pieces part and join on a neck that is seen, and their colours run into each other until they part.
+  What comes out of another piece is round before it pulls away.
 - The marker of a selection can be dragged, answers a finger at once, and shows the pointer. With
   reduced motion it fades to its new choice.
 - `scroll_edge` fades the page along one long curve, as Apple's does, and no longer cuts it off before

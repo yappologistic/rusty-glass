@@ -6,6 +6,7 @@
 //! could not go back.
 
 use rune::{El, Icon, TextStyle, Tx, icon};
+use rusty_glass::components::symbol;
 use rusty_glass::{Glass, Stage};
 
 use crate::icons;
@@ -39,16 +40,14 @@ pub(crate) fn menu<S: 'static>(
     let mut group = stage.group("menu");
     let mut column = rune::col().items_end().gap(GAP);
     let sign = if open { &CLOSE } else { &icons::MORE };
-    column = column.child(
-        group
-            .piece("menu-button", glass)
-            .size(BUTTON, BUTTON)
-            .pill()
-            .label(if open { "Close menu" } else { "More" })
-            .on_press(move |state: &mut S| toggle(state))
-            .inked(icon(sign, 22.0))
-            .el(),
-    );
+    let button = group
+        .piece("menu-button", glass)
+        .size(BUTTON, BUTTON)
+        .pill()
+        .label(if open { "Close menu" } else { "More" })
+        .on_press(move |state: &mut S| toggle(state));
+    let sign = symbol(sign, 22.0, &button.ink());
+    column = column.child(button.child(sign).el());
     for (index, item) in items.iter().enumerate() {
         let row = group
             .piece(item.name, glass)

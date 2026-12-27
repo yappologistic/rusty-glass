@@ -36,6 +36,7 @@ fn spec(behind: Option<&str>, shown: bool) -> Spec {
         shown,
         radii: [32.0; 4],
         turns: false,
+        pressed: None,
         turn: (0, 1),
         travel: Travel::Slides,
         quick: false,
@@ -278,10 +279,11 @@ fn a_piece_leaves_no_colour_of_its_own_at_home() {
     }
 }
 
-/// One drop has one colour. A piece has that of its parent until there is a gap between the two, and
-/// what stands on it is drawn for the colour it has, not for the one it will have.
+/// A piece begins in the colour of its parent and has its own before it parts, so that nothing of it
+/// changes once it is seen alone. What stands on it is drawn for the colour it has, not for the one
+/// it will have.
 #[test]
-fn a_piece_wears_the_colour_of_its_parent_until_it_parts() {
+fn a_piece_has_its_own_colour_before_it_parts() {
     let env = Air::from(&Env::default());
     let parent = piece(0.0, [64.0, 48.0], spec(None, true));
     let place = parent.as_parent(Pull::default());
@@ -294,7 +296,8 @@ fn a_piece_wears_the_colour_of_its_parent_until_it_parts() {
             ..spec(Some("parent"), shown)
         };
         let mut child = piece(172.0, [100.0, 24.0], at(false));
-        let mut inside = 0;
+        let mut first = None;
+        let mut apart = 0;
         for shown in [true, false] {
             child.update(at(shown), &env);
             for frame in 0..120 {
@@ -302,14 +305,11 @@ fn a_piece_wears_the_colour_of_its_parent_until_it_parts() {
                 let Some(body) = child.body(place.as_ref(), Pull::default(), &env) else {
                     continue;
                 };
-                let gap = body.place.low(Axis::X) - 64.0;
                 let here = tone(&child, &body);
-                if gap < 0.0 {
-                    inside += 1;
-                    assert!(
-                        (here - theirs).abs() < 0.01,
-                        "{travel:?} {frame}: {here}, {gap}"
-                    );
+                first.get_or_insert(here);
+                if body.place.low(Axis::X) > 64.0 {
+                    apart += 1;
+                    assert!(here < 0.1, "{travel:?} {frame}: {here}");
                 }
                 child.publish(Some(&body));
                 let [ink, ..] = colour::encode(child.lives.ink.get());
@@ -318,10 +318,10 @@ fn a_piece_wears_the_colour_of_its_parent_until_it_parts() {
                     "{travel:?} {frame}: {ink} on {here}"
                 );
             }
-            let own = shown.then(|| child.body(place.as_ref(), Pull::default(), &env));
-            assert!(own.flatten().is_none_or(|body| tone(&child, &body) < 0.1));
         }
-        assert!(inside > 4, "{travel:?} is inside for {inside} frames");
+        let first = first.unwrap();
+        assert!((first - theirs).abs() < 0.1, "{travel:?} begins as {first}");
+        assert!(apart > 60, "{travel:?} is apart for {apart} frames");
     }
 }
 

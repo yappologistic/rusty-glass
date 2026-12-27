@@ -27,6 +27,7 @@ use rune::tooling::{HeadlessStepper, HeadlessStepperConfig};
 use rune::{
     App, AppSpec, Color, Cx, El, Key, KeyEvent, Mods, Pixels, SurfaceFit, TextEdit, TextStyle, icon,
 };
+use rusty_glass::components::symbol;
 use rusty_glass::{Env, Glass, GlassCompositor, Selection, Stage};
 
 /// Points around the glass on every side.
@@ -43,12 +44,14 @@ enum Motion {
     Panel,
     Turn,
     Row,
+    Speeds,
     Controls,
     Message,
     Places,
     Question,
     Split,
     Work,
+    Waves,
     Search,
 }
 
@@ -98,12 +101,14 @@ const FAB: (f32, f32) = (152.0 + MARGIN * 2.0, 312.0 + MARGIN * 2.0);
 const BAR: (f32, f32) = (248.0 + MARGIN * 2.0, 120.0 + MARGIN * 2.0);
 const TURN: (f32, f32) = (296.0 + MARGIN * 2.0, 56.0 + MARGIN * 2.0);
 const ROW: (f32, f32) = (300.0 + MARGIN * 2.0, 56.0 + MARGIN * 2.0);
+const SPEEDS: (f32, f32) = (164.0 + MARGIN * 2.0, 48.0 + MARGIN * 2.0);
 const CONTROLS: (f32, f32) = (300.0 + MARGIN * 2.0, 128.0 + MARGIN * 2.0);
 const MESSAGE: (f32, f32) = (264.0 + MARGIN * 2.0, 120.0 + MARGIN * 2.0);
 const PLACES: (f32, f32) = (328.0 + MARGIN * 2.0, 64.0 + MARGIN * 2.0);
 const QUESTION: (f32, f32) = (328.0 + MARGIN * 2.0, 240.0 + MARGIN * 2.0);
 const SPLIT: (f32, f32) = (224.0 + MARGIN * 2.0, 200.0 + MARGIN * 2.0);
 const WORK: (f32, f32) = (264.0 + MARGIN * 2.0, 64.0 + MARGIN * 2.0);
+const WAVES: (f32, f32) = (264.0 + MARGIN * 2.0, 140.0 + MARGIN * 2.0);
 const SEARCH: (f32, f32) = (280.0 + MARGIN * 2.0, 56.0 + MARGIN * 2.0);
 const PANEL: (f32, f32) = (224.0 + MARGIN * 2.0, 217.0 + MARGIN * 2.0);
 
@@ -155,7 +160,7 @@ const fn hand(
     }
 }
 
-const FILMS: [Film; 47] = [
+const FILMS: [Film; 50] = [
     part("message-open", Motion::Message, false, MESSAGE, TAP),
     part("message-close", Motion::Message, true, MESSAGE, TAP),
     part("message-reversed", Motion::Message, false, MESSAGE, TWICE),
@@ -268,6 +273,39 @@ const FILMS: [Film; 47] = [
             (10, Done(Some(0.3))),
             (50, Done(Some(0.8))),
             (76, Done(None)),
+        ],
+    ),
+    // The song begins and stops, and the size of a download is known after a while.
+    hand(
+        "waves",
+        Motion::Waves,
+        false,
+        WAVES,
+        120,
+        &[
+            (1, Down("main")),
+            (4, Up("main")),
+            (30, Done(Some(0.6))),
+            (66, Down("main")),
+            (69, Up("main")),
+            (80, Done(Some(1.0))),
+        ],
+    ),
+    // The wave lies down in a hand and gets up again.
+    hand(
+        "waves-dragged",
+        Motion::Waves,
+        true,
+        WAVES,
+        96,
+        &[
+            (1, Grip("slider", -17.0)),
+            (18, Slide("slider", 0.0)),
+            (21, Slide("slider", 20.0)),
+            (24, Slide("slider", 40.0)),
+            (27, Slide("slider", 60.0)),
+            (36, LetGo),
+            (66, Tap(|| Key::Home)),
         ],
     ),
     hand(
@@ -453,6 +491,20 @@ const FILMS: [Film; 47] = [
         columns: 6,
         events: &[(1, Down("second")), (24, Up("second"))],
     },
+    // One is chosen, and the next one held.
+    hand(
+        "connected",
+        Motion::Speeds,
+        false,
+        SPEEDS,
+        60,
+        &[
+            (1, Down("1.5x")),
+            (10, Up("1.5x")),
+            (26, Down("2x")),
+            (44, Up("2x")),
+        ],
+    ),
     Film {
         name: "switch",
         motion: Motion::Controls,
@@ -632,7 +684,8 @@ fn transport(state: &State, quiet: Glass, loud: Glass) -> El {
                 state.out = !state.out;
             }
         });
-        row = row.child(piece.inked(icon(sign, 30.0)).el());
+        let sign = symbol(sign, 30.0, &piece.ink());
+        row = row.child(piece.child(sign).el());
     }
     group.el(row)
 }
@@ -744,12 +797,14 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         Motion::Bar => parts::bar(state),
         Motion::Panel => parts::panel(state),
         Motion::Row => parts::row(state),
+        Motion::Speeds => parts::speeds(state),
         Motion::Controls => parts::controls(state),
         Motion::Message => parts::message(state),
         Motion::Places => parts::places(state),
         Motion::Question => parts::question(state),
         Motion::Split => parts::split(state),
         Motion::Work => parts::work(state),
+        Motion::Waves => parts::waves(state),
         Motion::Search => parts::search(state),
         Motion::Turn => {
             let other = if state.dark {

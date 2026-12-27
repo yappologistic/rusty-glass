@@ -5,9 +5,12 @@ use std::rc::Rc;
 
 use rune::{AlignContent, Color, Direction, Drag, El, Orientation, Phase, Tx};
 
+use super::progress::watch;
 use super::{Ground, RING, TARGET};
 use crate::material3::{MotionScheme, state};
 use crate::piece::length;
+use crate::selection::either;
+use crate::wave::{self, Drawn, Run, Way};
 
 /// `SliderTokens.kt`: the track, the handle, the room between the two, and the dot at the end.
 const TRACK: f32 = 16.0;
@@ -15,6 +18,8 @@ const HANDLE: [f32; 2] = [4.0, 44.0];
 const HELD: f32 = 2.0;
 const GAP: f32 = 6.0;
 const STOP: f32 = 4.0;
+/// The track of one that is a wave: `LinearProgressIndicatorTokens.kt`, `ActiveThickness`.
+const SLIM: f32 = 4.0;
 /// `Slider.kt`, `TrackInsideCornerSize`.
 const INSIDE: f32 = 2.0;
 /// `Slider.kt`, `drawTrack`: ticks stand between the middles of the two round ends. Nearer to each
@@ -126,6 +131,9 @@ impl Scale {
 /// The arrow keys move it by a [`step`](Self::step), Page Up and Page Down by ten, Home and End to
 /// its ends. A press beside the handle takes it there, and a press on it moves nothing yet.
 ///
+/// With [`wavy`](Self::wavy) it is a thin line whose part before the handle is a wave, for the place
+/// in a song.
+///
 /// It is 200 points long, or as long as [`width`](Self::width) says, or as long as there is room if
 /// it [`fills`](Self::fills) its parent.
 ///
@@ -138,6 +146,8 @@ pub struct Slider {
     width: f32,
     fills: bool,
     vertical: bool,
+    /// It is a thin line, and whether that is a wave now.
+    wavy: Option<bool>,
     spoken: Option<String>,
     disabled: bool,
     wire: Option<Wire>,
@@ -168,6 +178,7 @@ impl Slider {
             width: 200.0,
             fills: false,
             vertical: false,
+            wavy: None,
             spoken: None,
             disabled: false,
             wire: None,
@@ -236,6 +247,45 @@ impl Slider {
         self
     }
 
+    /// It is a line 4 points thin, and what lies before the handle is a wave that runs while
+    /// `running`: the place in a song or a film, as Android's media controls show it. The wave is
+    /// that of a [`Progress`](super::Progress), and as slow as Android's.
+    ///
+    /// Without `running` it lies straight, as it does for as long as somebody holds the handle and
+    /// where motion is reduced. It rises and lies down softly. All else is as it was: values, steps,
+    /// keys, and the size of what can be pressed. Ticks have no room on it and are left out.
+    ///
+    /// The wave moves without a run of the view. Only one that is seen asks for frames, and one that
+    /// lies straight asks for none.
+    ///
+    /// ```
+    /// use rune::{Color, El, row};
+    /// use rusty_glass::Stage;
+    /// use rusty_glass::components::{Slider, Toolbar};
+    /// use rusty_glass::material3::Seed;
+    ///
+    /// struct Player { glass: Stage, playing: bool, seconds: f32, long: f32 }
+    ///
+    /// fn place(player: &Player) -> El {
+    ///     let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(true);
+    ///     let mut group = player.glass.group("player");
+    ///     let place = Slider::new("place", "Place in the song", player.seconds)
+    ///         .range(0.0, player.long)
+    ///         .wavy(player.playing)
+    ///         .on_change(|player: &mut Player, seconds, _| player.seconds = seconds);
+    ///     let bar = Toolbar::new(&scheme, "player", "Player")
+    ///         .child(|ground| row().px(12.0).child(place.on(ground)))
+    ///         .el(&mut group);
+    ///     group.el(row().child(bar))
+    /// }
+    /// # let _ = place(&Player { glass: Stage::new(), playing: true, seconds: 42.0, long: 200.0 });
+    /// ```
+    #[must_use]
+    pub fn wavy(mut self, running: bool) -> Self {
+        self.wavy = Some(running);
+        self
+    }
+
     /// What a screen reader says for the value, such as "2 minutes 10". Without this it says the
     /// number.
     #[must_use]
@@ -297,9 +347,12 @@ impl Slider {
         } else {
             ground.accent(ground.scheme().primary)
         };
-        let (round, low_edge) = (TRACK * 0.5, (TRACK - STOP) * 0.5);
+        let wave = self.wave(ground, accent);
+        let thick = if wave.is_some() { SLIM } else { TRACK };
+        let (round, low_edge) = (thick * 0.5, (thick - STOP) * 0.5);
         let longest = if self.fills { LONGEST } else { self.width };
-        let ticks: Vec<f32> = self.scale.ticks(longest).collect();
+        let ticks = self.scale.ticks(longest).filter(|_| wave.is_none());
+        let ticks: Vec<f32> = ticks.collect();
         let apart = self.scale.least();
         // One on the track that is filled lies on the accent, and the others on the glass.
         let dot = |color: Color, high: bool| {
@@ -313,13 +366,13 @@ impl Slider {
         // All that moves with a new value does so on one spring, or a key would send the handle over
         // the track ahead of it.
         let together = MotionScheme::EXPRESSIVE.fast_effects;
-        let track = |share: f32, part: El| {
+        let track = |share: f32, high: f32, part: El| {
             let room = rune::row().flex_basis(0.0).grow(share).motion(together);
             if stands {
-                let part = part.w(TRACK).clip_y().a11y_hidden();
+                let part = part.w(high).clip_y().a11y_hidden();
                 room.min_h(0.0).w(TRACK).clip_y().child(part)
             } else {
-                let part = part.h(TRACK).clip_x().a11y_hidden();
+                let part = part.h(high).clip_x().a11y_hidden();
                 room.min_w(0.0).h(TRACK).clip_x().child(part)
             }
         };
@@ -384,17 +437,23 @@ impl Slider {
         let shows = |part: f32| !ticks.is_empty() && part > 1.0 / LONGEST;
         // Each part of the track keeps the gap from the handle, and is gone where there is no room
         // for more than that.
-        let before = pinned(rune::el(), Some(0.0), Some(GAP), 0.0);
-        let before = ground
-            .filled(before, accent)
-            .children(shows(share).then(|| {
+        let before = if let Some((drawn, _)) = &wave {
+            // A wave is higher than the track is thick, and keeps the gap from the handle itself.
+            let whole = pinned(rune::el(), Some(0.0), Some(0.0), 0.0);
+            track(share, TRACK, whole.child(running(drawn, stands)))
+        } else {
+            let before = pinned(rune::el(), Some(0.0), Some(GAP), 0.0);
+            let marks = shows(share).then(|| {
                 let color = Ground::over(accent, ground.scheme().on_primary);
                 marks(share, false, color)
-            }));
+            });
+            let before = ground.filled(before, accent).children(marks);
+            track(share, thick, rounded(before, round, INSIDE))
+        };
         // `SliderTokens` has the dot 4 from the end, and `drawTrack` of `Slider.kt` does not use that:
         // its middle is that of the round end, as here.
         let end = Some(round - STOP * 0.5);
-        let after = pinned(rune::el(), Some(GAP), Some(0.0), 0.0)
+        let after = pinned(rune::el(), Some(GAP), Some(0.0), (TRACK - thick) * 0.5)
             .fill(ground.track())
             .children(shows(1.0 - share).then(|| marks(1.0 - share, true, ground.line())))
             .child(pinned(dot(ground.line(), true), None, end, low_edge));
@@ -419,8 +478,7 @@ impl Slider {
         let (low, high) = (self.scale.low, self.scale.high);
         let narrow = HELD / handle;
         let grip = ground.squeezed(grip, if stands { [1.0, narrow] } else { [narrow, 1.0] });
-        let before = track(share, rounded(before, round, INSIDE));
-        let after = track(1.0 - share, rounded(after, INSIDE, round));
+        let after = track(1.0 - share, thick, rounded(after, INSIDE, round));
         let line = if stands {
             rune::col().child(after).child(grip).child(before)
         } else {
@@ -460,10 +518,23 @@ impl Slider {
             .range_step(f64::from(self.scale.nudge()))
             .disabled(self.disabled)
             .focusable(true)
-            .radius(round)
+            .radius(TRACK * 0.5)
             .no_focus_ring()
             .press_group()
             .child(ground.paced(line));
+        if let Some((_, alive)) = wave {
+            let (stage, key) = (ground.stage().clone(), ground.scoped(&self.key));
+            let (seen, held) = ((stage.clone(), key.clone()), self.wire.is_some());
+            slider = slider
+                .child(watch(alive, move |on| {
+                    let (stage, key) = &seen;
+                    stage.wave(key, |wave| wave.see(on));
+                }))
+                .on_pressing_change_any(move |down, tx| {
+                    stage.wave(&key, |wave| wave.hold(down && held));
+                    tx.live_only();
+                });
+        }
         if let Some(words) = self.spoken {
             slider = slider.a11y_value(words);
         }
@@ -471,6 +542,42 @@ impl Slider {
             Some(wire) if !self.disabled => wire(slider, self.scale, self.value, stands),
             _ => slider,
         }
+    }
+
+    /// What it draws before the handle where it is a wave, in this colour, and what has to be held
+    /// for as long as it is there.
+    fn wave(&self, ground: &Ground<'_>, color: Color) -> Option<(Drawn, Rc<()>)> {
+        let run = Run {
+            on: self.wavy?,
+            calm: ground.env().reduced_motion,
+            color,
+            tint: ground.on_its_way(color, None),
+        };
+        let key = ground.scoped(&self.key);
+        Some(ground.stage().wave(&key, |wave| wave.aim(run)))
+    }
+}
+
+/// The line before the handle, as long as its parent but for the gap.
+fn running(drawn: &Drawn, stands: bool) -> El {
+    // `way` leads from the least value on, and the parent is so long that way.
+    let line = |way: fn([f32; 2]) -> (Way, f32)| {
+        drawn.on(
+            rune::el().w_full().h_full(),
+            move |shape, size, scale, shown| {
+                let (way, long) = way(size);
+                let span = [0.0, long - GAP];
+                wave::line(shape, way, span, SLIM, scale, (shown.crest, shown.color))
+            },
+        )
+    };
+    if stands {
+        line(|[w, h]| (Way::Straight([w * 0.5, h], [0.0, -1.0]), h))
+    } else {
+        either([
+            line(|[w, h]| (Way::Straight([0.0, h * 0.5], [1.0, 0.0]), w)),
+            line(|[w, h]| (Way::Straight([w, h * 0.5], [-1.0, 0.0]), w)),
+        ])
     }
 }
 

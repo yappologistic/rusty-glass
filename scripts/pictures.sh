@@ -2,7 +2,8 @@
 # Draws the pictures of the README anew and packs them into assets/.
 #
 #   scripts/pictures.sh             all of them
-#   scripts/pictures.sh hero        one: hero, notes, window, strength, materials, motion or schemes
+#   scripts/pictures.sh hero        one: hero, notes, window, strength, materials, parts,
+#                                   motion or schemes
 #
 # It needs a graphics adapter, for which a software Vulkan driver will do, and cwebp from libwebp.
 # Look at every picture before it is committed.
@@ -11,7 +12,7 @@ cd "$(dirname "$0")/.."
 only=${1:-}
 
 case $only in
-"" | hero | notes | window | strength | materials | motion | schemes) ;;
+"" | hero | notes | window | strength | materials | parts | motion | schemes) ;;
 *)
     echo "There is no picture called $only." >&2
     exit 1

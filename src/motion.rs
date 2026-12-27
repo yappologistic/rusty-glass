@@ -180,7 +180,7 @@ pub(crate) struct Plan {
 pub(crate) fn plan(progress: f32, unrolls: bool) -> Plan {
     Plan {
         size: range(progress, 0.0, 0.6),
-        unroll: range(progress, 0.56, 0.94),
+        unroll: range(progress, 0.35, 0.9),
         // Once there is room for it. A row has room only when it is nearly spread: before that the
         // end of a line of text would stand beside the glass.
         content: if unrolls {
@@ -198,6 +198,16 @@ pub(crate) fn plan(progress: f32, unrolls: bool) -> Plan {
                 * (1.0 - snap(progress, 0.88, 4))
         },
     }
+}
+
+/// Points over which the colour of one piece runs into that of another while the two are one drop.
+/// Half of them lie on the parent, where the symbol next to an end of a bar begins 20 points in.
+const RUN: f32 = 40.0;
+
+/// How far that is at one moment. Colour comes with the bulge, and what is left of the run when the
+/// two part is less than the gap between them.
+pub(crate) fn run(progress: f32) -> f32 {
+    RUN * range(progress, 0.0, 0.25) * (1.0 - range(progress, 0.8, 1.0))
 }
 
 /// A piece that opens joins its parent over this many points until the two part: a neck as wide as
@@ -224,6 +234,12 @@ pub(crate) struct Opening {
     pub content: f32,
     /// Points within which it joins its parent.
     pub reach: f32,
+}
+
+/// How round the end of a bar is that a piece of the same height makes longer: 1 is a half circle. It
+/// takes on the corners of the piece as that begins to show what stands on it.
+pub(crate) fn capsule(progress: f32) -> f32 {
+    1.0 - range(progress, 0.2, 0.5)
 }
 
 /// The phases of opening. The far side needs none. It is the progress.
@@ -370,7 +386,6 @@ mod tests {
             for unrolls in [false, true] {
                 let plan = plan(f32::from(step) / 1000.0, unrolls);
                 assert!(plan.content <= 0.0 || plan.size >= 0.98, "{plan:?}");
-                assert!(plan.unroll <= 0.0 || plan.size >= 0.9, "{plan:?}");
                 // A word on a row of 130 by 56, with 24 points beside it, stays on the glass.
                 let room = plan.content <= 0.0 || (1.0 - plan.unroll) * 74.0 < 24.0;
                 assert!(!unrolls || room, "{plan:?}");

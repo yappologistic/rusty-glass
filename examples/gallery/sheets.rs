@@ -201,6 +201,24 @@ fn controls(state: &State, scheme: &Scheme) -> Vec<El> {
         let bar = bar.el(&mut group);
         lines.push(group.el(rune::row().child(bar)));
     }
+    // The place in a song that plays, in one that does not, at both ends, and standing.
+    for (key, value, runs) in [
+        ("plays", state.volume, true),
+        ("rests", state.volume, false),
+        ("begins", 0.03, true),
+        ("ends", 1.0, true),
+    ] {
+        let key = format!("wavy {key}");
+        let mut group = state.glass.group(&key);
+        let slider = Slider::new(&key, &*key, value)
+            .width(280.0)
+            .wavy(runs)
+            .on_change(|state: &mut State, volume, _| state.volume = volume);
+        let bar = Toolbar::new(scheme, &key, &*key)
+            .child(|ground| rune::row().px(8.0).child(slider.on(ground)))
+            .el(&mut group);
+        lines.push(group.el(rune::row().child(bar)));
+    }
     lines
 }
 
@@ -214,34 +232,39 @@ fn progress(state: &State, scheme: &Scheme) -> Vec<El> {
         Some(1.0),
         None,
     ];
+    let waves = |progress: Progress, wavy: bool| if wavy { progress.wavy() } else { progress };
     let bar = |name: &str, value: Option<f32>| {
         Progress::linear(&format!("{name} bar {value:?}"), "Download").value(value)
     };
     let ring = |name: &str, value: Option<f32>| {
         Progress::circular(&format!("{name} ring {value:?}"), "Download").value(value)
     };
-    let bars = |name: &str, ground: &Ground<'_>| {
-        let bars = DONE.map(|value| bar(name, value).on(ground));
-        rune::col().gap(20.0).children(bars)
-    };
-    let rings = |name: &str, ground: &Ground<'_>| {
-        let rings = DONE.map(|value| ring(name, value).on(ground));
-        line().children(rings)
-    };
-    let sizes = |name: &str, ground: &Ground<'_>| {
-        let small = ring(name, Some(0.6)).size(24.0).on(ground);
-        let tiny = ring(name, None).size(16.0).on(ground);
-        let large = ring(name, Some(0.7)).size(96.0).on(ground);
-        let short = bar(name, Some(0.5)).size(64.0).on(ground);
-        line().children([small, tiny, large, short])
+    let column = |name: &str, wavy: bool, ground: &Ground<'_>| {
+        let on = |progress| waves(progress, wavy).on(ground);
+        let other = format!("{name} other");
+        let sizes = [
+            ring(&other, Some(0.6)).size(24.0),
+            ring(&other, None).size(16.0),
+            ring(&other, Some(0.7)).size(96.0),
+            bar(&other, Some(0.5)).size(64.0),
+        ];
+        rune::col()
+            .gap(28.0)
+            .child(
+                rune::col()
+                    .gap(20.0)
+                    .children(DONE.map(|value| on(bar(name, value)))),
+            )
+            .child(line().children(DONE.map(|value| on(ring(name, value)))))
+            .child(line().children(sizes.map(on)))
     };
     let all = |name: &str, ground: &Ground<'_>| {
-        rune::col()
+        rune::row()
             .padding(28.0)
-            .gap(28.0)
-            .child(bars(name, ground))
-            .child(rings(name, ground))
-            .child(sizes(&format!("{name} other"), ground))
+            .gap(36.0)
+            .items_start()
+            .child(column(name, false, ground))
+            .child(column(&format!("{name} wavy"), true, ground))
     };
     let mut group = state.glass.group("progress");
     let piece = group.piece("card", scheme.glass()).radius(28.0);
@@ -257,7 +280,7 @@ fn progress(state: &State, scheme: &Scheme) -> Vec<El> {
         .radius(28.0)
         .fill(page.color)
         .child(all("page", &solid));
-    vec![line().child(group.el(rune::row().child(glass))).child(card)]
+    vec![group.el(rune::row().child(glass)), card]
 }
 
 /// One of several and each by itself, on glass and on a card.
@@ -575,5 +598,49 @@ fn groups(state: &State, scheme: &Scheme) -> Vec<El> {
         }
         lines.push(group.el(content));
     }
+    // A group for each size: one of glass has sixteen pieces.
+    let [small, large] = [
+        &[Size::ExtraSmall, Size::Small, Size::Medium][..],
+        &[Size::Large, Size::ExtraLarge],
+    ]
+    .map(|sizes| line().children(sizes.iter().map(|size| connected(state, scheme, *size))));
+    lines.push(small);
+    lines.push(large);
     lines
+}
+
+/// A choice and a row of tools, as buttons that together have the shape of one.
+fn connected(state: &State, scheme: &Scheme, size: Size) -> El {
+    let mut group = state.glass.group(&format!("{size:?} connected"));
+    let key = |what: &str| format!("{size:?} {what}");
+    let mut speeds = ButtonGroup::new("Speed").size(size).connected().choice();
+    for (index, speed) in ["1x", "1.5x", "2x"].into_iter().enumerate() {
+        speeds = speeds.button(
+            Button::new(scheme, &key(speed), speed)
+                .checked(state.span == index)
+                .on_press(move |state: &mut State| state.span = index),
+        );
+    }
+    let like = IconButton::new(scheme, &key("like"), &icons::HEART_LINE, "Like")
+        .icon_checked(&icons::HEART)
+        .checked(state.liked)
+        .on_press(|state: &mut State| state.liked = !state.liked);
+    let rate = IconButton::new(scheme, &key("rate"), &icons::STAR_LINE, "Rate")
+        .icon_checked(&icons::STAR)
+        .checked(state.rated)
+        .on_press(|state: &mut State| state.rated = !state.rated);
+    let queue = IconButton::new(scheme, &key("queue"), &icons::LIST, "Queue").on_press(nothing);
+    let tools = ButtonGroup::new("Song")
+        .size(size)
+        .connected()
+        .item(like)
+        .item(rate)
+        .item(queue)
+        .el(&mut group);
+    let mut content = line();
+    // Both of the largest are wider than the window.
+    if size != Size::ExtraLarge {
+        content = content.child(speeds.el(&mut group));
+    }
+    group.el(content.child(tools))
 }

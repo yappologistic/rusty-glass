@@ -6,6 +6,7 @@ use std::fmt;
 use rune::{Color, El, HasPopup, Icon, IntoPressHandler, TextStyle, TxHandler};
 
 use super::ground::coloured;
+use super::symbol::changing;
 use super::{Badge, Ground, RING, reach};
 use crate::Group;
 use crate::group::Piece;
@@ -102,6 +103,11 @@ impl Size {
         }
     }
 
+    /// The corners of a square button.
+    pub(super) const fn square(self) -> f32 {
+        self.numbers().square
+    }
+
     /// The height of the button in points.
     pub const fn height(self) -> f32 {
         self.numbers().height
@@ -120,7 +126,21 @@ pub enum Width {
     Wide,
 }
 
+/// What a button is as one of a connected [`ButtonGroup`](super::ButtonGroup).
+#[derive(Clone, Copy)]
+pub(super) struct Joint {
+    /// Its corners at the start and at the end, and what a press makes of them.
+    pub(super) sides: [f32; 2],
+    pub(super) pressed: [f32; 2],
+    /// Whether there are words in the group: all of it is of one glass.
+    pub(super) words: bool,
+}
+
 /// What an icon button and one with words have in common.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent wishes of the view, each with a method of its own"
+)]
 struct Common<'a> {
     scheme: &'a Scheme,
     key: String,
@@ -129,6 +149,9 @@ struct Common<'a> {
     square: bool,
     /// Corners of its own at the start and at the end, for one that is a part of something.
     sides: Option<[f32; 2]>,
+    joint: Option<Joint>,
+    /// It is one of several of which one is on.
+    choice: bool,
     color: Role,
     glass: Option<Glass>,
     adapts: Option<Glass>,
@@ -150,6 +173,8 @@ impl<'a> Common<'a> {
             size: Size::default(),
             square: false,
             sides: None,
+            joint: None,
+            choice: false,
             color: Role::Surface,
             glass: None,
             adapts: None,
@@ -193,6 +218,7 @@ impl<'a> Common<'a> {
     /// The piece of glass, without what stands on it.
     fn piece<'g>(&self, group: &'g mut Group, words: bool) -> Piece<'g> {
         let role = self.role();
+        let words = self.joint.map_or(words, |joint| joint.words);
         let glass = self.glass.unwrap_or_else(|| {
             // Thin glass has more of the colours behind it than of its own. A colour says the same
             // under a symbol as under words, so there is as much of it.
@@ -202,12 +228,16 @@ impl<'a> Common<'a> {
                 _ => coloured(self.scheme, role),
             }
         });
+        let sides = self.joint.map(|joint| joint.sides).or(self.sides);
         let mut piece = group
             .piece(&self.key, glass)
-            .sides(self.sides.unwrap_or([self.corners(); 2]))
+            .sides(sides.unwrap_or([self.corners(); 2]))
             .label(&*self.label)
             .shown(self.shown)
             .disabled(self.disabled);
+        if let Some(joint) = self.joint {
+            piece = piece.pressed_sides(joint.pressed);
+        }
         if let Some(other) = self.adapts {
             piece = piece.adapts(other);
         }
@@ -224,6 +254,9 @@ impl<'a> Common<'a> {
     fn describe(&self, mut el: El) -> El {
         if let Some(checked) = self.checked {
             el = el.checked(checked);
+        }
+        if self.choice {
+            el = el.role("radio").focus_selected(self.checked == Some(true));
         }
         if let Some(open) = self.expanded {
             el = el.expanded(open).has_popup(HasPopup::Menu);
@@ -357,6 +390,28 @@ macro_rules! common {
             /// Its name for screen readers.
             pub(super) fn name(&self) -> &str {
                 &self.common.label
+            }
+
+            /// Whether it is there.
+            pub(super) fn is_shown(&self) -> bool {
+                self.common.shown
+            }
+
+            /// Whether it is on, and whether it has corners in place of round ends.
+            pub(super) fn shape(&self) -> [bool; 2] {
+                [self.common.checked == Some(true), self.common.square]
+            }
+
+            /// Makes it one of a connected group.
+            pub(super) fn joint(mut self, joint: Joint) -> Self {
+                self.common.joint = Some(joint);
+                self
+            }
+
+            /// Makes it one of several of which one is on.
+            pub(super) fn choice(mut self) -> Self {
+                self.common.choice = true;
+                self
             }
 
             /// How large it is.
@@ -580,18 +635,20 @@ impl<'a> IconButton<'a> {
         self
     }
 
-    fn icon(&self) -> El {
+    /// The icon it has now, coloured by `paint`.
+    fn icon(&self) -> impl FnOnce(&dyn Fn(El) -> El) -> El + use<> {
         let [size, _] = self.common.size.numbers().icon;
         let chosen = self
             .icon_checked
             .filter(|_| self.common.checked == Some(true));
         let icon = chosen.unwrap_or(self.icon);
-        match self.part {
-            Some([_, size]) => rune::icon(icon, size)
-                .rotate(if self.turned { PI } else { 0.0 })
+        let (part, turned) = (self.part, self.turned);
+        move |paint| match part {
+            Some([_, size]) => paint(rune::icon(icon, size))
+                .rotate(if turned { PI } else { 0.0 })
                 .rotate_motion(MotionScheme::EXPRESSIVE.fast_spatial)
                 .frame_motion(MotionScheme::EXPRESSIVE.fast_spatial),
-            None => rune::icon(icon, size),
+            None => changing(icon, size, paint),
         }
     }
 
@@ -622,7 +679,12 @@ impl<'a> IconButton<'a> {
             Width::Uniform => uniform,
             Width::Wide => wide,
         };
-        icon + 2.0 * beside
+        let width = icon + 2.0 * beside;
+        // In a connected group there is no room beside it, so it is as wide as its target.
+        match self.common.joint {
+            Some(_) => width.max(super::TARGET),
+            None => width,
+        }
     }
 
     /// The button as a piece of glass in `group`.
@@ -631,11 +693,10 @@ impl<'a> IconButton<'a> {
         let (width, height) = (self.across(), self.common.size.height());
         let calm = group.stage().env().reduced_motion;
         let help = self.spoken();
-        // Both parts of a split button are of one glass.
-        let piece = (self.common.piece(group, self.part.is_some())).size(width, height);
+        let piece = self.common.piece(group, false).size(width, height);
         let ink = piece.ink();
         let [size, _] = self.common.size.numbers().icon;
-        let icon = self.icon().live_text_color(&ink);
+        let icon = self.icon()(&|icon| icon.live_text_color(&ink));
         let icon = Badge::on(
             self.badge.as_ref(),
             icon,
@@ -663,7 +724,7 @@ impl<'a> IconButton<'a> {
                 let [size, _] = size.numbers().icon;
                 let icon = Badge::on(
                     badge.as_ref(),
-                    ink.paint(icon),
+                    icon(&|icon| ink.paint(icon)),
                     [size, width.max(super::TARGET)],
                     &scheme,
                 );
@@ -796,7 +857,7 @@ fn content(
         .gap(numbers.gap)
         .pl(before)
         .pr(after)
-        .children(icon.map(|icon| ink(rune::icon(icon, side))))
+        .children(icon.map(|icon| changing(icon, side, &ink)))
         // Where a button gets less room than it asks for, its words end with dots.
         .child(ink(rune::text(words.to_owned())
             .font(numbers.words)

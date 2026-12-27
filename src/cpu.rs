@@ -82,6 +82,7 @@ pub(crate) fn paint(site: &mut CpuEffectSite<'_>, draw: &Draw) {
         .map(|shape| Look::new(shape, draw.style, site.scale))
         .collect();
     let reach = looks.iter().fold(0.0_f32, |most, l| most.max(l.body.reach));
+    let run = looks.iter().fold(0.0_f32, |most, l| most.max(l.run()));
     let depth = {
         let calm = lerp(CALM_FROST, CALM, draw.style.liquid.min(1.0));
         lerp(calm, DEEP, busy(&looks, backdrop, site.origin, site.scale))
@@ -91,6 +92,7 @@ pub(crate) fn paint(site: &mut CpuEffectSite<'_>, draw: &Draw) {
         let group = Group {
             looks: &looks,
             reach,
+            ramp: ramp(run),
             depth,
             decoded: &decoded,
             backdrop,
@@ -219,6 +221,8 @@ struct Group<'a> {
     looks: &'a [Look<'a>],
     /// The longest reach of a piece.
     reach: f32,
+    /// Half of the widest ramp over which a piece goes over into the next.
+    ramp: f32,
     /// How deep its shadow is.
     depth: f32,
     /// Every value of eight bits as light.
@@ -492,7 +496,7 @@ impl<'a> Few<'a> {
 impl<'a> Tile<'a> {
     /// `from` is the centre of the first pixel. `None` where nothing is painted.
     fn new(from: [f32; 2], group: &Group<'a>) -> Option<Self> {
-        let (looks, reach, k) = (group.looks, group.reach, group.site.scale);
+        let (looks, reach, ramp, k) = (group.looks, group.reach, group.ramp, group.site.scale);
         let middle = from.map(|v| v + TILE_HALF);
         let mut away = [f32::MAX; MAX_PIECES];
         let mut least = f32::MAX;
@@ -506,7 +510,6 @@ impl<'a> Tile<'a> {
             return None;
         }
         let any = looks.first()?;
-        let ramp = ramp(reach, k);
         // Of the pieces, those that some pixel has within `more` of its nearest one, or of which it
         // shows something `over` the others.
         let within = |more: f32, over: f32| {
@@ -576,8 +579,8 @@ impl<'a> Tile<'a> {
             let looks = self.looks.iter().zip(away);
             let looks = looks.filter(|(look, _)| Some(look.index) != but);
             looks.fold(0.0_f32, |most, (look, away)| {
-                let near = 1.0 - smoothstep(0.0, BESIDE * k, away - beside);
-                most.max(look.body.reach * near)
+                let near = 1.0 - smoothstep(0.0, BESIDE * k, away - beside.max(0.0));
+                most.max(look.run() * near)
             })
         };
         let (by_lead, by_rest) = (longest(two, Some(lead)), longest(one, None));
@@ -591,7 +594,7 @@ impl<'a> Tile<'a> {
             } else {
                 (one, by_rest)
             };
-            let ramp = ramp(look.body.reach.max(beside), k);
+            let ramp = ramp(look.run().max(beside));
             let share = 1.0 - smoothstep(-ramp, ramp, ahead(away, other, ramp));
             if share > 0.0 {
                 mixed = blend(&mixed, &look.matter(), share);
@@ -670,9 +673,9 @@ impl<'a> Tile<'a> {
     }
 }
 
-/// Half of the way over which a piece that reaches this far goes over into the next.
-fn ramp(reach: f32, k: f32) -> f32 {
-    (reach * 0.4).min(20.0 * k).max(0.75) * 0.5
+/// Half of the way over which a piece whose colour runs this far goes over into the next.
+fn ramp(run: f32) -> f32 {
+    run.max(0.75) * 0.5
 }
 
 /// How much farther a piece is than the outline of its rival, if that is outside.
@@ -860,6 +863,12 @@ impl<'a> Look<'a> {
             radii: [self.round; 4],
             ..*self.shape
         }
+    }
+
+    /// How far its colour runs into the next piece.
+    fn run(&self) -> f32 {
+        let [_, run, ..] = self.shape.page;
+        run
     }
 
     /// How strong the light under a press is.

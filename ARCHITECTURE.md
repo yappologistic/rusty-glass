@@ -19,6 +19,7 @@ them in the code, and this page says where.
 | `selection` | the marker that slides over a row of choices |
 | `grip` | the handle of a switch, at its side or in a hand |
 | `progress` | the motion of a progress indicator |
+| `wave` | the wave that an indicator or a slider has for a line: its shape and its motion |
 | `edge` | the ends of content that scrolls under a bar |
 | `compositor` | the connection to Rune's frame |
 | `render`, `glass.wgsl`, `blur.wgsl` | drawing on the GPU |

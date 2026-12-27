@@ -9,6 +9,7 @@ mod audit_sight;
 mod choices;
 mod components;
 mod conditions;
+mod connected;
 mod controls;
 mod dialog;
 mod every;

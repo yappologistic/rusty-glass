@@ -192,6 +192,8 @@ fn uniforms(scale: f32, liquid: f32, bodies: &[Body]) -> Vec<f32> {
         out[4..8].copy_from_slice(&body.radii);
         out[16] = body.reach;
         out[17] = 1.0;
+        // How far the colour runs is of the size of the reach.
+        out[29] = body.reach;
     }
     out
 }
@@ -434,7 +436,7 @@ fn step(line: &[[f32; 4]], which: usize) -> f32 {
 }
 
 /// Three drops leave a button upward, one after the other. The last has hardly begun to come,
-/// so it hides behind the button with a reach of nearly nothing.
+/// so it hides behind the button with a reach of nearly nothing, a little in or already half way out.
 #[test]
 fn a_drop_that_only_begins_leaves_the_soft_edge_of_the_others() {
     let Some(gpu) = Gpu::test_headless() else {
@@ -450,10 +452,16 @@ fn a_drop_that_only_begins_leaves_the_soft_edge_of_the_others() {
         radii: [20.0; 4],
         ..drop(0.0, 0.0)
     };
-    for beside in [0.0, 6.0, 12.0] {
+    for (beside, begun) in [
+        (0.0, -2.0),
+        (6.0, -2.0),
+        (12.0, -2.0),
+        (0.0, -14.0),
+        (6.0, -14.0),
+    ] {
         let before = [drop(-58.0, 22.0), drop(-80.0, 22.0), button];
         let after = [
-            drop(-2.0, 0.6),
+            drop(begun, 0.6),
             drop(-58.0, 22.0),
             drop(-80.0, 22.0),
             button,
@@ -464,7 +472,10 @@ fn a_drop_that_only_begins_leaves_the_soft_edge_of_the_others() {
         ]
         .map(|line| step(&line, 0));
         assert!(before < 0.05, "{before}");
-        assert!(after < 1.2 * before, "{after}, and {before} without it");
+        assert!(
+            after < 1.2 * before,
+            "{after} from {begun}, and {before} without it"
+        );
     }
 }
 
