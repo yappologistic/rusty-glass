@@ -25,6 +25,9 @@ use std::sync::Arc;
 
 use rune::tooling::{HeadlessStepper, HeadlessStepperConfig};
 use rune::{App, AppSpec, Color, Cx, El, FramePixels, Pixels, SurfaceFit, TextStyle, col, el, row};
+use rusty_glass::components::{
+    Button, ButtonGroup, IconButton, Progress, Size, Slider, SplitButton, Toolbar,
+};
 use rusty_glass::material3::{Role, Scheme, Seed, Style, shape, type_scale};
 use rusty_glass::{Env, Glass, GlassCompositor, Group, Stage};
 
@@ -47,6 +50,14 @@ enum Subject {
     Prominent,
     /// A button this many frames after a press called a second one out from behind it.
     Leaving(u32),
+    /// Three buttons with the shape of one, as a choice.
+    Connected,
+    /// One button with a second one for more of its kind.
+    Split,
+    /// The place in a song that plays.
+    Song,
+    /// Work that goes on, as a bar and as a ring.
+    Work,
     /// A page and its glass in this style.
     Scheme(Style),
 }
@@ -60,7 +71,7 @@ struct Figure {
     tiles: &'static [(Subject, &'static str, &'static str)],
 }
 
-const FIGURES: [Figure; 4] = [
+const FIGURES: [Figure; 5] = [
     Figure {
         name: "strength",
         columns: 5,
@@ -82,6 +93,21 @@ const FIGURES: [Figure; 4] = [
             (Subject::Icon, "Icon", "One symbol"),
             (Subject::Clear, "Clear", "A bold symbol over media"),
             (Subject::Prominent, "Prominent", "The one main action"),
+        ],
+    },
+    Figure {
+        name: "parts",
+        columns: 2,
+        size: (444.0, 136.0),
+        tiles: &[
+            (Subject::Connected, "ButtonGroup", "Connected, as a choice"),
+            (
+                Subject::Split,
+                "SplitButton",
+                "One action, and more like it",
+            ),
+            (Subject::Song, "Slider", "A wave while the song plays"),
+            (Subject::Work, "Progress", "A wave as a bar and a ring"),
         ],
     },
     Figure {
@@ -181,9 +207,10 @@ impl Tile {
                 let leaves = area.absolute(-330.0, -40.0).size(672.0, 420.0);
                 return leaves.pixels_fit(&pictures.leaves, SurfaceFit::Fill);
             }
-            Subject::Icon => 4,
-            Subject::Prominent => 9,
-            Subject::Clear | Subject::Leaving(_) => 2,
+            Subject::Icon | Subject::Song => 4,
+            Subject::Prominent | Subject::Work => 9,
+            Subject::Clear | Subject::Leaving(_) | Subject::Connected => 2,
+            Subject::Split => 6,
         };
         match pictures.covers.get(cover) {
             Some(picture) => area.pixels_fit(picture, SurfaceFit::Fill),
@@ -288,6 +315,9 @@ fn pieces(tile: &Tile, scheme: &Scheme, env: &Env, group: &mut Group) -> El {
                 .el();
             row().gap(8.0).child(play).child(next)
         }
+        Subject::Connected | Subject::Split | Subject::Song | Subject::Work => {
+            row().child(component(tile.subject, scheme, group))
+        }
         Subject::Scheme(_) => {
             let bar = group.piece("bar", regular).size(178.0, 56.0).pill();
             let ink = bar.ink();
@@ -303,6 +333,50 @@ fn pieces(tile: &Tile, scheme: &Scheme, env: &Env, group: &mut Group) -> El {
                 .gap(8.0)
                 .child(bar)
                 .child(main.inked(rune::icon(&icons::PLUS, 24.0)).el())
+        }
+    }
+}
+
+/// A component as an app has it. Nobody presses it here.
+fn component(subject: Subject, scheme: &Scheme, group: &mut Group) -> El {
+    let nothing = |_: &mut Tile| {};
+    match subject {
+        Subject::Connected => {
+            let speeds = ButtonGroup::new("Speed")
+                .size(Size::Medium)
+                .connected()
+                .choice();
+            let speeds = ["1x", "1.5x", "2x"].into_iter().fold(speeds, |all, speed| {
+                let button = Button::new(scheme, speed, speed).checked(speed == "1.5x");
+                all.button(button.on_press(nothing))
+            });
+            speeds.el(group)
+        }
+        Subject::Split => SplitButton::new(scheme, "play", "Play", "More ways to play")
+            .icon(&icons::PLAY)
+            .size(Size::Medium)
+            .color(Role::Primary)
+            .on_press(nothing)
+            .on_more(nothing)
+            .el(group),
+        Subject::Song => {
+            let pause = IconButton::new(scheme, "pause", &icons::PAUSE, "Pause").on_press(nothing);
+            let place = Slider::new("place", "Place in the song", 0.6)
+                .width(220.0)
+                .wavy(true)
+                .on_change(|_: &mut Tile, _, _| {});
+            Toolbar::new(scheme, "player", "Player")
+                .item(pause)
+                .child(|ground| row().px(8.0).child(place.on(ground)))
+                .el(group)
+        }
+        _ => {
+            let line = Progress::linear("line", "Download").value(0.6).size(200.0);
+            let ring = Progress::circular("ring", "Download").value(0.6);
+            Toolbar::new(scheme, "work", "Download")
+                .child(|ground| row().px(8.0).child(line.wavy().on(ground)))
+                .child(|ground| ring.wavy().on(ground))
+                .el(group)
         }
     }
 }
@@ -370,6 +444,12 @@ fn draw_tile(
     }
     stepper.runtime_mut().state.glass.settle();
     stepper.step_frame()?;
+    if matches!(subject, Subject::Song | Subject::Work) {
+        // A wave rises from a straight line.
+        for _ in 0..90 {
+            stepper.step_frame()?;
+        }
+    }
     if let Subject::Leaving(frames) = subject {
         stepper.update(|tile, _| tile.out = true);
         for _ in 0..frames {

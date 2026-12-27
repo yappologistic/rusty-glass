@@ -37,10 +37,11 @@ and stops there.
 - **Glass** as an optical material: a faint sharp picture in a haze, a thick rim that bends it and
   catches light, shadows, and pieces that join when they come near.
 - **Motion** that needs no animation code. The app says what is there, and springs find the way.
+  Colours run into each other while pieces join, and one symbol turns into the next.
 - **Material 3**: schemes from a seed with the 2025 rules, the type and shape scales, motion
   springs, elevation, states, window classes, and the way from every colour role to glass.
-- **Components**: buttons, toolbar, navigation, menus, slider, switch and more, with Material's
-  sizes and roles on glass.
+- **Components**: buttons alone and connected, toolbar, navigation, menus, slider, switch, progress
+  with Material's wave and more, with Material's sizes and roles on glass.
 - **Parts around the glass**: a selection that slides, soft and hard ends for content that scrolls
   under a bar, concentric corners.
 - **Answers to the system**: reduced motion, reduced transparency, increased contrast, windows that
@@ -199,6 +200,15 @@ glass on glass.
 | `symbol` | an icon that goes over into the one that replaces it, on glass of your own |
 | `tooltip` | the name of a button that has only a symbol |
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/parts-dark.webp">
+  <img src="assets/parts-light.webp" width="904" alt="Four components of glass over colourful covers. Three connected buttons for the speed 1x, 1.5x and 2x, of which the middle one is on and round. A split button with Play and an arrow. A player bar with a pause button and a slider that is a wave up to its handle. A bar with a wavy line and a wavy ring for work that is going on.">
+</picture>
+
+Buttons that belong together can be `connected` to the shape of one, and with `choice` one of them is
+on at any time. `Progress::wavy` and `Slider::wavy` have Material's wave. It lies straight under a
+hand, while nothing runs, and where motion is reduced.
+
 The app keeps what is chosen, open or shown, and the component draws it. The documentation of each
 has an example. For anything that is not in the table, `Group::piece` makes glass of any size with
 your own content.
@@ -285,6 +295,10 @@ way, and carries its speed over.
 - `behind` with `opens` makes a menu: a drop leaves the button and spreads to a panel.
 - `behind` with `unrolls` and `stagger` sends out rows one after the other.
 - `quick` is for titles and messages, which must not be a scene of their own.
+
+While two pieces are one drop, the colour of one runs softly into that of the other, and the edge
+between them is there only once they part. The symbol on a button goes over into the next one: play
+into pause, and the plus of a `FabMenu` into its cross.
 
 Pressed glass grows, lights up from under the finger and leans after it. Its neighbours give way, and
 the light goes on into them. The marker of a row of choices can be taken along by hand.
