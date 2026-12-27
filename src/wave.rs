@@ -66,9 +66,12 @@ impl Way {
     /// The point `along` it and `off` beside it.
     fn at(self, along: f32, off: f32) -> [f32; 2] {
         match self {
-            Self::Straight([x, y], [dx, dy]) => {
-                [x + dx * along - dy * off, y + dy * along + dx * off]
-            }
+            // To the same side in both directions, so one from right to left is the mirror of the
+            // other.
+            Self::Straight([x, y], [dx, dy]) => [
+                x + dx * along + dy.abs() * off,
+                y + dy * along + dx.abs() * off,
+            ],
             Self::Round([x, y], radius) => {
                 let (sin, cos) = (along / radius).sin_cos();
                 [x + (radius + off) * sin, y - (radius + off) * cos]
@@ -169,7 +172,7 @@ pub(crate) struct Shown {
 /// What an element needs to draw a wave.
 #[derive(Clone, Debug)]
 pub(crate) struct Drawn {
-    shown: Rc<Cell<Shown>>,
+    pub shown: Rc<Cell<Shown>>,
     rev: LiveRev,
 }
 

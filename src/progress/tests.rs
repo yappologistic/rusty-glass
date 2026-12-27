@@ -201,3 +201,70 @@ fn nothing_travels_where_motion_is_reduced() {
         assert!((progress.lives.strength.get() - 1.0).abs() < 1e-6);
     }
 }
+
+/// Known and unknown work have waves of different lengths. One lies down before it changes to the
+/// other, and neither its height nor its end leaps on the way.
+#[test]
+fn a_wave_lies_down_to_change_its_length() {
+    let waves = [(BAR, wave::BAR), (RING, wave::RING)];
+    for (form, wave @ [most, long]) in waves {
+        let form = Form {
+            wave: Some(wave),
+            ..form
+        };
+        let (mut progress, _alive) = moved(form, None, &Env::default());
+        let shown = Rc::clone(&progress.lives.wave.shown);
+        let mut last = shown.get();
+        let values = [
+            None,
+            Some(0.4),
+            None,
+            Some(0.96),
+            Some(0.5),
+            Some(0.1),
+            None,
+        ];
+        for value in values {
+            let _ = progress.aim(form, value, &Env::default());
+            for _ in 0..90 {
+                progress.step(FRAME);
+                let now = shown.get();
+                let leap = (now.crest.height - last.crest.height).abs();
+                assert!(leap < most * 0.2, "{last:?} to {now:?}");
+                if (now.crest.long - last.crest.long).abs() > 0.0 {
+                    let high = now.crest.height.max(last.crest.height);
+                    assert!(high < most * 0.2, "{last:?} to {now:?}");
+                }
+                last = now;
+            }
+            let wavy = value.is_none_or(|value| value > 0.1 && value < 0.95);
+            let high = if wavy { most } else { 0.0 };
+            assert!(
+                (last.crest.height - high).abs() < 0.02,
+                "{value:?} {last:?}"
+            );
+            let half = value.is_none() && !form.ring;
+            let long = if half { wave::UNKNOWN } else { long };
+            assert!((last.crest.long - long).abs() < 1e-3, "{value:?} {last:?}");
+        }
+    }
+}
+
+/// The glass below goes on to change where the work stands still.
+#[test]
+fn a_wave_at_rest_follows_the_colour_of_its_glass() {
+    let form = Form {
+        wave: Some(wave::BAR),
+        ..BAR
+    };
+    let mut progress = Progress::new("work");
+    let tint = Live::new(Color::BLACK);
+    progress.wear(Color::BLACK, Some(tint.clone()));
+    let (lives, _alive) = progress.aim(form, Some(0.05), &Env::default());
+    let shown = lives.wave.shown;
+    for color in [Color::WHITE, Color::BLACK] {
+        tint.set(color);
+        assert!(!progress.step(FRAME));
+        assert_eq!(shown.get().color, color);
+    }
+}
