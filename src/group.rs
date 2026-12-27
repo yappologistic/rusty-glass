@@ -315,6 +315,13 @@ impl Piece<'_> {
         self.corners([start, end, end, start])
     }
 
+    /// Corner radii at the start and at the end under a press, for a piece that stands too near to
+    /// the next one to grow.
+    pub(crate) fn pressed_sides(mut self, [start, end]: [f32; 2]) -> Self {
+        self.spec.pressed = Some([start, end, end, start]);
+        self
+    }
+
     /// Ends as half circles.
     #[must_use]
     pub fn pill(self) -> Self {
