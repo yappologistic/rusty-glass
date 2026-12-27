@@ -1,6 +1,8 @@
 //! Sliders that take the room there is.
 
-use rune::{Color, Cx, Direction, El};
+use std::collections::BTreeSet;
+
+use rune::{Color, Cx, Direction, El, Key};
 use rusty_glass::components::{Ground, Slider};
 use rusty_glass::material3::{Fill, Seed};
 use rusty_glass::{Env, Stage};
@@ -14,6 +16,10 @@ const HANDLE: f32 = 2.0;
 const GAP: f32 = 6.0;
 const ROUND: f32 = 8.0;
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent wishes, as in the crate"
+)]
 #[derive(Clone, Debug, Default)]
 struct App {
     glass: Stage,
@@ -26,10 +32,18 @@ struct App {
     backward: bool,
     /// It has a length of its own and does not fill its parent.
     width: Option<f32>,
+    /// It is a wave, and whether that runs.
+    wavy: Option<bool>,
+    calm: bool,
+    /// It is not in the window.
+    away: bool,
 }
 
 fn view(app: &App, cx: &mut Cx<App>) -> El {
-    app.glass.set_env(Env::of(cx, Color::BLACK));
+    app.glass.set_env(Env {
+        reduced_motion: app.calm,
+        ..Env::of(cx, Color::BLACK)
+    });
     let scheme = Seed::new(Color::srgb(0x0067_50a4)).scheme(false);
     let page = Fill {
         color: scheme.surface,
@@ -47,6 +61,9 @@ fn view(app: &App, cx: &mut Cx<App>) -> El {
     }
     if app.stands {
         slider = slider.vertical();
+    }
+    if let Some(running) = app.wavy {
+        slider = slider.wavy(running);
     }
     let slider = match (app.width, app.stands) {
         (Some(_), false) => slider.on(&ground).min_w(0.0).shrink(),
@@ -77,10 +94,11 @@ fn view(app: &App, cx: &mut Cx<App>) -> El {
     } else {
         Direction::Ltr
     };
-    rune::el()
-        .w_full()
-        .h_full()
-        .child(content.absolute(0.0, 0.0).dir(direction))
+    rune::el().w_full().h_full().fill(scheme.surface).child(
+        content
+            .absolute(if app.away { 5000.0 } else { 0.0 }, 0.0)
+            .dir(direction),
+    )
 }
 
 fn window(app: App) -> Bare<App> {
@@ -252,4 +270,176 @@ fn a_slider_in_no_room_at_all_still_paints_and_answers() {
             }
         }
     }
+}
+
+/// Every way it can lie: how it stands, and which way it is read.
+const WAYS: [(bool, bool); 3] = [(false, false), (false, true), (true, false)];
+
+/// Whatever a person does with it: a wave is a slider like any other, and as large.
+#[test]
+fn a_wave_is_a_slider_like_any_other() {
+    let mut dice = Dice::new(3);
+    for (stands, backward) in WAYS {
+        for step in [None, Some(0.2)] {
+            let app = App {
+                room: 300.0,
+                value: 0.4,
+                step,
+                stands,
+                backward,
+                ..App::default()
+            };
+            let mut plain = window(app.clone());
+            let mut wavy = window(App {
+                wavy: Some(true),
+                ..app
+            });
+            for _ in 0..60 {
+                let mut place = || (dice.next() * 330.0, dice.next() * 60.0);
+                let (along, across) = place();
+                let at = if stands {
+                    (across, along)
+                } else {
+                    (along, across)
+                };
+                let what = dice.next();
+                for rig in [&mut plain, &mut wavy] {
+                    let runtime = &mut rig.runtime;
+                    match what {
+                        0.0..0.2 => runtime.pointer_down(at.0, at.1),
+                        0.2..0.4 => runtime.pointer_up(at.0, at.1),
+                        0.4..0.7 => {
+                            runtime.pointer_move(at.0, at.1);
+                        }
+                        0.7..0.75 => rig.key(Key::Tab),
+                        0.75..0.8 => rig.key(Key::Home),
+                        0.8..0.85 => rig.key(Key::End),
+                        0.85..0.9 => rig.key(Key::PageUp),
+                        _ => rig.key(Key::Left),
+                    }
+                    rig.frame(FRAME);
+                }
+                let [a, b] = [&plain, &wavy].map(|rig| rig.runtime.state.value);
+                assert_eq!(a.to_bits(), b.to_bits(), "{what}: {a}, {b}");
+                let [a, b] = [&plain, &wavy].map(|rig| {
+                    let all = rig.runtime.elements();
+                    let el = all.into_iter().find(|el| el.role == "slider").unwrap();
+                    (el.rect.map(f32::to_bits), el.focusable, el.accessible_name)
+                });
+                assert_eq!(a, b);
+            }
+        }
+    }
+}
+
+/// How many pixels have the accent across each point along a slider in a window of this size, from
+/// the least value on.
+fn ink(rig: &mut Bare<App>, size: usize) -> Vec<usize> {
+    let pixels = rig.paint(0.0, true);
+    let app = &rig.runtime.state;
+    // The accent is more red than green, and nothing else here is by as much.
+    let tint = |x: usize, y: usize| {
+        let at = (y * size + x) * 4;
+        pixels[at].abs_diff(pixels[at + 1]) > 25
+    };
+    let across = |along: usize| {
+        let inked = (0..48).filter(|across| match (app.stands, app.backward) {
+            (true, _) => tint(*across, size - 1 - along),
+            (_, true) => tint(size - 1 - along, *across),
+            _ => tint(along, *across),
+        });
+        inked.count()
+    };
+    (0..size).map(across).collect()
+}
+
+/// The handle takes the wave along with its gap, wherever it goes and however quickly.
+#[test]
+fn a_wave_ends_before_the_handle_in_every_frame() {
+    for (stands, backward) in WAYS {
+        let mut rig = Bare::sized(
+            (300.0, 300.0),
+            App {
+                room: 300.0,
+                value: 0.5,
+                wavy: Some(true),
+                stands,
+                backward,
+                ..App::default()
+            },
+            view,
+            |app| &app.glass,
+        );
+        rig.frame(FRAME);
+        rig.key(Key::Tab);
+        let mut places = BTreeSet::new();
+        for key in [Key::End, Key::PageDown, Key::Home, Key::PageUp, Key::End] {
+            rig.key(key.clone());
+            for frame in 0..30 {
+                rig.frame(FRAME);
+                let ink = ink(&mut rig, 300);
+                let name = format!("{key:?} in {frame}, {stands} {backward}");
+                places.insert(ink.iter().position(|ink| *ink > 20));
+                let handle = ink.iter().position(|ink| *ink > 20).expect(&name);
+                let end = ink[..handle].iter().rposition(|ink| *ink > 0);
+                if let Some(end) = end.filter(|end| *end > 5 && *end + 2 < handle) {
+                    let gap = handle - end - 1;
+                    assert!((5..=7).contains(&gap), "{gap} at {name}");
+                    assert!(ink[3..end - 1].iter().all(|ink| *ink > 2), "{name}");
+                } else {
+                    assert!(handle < 14, "no line at {name}");
+                }
+            }
+        }
+        assert!(places.len() > 20, "it leaps: {places:?}");
+    }
+}
+
+type Change = fn(&mut App);
+
+/// It runs while what it stands for does, and is quiet in a hand, out of sight and in peace.
+#[test]
+fn a_wave_asks_for_frames_only_while_it_runs() {
+    let mut rig = window(App {
+        room: 300.0,
+        value: 0.5,
+        wavy: Some(false),
+        ..App::default()
+    });
+    let runs = |rig: &mut Bare<App>| {
+        // Until it is up or down.
+        for _ in 0..90 {
+            rig.frame(FRAME);
+        }
+        let all = (0..20).filter(|_| {
+            rig.frame(FRAME);
+            rig.pass.animating()
+        });
+        let count = all.count();
+        assert!(count == 0 || count == 20, "{count}");
+        count > 0
+    };
+    assert!(!runs(&mut rig), "it stands still");
+    let changes: [(Change, bool); 8] = [
+        (|app| app.wavy = Some(true), true),
+        (|app| app.calm = true, false),
+        (|app| app.calm = false, true),
+        (|app| app.away = true, false),
+        (|app| app.away = false, true),
+        // The app begins again with a new stage.
+        (|app| app.glass = Stage::new(), true),
+        (|app| app.wavy = None, false),
+        (|app| app.wavy = Some(true), true),
+    ];
+    for (at, (change, wanted)) in changes.into_iter().enumerate() {
+        rig.runtime.update(|app, _| change(app));
+        assert_eq!(runs(&mut rig), wanted, "{at}");
+    }
+    rig.runtime.pointer_move(150.0, 24.0);
+    rig.runtime.pointer_down(150.0, 24.0);
+    assert!(!runs(&mut rig), "in a hand");
+    rig.runtime.pointer_move(190.0, 24.0);
+    assert!(!runs(&mut rig), "in a hand that moves");
+    rig.runtime.pointer_up(190.0, 24.0);
+    assert!(runs(&mut rig), "let go");
 }

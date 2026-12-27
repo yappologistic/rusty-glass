@@ -223,6 +223,10 @@ fn slider(part: &Part) -> Slider {
     if let Some(step) = part.step {
         slider = slider.step(step);
     }
+    if part.long {
+        // One that runs would never rest.
+        slider = slider.wavy(false);
+    }
     slider.on_change(move |state: &mut Window, value, _| {
         state.said.push((id, value));
         state.change_part(id, |part| part.value = value);
