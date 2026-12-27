@@ -10,7 +10,7 @@
 use rune::{Color, El, TextStyle};
 use rusty_glass::Glass;
 
-use crate::rig::{Picture, Rig, State, grey};
+use crate::rig::{Picture, Rig, State, grey, near};
 
 const PACES: [f64; 2] = [1.0 / 60.0, 1.0 / 165.0];
 
@@ -242,5 +242,56 @@ fn a_marker_glides_into_its_place() {
     for near in edges[20..].windows(3) {
         let change = (near[2] - near[1]) - (near[1] - near[0]);
         assert!(change.abs() < 0.35, "a step of {change}: {edges:.3?}");
+    }
+}
+
+/// Light glass with a dark piece that comes out of its end, on green.
+fn joined(state: &State) -> El {
+    let mut group = state.glass.group("joined");
+    let light = Glass::regular(grey(0.95), Color::BLACK);
+    let play = group.piece("play", light).size(128.0, 96.0).radius(48.0);
+    let play = play.label("play").el();
+    let side = group.piece("side", dark()).behind("play").shown(state.out);
+    let side = side.size(64.0, 96.0).radius(32.0).label("side").el();
+    let row = rune::row().gap(8.0).child(play).child(side);
+    rune::el()
+        .w_full()
+        .h_full()
+        .fill(Color::srgb(0x0000_c000))
+        .child(rune::row().absolute(24.0, 24.0).child(group.el(row)))
+}
+
+/// Two pieces are one drop until they part, and in one drop a colour runs into the other one. An
+/// edge between the two would be the outline of a piece inside the glass.
+#[test]
+fn colours_run_into_each_other_until_two_pieces_part() {
+    let Some(mut rig) = Rig::new((248.0, 144.0), 1.0, |s| s.view = joined) else {
+        return;
+    };
+    for out in [true, false] {
+        rig.settle();
+        rig.stepper.update(|state, _| state.out = out);
+        let mut soft = 0;
+        let mut hard = 0;
+        for _ in 0..60 {
+            rig.stepper.step_by(PACES[0]).unwrap();
+            let picture = rig.picture();
+            // From inside the light one to inside the dark one, where the two are one drop.
+            let line: Vec<[u8; 3]> = (88..190).map(|x| picture.pixel(x, 72)).collect();
+            if line.iter().any(|pixel| near(*pixel, [0, 192, 0], 6)) {
+                continue;
+            }
+            let steps = line.array_windows().map(|[a, b]| {
+                let each = a.iter().zip(b).map(|(a, b)| f32::from(a.abs_diff(*b)));
+                each.sum::<f32>() / 3.0
+            });
+            if steps.fold(0.0, f32::max) < 16.0 {
+                soft += 1;
+            } else {
+                hard += 1;
+            }
+        }
+        // The two outlines meet in what is left of the neck, for less than a tenth of a second.
+        assert!(soft > 5 && hard < 6, "{out}: {soft} soft and {hard} hard");
     }
 }

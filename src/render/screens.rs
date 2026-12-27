@@ -192,6 +192,8 @@ fn uniforms(scale: f32, liquid: f32, bodies: &[Body]) -> Vec<f32> {
         out[4..8].copy_from_slice(&body.radii);
         out[16] = body.reach;
         out[17] = 1.0;
+        // How far the colour runs is of the size of the reach.
+        out[29] = body.reach;
     }
     out
 }

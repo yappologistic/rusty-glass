@@ -14,7 +14,8 @@ struct Shape {
     fx: vec4<f32>,     // reach, presence, glow, clear
     touch: vec4<f32>,  // pointer, most luminance under the ink, chroma
     more: vec4<f32>,   // side the lift goes to, rim, softness; the last is not used
-    page: vec4<f32>,   // share of the page seen in all its pixels; the rest is not used
+    page: vec4<f32>,   // share of the page seen in all its pixels, how far the colour runs into the
+                       // next piece; the rest is not used
 }
 
 struct Group {
@@ -409,11 +410,11 @@ struct Matter {
 }
 
 // Pieces are painted back to front. Where two of them join, one goes over into the other along a
-// ramp that is centred between them, or on the outline of the upper one where they overlap. The
-// ramp is narrower than the neck, so at rest it is a hard edge. How wide it is follows all that is
-// about as near as the rival is: a drop that only begins to come lies under one that is on its way,
-// and the edge of both may not change with the one that happens to be nearer. `nearest` was asked
-// for `p` last.
+// ramp that is centred between them, or on the outline of the upper one where they overlap. It is
+// as wide as the colour of a piece on its way runs, and at rest it is a hard edge. It follows all
+// that is about as near as the rival is: a drop that only begins to come lies under one that is on
+// its way, and the edge of both may not change with the one that happens to be nearer. `nearest` was
+// asked for `p` last.
 fn matter(p: vec2<f32>) -> Matter {
     let count = min(u32(g.count), MAX);
     var one = 1e6;
@@ -424,21 +425,20 @@ fn matter(p: vec2<f32>) -> Matter {
         if (d < one) { two = one; one = d; lead = i; }
         else if (d < two) { two = d; }
     }
-    // The longest reach beside the nearest piece, and beside all others.
+    // How far colour runs beside the nearest piece, and beside all others.
     var by_lead = 0.0;
     var by_rest = 0.0;
     for (var i = 0u; i < count; i++) {
-        let reach = g.shapes[i].fx.x;
-        by_rest = max(by_rest, reach * (1.0 - smoothstep(0.0, BESIDE * g.scale, each[i].x - one)));
+        let run = g.shapes[i].page.y;
+        by_rest = max(by_rest, run * (1.0 - smoothstep(0.0, BESIDE * g.scale, each[i].x - one)));
         if (i != lead) {
-            by_lead = max(by_lead, reach * (1.0 - smoothstep(0.0, BESIDE * g.scale, each[i].x - two)));
+            by_lead = max(by_lead, run * (1.0 - smoothstep(0.0, BESIDE * g.scale, each[i].x - two)));
         }
     }
     var m = Matter(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0);
     for (var i = 0u; i < count; i++) {
         let s = g.shapes[i];
-        let reach = max(s.fx.x, select(by_rest, by_lead, i == lead));
-        let ramp = max(min(reach * 0.4, 20.0 * g.scale), 0.75) * 0.5;
+        let ramp = max(max(s.page.y, select(by_rest, by_lead, i == lead)), 0.75) * 0.5;
         // The larger of the rival's distance and 0, without the corner where they are equal.
         let other = select(one, two, i == lead);
         let ahead = each[i].x - 0.5 * (other + sqrt(other * other + ramp * ramp));
