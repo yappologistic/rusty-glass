@@ -39,7 +39,7 @@ const CORNERS: u8 = 180;
 /// Where motion is reduced a value is there at once, and work of unknown length is a whole bar or
 /// ring that slowly gets fainter and stronger. An indicator that is out of sight, scrolled away or on
 /// a piece that is not [`shown`](crate::Piece::shown), asks for no frames, and neither does one
-/// whose value stands still.
+/// whose value stands still, unless it is [`wavy`](Self::wavy).
 ///
 /// A symbol for work of less than a fifth of a second only flickers: show it when the work has
 /// taken that long. Below five seconds Material has its loading indicator, which this crate does
