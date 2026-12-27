@@ -656,7 +656,7 @@ impl GroupState {
             .pieces
             .iter()
             .zip(&held)
-            .filter(|(p, held)| **held && p.wanted())
+            .filter(|(p, held)| **held && p.wanted() && p.spec.pressed.is_none())
             .filter_map(|(p, _)| Some((p.id, p.place?)))
             .collect();
         let mut moving = false;

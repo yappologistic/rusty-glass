@@ -397,12 +397,21 @@ pub(crate) fn draw(state: &Window, scheme: &Scheme, part: &Part) -> El {
         }
         Kind::Group => {
             let mut all = ButtonGroup::new("Together").size(SIZES[part.size]);
+            if part.out {
+                all = all.connected();
+            }
+            if part.checked.is_some() {
+                all = all.choice();
+            }
+            let on = |index| part.checked.is_some() && index == part.selected;
             for index in 0..part.count {
                 let key = format!("tool {index}");
                 all = if index % 2 == 0 {
-                    all.item(icon(&key).on_press(note(id, "one")))
+                    let tool = icon(&key).checked(on(index)).shown(part.there);
+                    all.item(tool.on_press(note(id, "one")))
                 } else {
                     let words = Button::new(scheme, &key, words(index)).color(part.role);
+                    let words = words.checked(on(index));
                     all.button(words.disabled(part.disabled).on_press(note(id, "one")))
                 };
             }
