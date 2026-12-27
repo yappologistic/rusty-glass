@@ -49,6 +49,7 @@ enum Motion {
     Question,
     Split,
     Work,
+    Waves,
     Search,
 }
 
@@ -104,6 +105,7 @@ const PLACES: (f32, f32) = (328.0 + MARGIN * 2.0, 64.0 + MARGIN * 2.0);
 const QUESTION: (f32, f32) = (328.0 + MARGIN * 2.0, 240.0 + MARGIN * 2.0);
 const SPLIT: (f32, f32) = (224.0 + MARGIN * 2.0, 200.0 + MARGIN * 2.0);
 const WORK: (f32, f32) = (264.0 + MARGIN * 2.0, 64.0 + MARGIN * 2.0);
+const WAVES: (f32, f32) = (264.0 + MARGIN * 2.0, 140.0 + MARGIN * 2.0);
 const SEARCH: (f32, f32) = (280.0 + MARGIN * 2.0, 56.0 + MARGIN * 2.0);
 const PANEL: (f32, f32) = (224.0 + MARGIN * 2.0, 217.0 + MARGIN * 2.0);
 
@@ -155,7 +157,7 @@ const fn hand(
     }
 }
 
-const FILMS: [Film; 47] = [
+const FILMS: [Film; 49] = [
     part("message-open", Motion::Message, false, MESSAGE, TAP),
     part("message-close", Motion::Message, true, MESSAGE, TAP),
     part("message-reversed", Motion::Message, false, MESSAGE, TWICE),
@@ -268,6 +270,39 @@ const FILMS: [Film; 47] = [
             (10, Done(Some(0.3))),
             (50, Done(Some(0.8))),
             (76, Done(None)),
+        ],
+    ),
+    // The song begins and stops, and the size of a download is known after a while.
+    hand(
+        "waves",
+        Motion::Waves,
+        false,
+        WAVES,
+        120,
+        &[
+            (1, Down("main")),
+            (4, Up("main")),
+            (30, Done(Some(0.6))),
+            (66, Down("main")),
+            (69, Up("main")),
+            (80, Done(Some(1.0))),
+        ],
+    ),
+    // The wave lies down in a hand and gets up again.
+    hand(
+        "waves-dragged",
+        Motion::Waves,
+        true,
+        WAVES,
+        96,
+        &[
+            (1, Grip("slider", -17.0)),
+            (18, Slide("slider", 0.0)),
+            (21, Slide("slider", 20.0)),
+            (24, Slide("slider", 40.0)),
+            (27, Slide("slider", 60.0)),
+            (36, LetGo),
+            (66, Tap(|| Key::Home)),
         ],
     ),
     hand(
@@ -750,6 +785,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         Motion::Question => parts::question(state),
         Motion::Split => parts::split(state),
         Motion::Work => parts::work(state),
+        Motion::Waves => parts::waves(state),
         Motion::Search => parts::search(state),
         Motion::Turn => {
             let other = if state.dark {
