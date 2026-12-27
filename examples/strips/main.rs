@@ -27,6 +27,7 @@ use rune::tooling::{HeadlessStepper, HeadlessStepperConfig};
 use rune::{
     App, AppSpec, Color, Cx, El, Key, KeyEvent, Mods, Pixels, SurfaceFit, TextEdit, TextStyle, icon,
 };
+use rusty_glass::components::symbol;
 use rusty_glass::{Env, Glass, GlassCompositor, Selection, Stage};
 
 /// Points around the glass on every side.
@@ -648,7 +649,8 @@ fn transport(state: &State, quiet: Glass, loud: Glass) -> El {
                 state.out = !state.out;
             }
         });
-        row = row.child(piece.inked(icon(sign, 30.0)).el());
+        let sign = symbol(sign, 30.0, &piece.ink());
+        row = row.child(piece.child(sign).el());
     }
     group.el(row)
 }
