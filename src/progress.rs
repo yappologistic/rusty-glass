@@ -11,10 +11,11 @@
 use std::f32::consts::TAU;
 use std::rc::{Rc, Weak};
 
-use rune::{Easing, Live};
+use rune::{Color, Easing, Live};
 
 use crate::env::Env;
 use crate::motion::{Spring, Value};
+use crate::wave::{self, Drawn, Swell};
 
 /// `ProgressAnimationSpec`: no bounce, `StiffnessVeryLow`.
 const PACE: Spring = Spring {
@@ -51,6 +52,10 @@ const ARC_EASING: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);
 const FAINT: f32 = 0.4;
 const BREATH: f32 = 2.0 * LINE_CYCLE;
 
+/// The wave of known work is there between these (`WavyProgressIndicatorDefaults`,
+/// `indicatorAmplitude`): what has only begun and what is nearly done is a straight line.
+const WAVY: [f32; 2] = [0.1, 0.95];
+
 /// The places of a bar: before, between and behind its two lines, and the lines.
 pub(crate) const PARTS: usize = 5;
 
@@ -64,6 +69,15 @@ pub(crate) struct Form {
     /// What is left free between a line and the track.
     pub gap: f32,
     pub ring: bool,
+    /// Height and length of the wave that its lines are, if they are one.
+    pub wave: Option<[f32; 2]>,
+}
+
+impl Form {
+    /// How far a wave goes beside the middle of the stroke.
+    pub(crate) fn high(&self) -> f32 {
+        self.wave.map_or(0.0, |[high, _]| high)
+    }
 }
 
 /// Values that Rune reads.
@@ -80,6 +94,8 @@ pub(crate) struct ProgressLives {
     /// track of a ring.
     pub strength: Live<f32>,
     pub known: Live<f32>,
+    /// The lines, where they are a wave.
+    pub wave: Drawn,
 }
 
 /// One indicator, across frames.
@@ -96,11 +112,13 @@ pub(crate) struct Progress {
     /// How far the work has come, and how much of that is shown: 0 while nobody knows.
     value: Value,
     known: Value,
+    swell: Swell,
     lives: ProgressLives,
 }
 
 impl Progress {
     pub(crate) fn new(key: &str) -> Self {
+        let swell = Swell::new();
         let bar = || std::array::from_fn(|_| Live::new([0.0; 4]));
         Self {
             key: key.into(),
@@ -110,6 +128,7 @@ impl Progress {
                 thick: 0.0,
                 gap: 0.0,
                 ring: false,
+                wave: None,
             },
             seen: false,
             calm: false,
@@ -123,7 +142,9 @@ impl Progress {
                 turn: Live::new(0.0),
                 strength: Live::new(1.0),
                 known: Live::new(0.0),
+                wave: swell.drawn(),
             },
+            swell,
         }
     }
 
@@ -133,6 +154,11 @@ impl Progress {
 
     pub(crate) fn alive(&self) -> bool {
         self.alive.strong_count() > 0
+    }
+
+    /// The colour of a wave, and the same on its way while the glass below changes.
+    pub(crate) fn wear(&mut self, color: Color, tint: Option<Live<Color>>) {
+        self.swell.wear(color, tint);
     }
 
     /// Takes over what the view says. `value` is between 0 and 1, or nothing where nobody knows.
@@ -155,8 +181,12 @@ impl Progress {
             self.value.snap();
         }
         self.known.to = if value.is_some() { 1.0 } else { 0.0 };
+        let [least, most] = WAVY;
+        let wavy = value.is_none_or(|value| value > least && value < most);
+        self.swell.aim(form.wave.is_some() && wavy && !self.calm);
         if first || self.calm {
             self.known.snap();
+            self.swell.snap();
         }
         if first {
             (self.seen, self.time) = (false, 0.0);
@@ -171,17 +201,21 @@ impl Progress {
 
     /// Returns whether it will look different in the next frame.
     pub(crate) fn step(&mut self, dt: f32) -> bool {
-        let rests = self.known.rests() && self.value.rests();
+        let rests = self.known.rests() && self.value.rests() && self.swell.rests();
         if rests && self.known.at >= 1.0 {
+            // The glass below it may still change.
+            self.publish();
             return false;
         }
         if !self.seen {
             // What moves out of sight has arrived when somebody looks.
             self.known.snap();
             self.value.snap();
+            self.swell.snap();
             self.publish();
             return false;
         }
+        self.swell.step(dt, wave::PACE);
         self.known.step(TURN, dt, 0.001);
         self.value.step(PACE, dt, 0.001);
         if self.known.at >= 1.0 {
@@ -223,6 +257,11 @@ impl Progress {
             self.lives.arc.set([0.0, sweep]);
             self.lives.track.set([sweep + gap, 1.0 - gap]);
             self.lives.strength.set(strength * there);
+            if let Some(wave) = self.form.wave {
+                let end = self.form.thick * 0.5;
+                let arc = [-end, sweep * around + end, self.form.thick];
+                self.swell.publish(wave, [arc, [0.0; 3]]);
+            }
             return;
         }
         let lines = if calm {
@@ -243,6 +282,19 @@ impl Progress {
             backward.set([self.form.length - x - w, y, w, h]);
         }
         self.lives.strength.set(strength);
+        if let Some([high, long]) = self.form.wave {
+            let [.., ahead, after] = parts;
+            let lines = [ahead, after].map(|[x, _, w, h]| [x, x + w, h]);
+            // Unknown work has shorter waves. On the way from one to the other they lie down and get
+            // up again: a wave that is drawn out would run through the whole bar.
+            let long = if known < 0.5 {
+                long * wave::UNKNOWN / wave::BAR[1]
+            } else {
+                long
+            };
+            let high = high * (1.0 - 2.0 * known).abs();
+            self.swell.publish([high, long], lines);
+        }
     }
 }
 
@@ -283,6 +335,7 @@ fn parts([ahead, after]: [[f32; 2]; 2], form: &Form) -> [[f32; 4]; PARTS] {
     let gap = |[head, tail]: [f32; 2]| gap.min((head - tail).max(0.0));
     let from = |line: [f32; 2]| line[1] - gap(line);
     let to = |line: [f32; 2]| line[0] + gap(line);
+    let middle = form.thick * 0.5 + form.high();
     let pen = |[from, to]: [f32; 2]| {
         let (half, long) = (form.thick * 0.5, (to - from) * length);
         if long <= 0.0 || form.thick <= 0.0 {
@@ -293,7 +346,7 @@ fn parts([ahead, after]: [[f32; 2]; 2], form: &Form) -> [[f32; 4]; PARTS] {
         let part = (long / form.thick).min(1.0);
         let wide = (to - from + form.thick) * part;
         let high = form.thick * part;
-        [(from + to - wide) * 0.5, half - high * 0.5, wide, high]
+        [(from + to - wide) * 0.5, middle - high * 0.5, wide, high]
     };
     [
         [0.0, from(ahead).min(from(after))],

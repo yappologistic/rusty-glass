@@ -5,6 +5,7 @@ const BAR: Form = Form {
     thick: 4.0,
     gap: 4.0,
     ring: false,
+    wave: None,
 };
 const RING: Form = Form {
     length: 113.0,
