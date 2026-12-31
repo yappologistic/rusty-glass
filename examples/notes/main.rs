@@ -13,6 +13,8 @@
 #[path = "../gallery/covers.rs"]
 #[expect(dead_code, reason = "painted for the gallery, and only a few are here")]
 mod covers;
+#[path = "../gallery/dunes.rs"]
+mod dunes;
 mod icons;
 
 use rune::{
@@ -89,19 +91,20 @@ impl Default for Notebook {
             let pictures = pictures.iter();
             pictures.map(|(n, size)| covers::paint(*n, *size)).collect()
         };
-        let mut hills = Note::new(
-            "Weekend in the hills",
-            "Up before the sun. The path behind the hut climbs through heather for an hour, and \
+        let sand = dunes::picture(false, [1440, 640]);
+        let mut walk = Note::new(
+            "Weekend in the dunes",
+            "Up before the sun. The path behind the hut climbs through deep sand for an hour, and \
              then the whole valley lies there in layers, each one paler than the one before.\n\n\
              Bring more water next time, and the good thermos.",
             0,
-            paint(&[(2, [1440, 640]), (0, [768, 512]), (6, [768, 512])]),
+            [vec![sand], paint(&[(0, [768, 512]), (6, [768, 512])])].concat(),
         );
-        hills.pinned = true;
+        walk.pinned = true;
         Self {
             glass: Stage::new(),
             notes: vec![
-                hills,
+                walk,
                 Note::new(
                     "Colours for the kitchen",
                     "Red, yellow and blue, but thin, so that they mix where they meet.",

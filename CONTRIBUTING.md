@@ -54,8 +54,8 @@ Look at what you draw. Only the first of these opens a window:
 `reduce-transparency` or `reduce-motion` go with `--snap`. Look at a change in all of them.
 
 Pictures in `assets/` are made by that script and never by hand, so that one command brings them up
-to date. `scripts/pictures.sh hero` draws one alone. The script needs `cwebp`, from libwebp. All
-that is in them is computed in `examples/`. Keep it that way: nothing in this repository may need
+to date. `scripts/pictures.sh hero` draws one alone. The script needs `cwebp` and `img2webp`,
+from libwebp. All that is in them is computed in `examples/`. Keep it that way: nothing in this repository may need
 the permission of anyone else. Other sheets do not belong in git.
 
 ## House style

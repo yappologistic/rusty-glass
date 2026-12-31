@@ -2,13 +2,19 @@
 //!
 //! `cargo run --example figures -- <directory> [figure]`
 //!
-//! It opens no window. Each figure is written twice as a PNG at two pixels to a point, on the page
-//! colours of GitHub's light and dark theme. `scripts/pictures.sh` runs it and packs the result.
+//! It opens no window. Each figure is written twice as a PNG at two pixels to a point, with the inks
+//! of GitHub's light and dark theme and nothing behind it. `film` is a directory of frames for each
+//! theme. What is called `shot-….png` in the directory gets the same round corners, and loses the
+//! first part of its name. `scripts/pictures.sh` runs it and packs the result.
 //! Everything in the pictures is computed here or in the gallery, so they are free of anyone
 //! else's rights.
 
 #[path = "../gallery/covers.rs"]
 mod covers;
+#[path = "../gallery/dunes.rs"]
+mod dunes;
+mod film;
+mod hero;
 #[path = "../gallery/icons.rs"]
 #[expect(
     dead_code,
@@ -24,20 +30,30 @@ use std::path::Path;
 use std::sync::Arc;
 
 use rune::tooling::{HeadlessStepper, HeadlessStepperConfig};
-use rune::{App, AppSpec, Color, Cx, El, FramePixels, Pixels, SurfaceFit, TextStyle, col, el, row};
+use rune::{
+    App, AppSpec, Color, Cx, El, FramePixels, Pixels, SurfaceFit, TextEdit, TextStyle, col, el, row,
+};
 use rusty_glass::components::{
-    Button, ButtonGroup, IconButton, Progress, Size, Slider, SplitButton, Toolbar,
+    Badge, Button, ButtonGroup, Checkbox, Fab, IconButton, NavigationBar, Progress, SearchBar,
+    Size, Slider, Snackbar, SplitButton, Switch, Toolbar,
 };
 use rusty_glass::material3::{Role, Scheme, Seed, Style, shape, type_scale};
 use rusty_glass::{Env, Glass, GlassCompositor, Group, Stage};
+
+use film::Film;
+use hero::Hero;
 
 type Result<T> = std::result::Result<T, String>;
 
 /// Pixels to a point.
 const SCALE: f32 = 2.0;
+/// The same in the film.
+const FILM_SCALE: f32 = 1.5;
 /// Points between two tiles, and between a tile and its words.
 const GAP: f32 = 16.0;
 const SEED: u32 = 0x0067_50a4;
+/// What is over the dunes has the warmth of the sand.
+const RUST: u32 = 0x00b3_5a33;
 
 /// What a tile shows.
 #[derive(Clone, Copy)]
@@ -50,16 +66,24 @@ enum Subject {
     Prominent,
     /// A button this many frames after a press called a second one out from behind it.
     Leaving(u32),
-    /// Three buttons with the shape of one, as a choice.
-    Connected,
-    /// One button with a second one for more of its kind.
-    Split,
-    /// The place in a song that plays.
-    Song,
-    /// Work that goes on, as a bar and as a ring.
-    Work,
+    /// A component by itself.
+    Part(Part),
     /// A page and its glass in this style.
     Scheme(Style),
+}
+
+/// The components of a figure.
+#[derive(Clone, Copy)]
+enum Part {
+    Speeds,
+    Split,
+    Choices,
+    Song,
+    Work,
+    Search,
+    Places,
+    Message,
+    Tools,
 }
 
 struct Figure {
@@ -97,17 +121,50 @@ const FIGURES: [Figure; 5] = [
     },
     Figure {
         name: "parts",
-        columns: 2,
-        size: (444.0, 136.0),
+        columns: 3,
+        size: (290.0, 144.0),
         tiles: &[
-            (Subject::Connected, "ButtonGroup", "Connected, as a choice"),
             (
-                Subject::Split,
+                Subject::Part(Part::Speeds),
+                "ButtonGroup",
+                "Connected, as a choice",
+            ),
+            (
+                Subject::Part(Part::Split),
                 "SplitButton",
                 "One action, and more like it",
             ),
-            (Subject::Song, "Slider", "A wave while the song plays"),
-            (Subject::Work, "Progress", "A wave as a bar and a ring"),
+            (
+                Subject::Part(Part::Choices),
+                "Switch, Checkbox",
+                "On a bar of glass",
+            ),
+            (
+                Subject::Part(Part::Song),
+                "Slider",
+                "A wave while the song plays",
+            ),
+            (Subject::Part(Part::Work), "Progress", "A bar and a ring"),
+            (
+                Subject::Part(Part::Search),
+                "SearchBar",
+                "A field over what it finds",
+            ),
+            (
+                Subject::Part(Part::Places),
+                "NavigationBar",
+                "The places of an app",
+            ),
+            (
+                Subject::Part(Part::Message),
+                "Snackbar",
+                "A message with one answer",
+            ),
+            (
+                Subject::Part(Part::Tools),
+                "Toolbar, Fab",
+                "Tools, and the main action",
+            ),
         ],
     },
     Figure {
@@ -162,6 +219,8 @@ const FIGURES: [Figure; 5] = [
 struct Pictures {
     covers: Vec<Pixels>,
     leaves: Pixels,
+    /// By day and by night.
+    dunes: [Pixels; 2],
 }
 
 /// The window of one tile.
@@ -171,6 +230,7 @@ struct Tile {
     subject: Subject,
     dark: bool,
     out: bool,
+    words: TextEdit,
 }
 
 impl Default for Tile {
@@ -181,6 +241,7 @@ impl Default for Tile {
             subject: Subject::Regular,
             dark: false,
             out: false,
+            words: TextEdit::default(),
         }
     }
 }
@@ -191,7 +252,11 @@ impl Tile {
             Subject::Scheme(style) => style,
             _ => Style::TonalSpot,
         };
-        Seed::new(Color::srgb(SEED)).style(style).scheme(self.dark)
+        let seed = match self.subject {
+            Subject::Leaving(_) | Subject::Part(Part::Speeds | Part::Tools) => RUST,
+            _ => SEED,
+        };
+        Seed::new(Color::srgb(seed)).style(style).scheme(self.dark)
     }
 
     /// What is behind the glass.
@@ -207,10 +272,21 @@ impl Tile {
                 let leaves = area.absolute(-330.0, -40.0).size(672.0, 420.0);
                 return leaves.pixels_fit(&pictures.leaves, SurfaceFit::Fill);
             }
-            Subject::Icon | Subject::Song => 4,
-            Subject::Prominent | Subject::Work => 9,
-            Subject::Clear | Subject::Leaving(_) | Subject::Connected => 2,
-            Subject::Split => 6,
+            Subject::Leaving(_) | Subject::Part(Part::Speeds | Part::Tools) => {
+                // About as much of them as in the picture at the head.
+                let dunes = area.absolute(-300.0, -120.0).size(720.0, 312.0);
+                let [day, night] = &pictures.dunes;
+                let picture = if self.dark { night } else { day };
+                return dunes.pixels_fit(picture, SurfaceFit::Fill);
+            }
+            Subject::Icon | Subject::Part(Part::Song) => 4,
+            Subject::Prominent | Subject::Part(Part::Work) => 9,
+            Subject::Clear => 2,
+            Subject::Part(Part::Split) => 6,
+            Subject::Part(Part::Choices) => 1,
+            Subject::Part(Part::Search) => 11,
+            Subject::Part(Part::Places) => 0,
+            Subject::Part(Part::Message) => 10,
         };
         match pictures.covers.get(cover) {
             Some(picture) => area.pixels_fit(picture, SurfaceFit::Fill),
@@ -315,9 +391,7 @@ fn pieces(tile: &Tile, scheme: &Scheme, env: &Env, group: &mut Group) -> El {
                 .el();
             row().gap(8.0).child(play).child(next)
         }
-        Subject::Connected | Subject::Split | Subject::Song | Subject::Work => {
-            row().child(component(tile.subject, scheme, group))
-        }
+        Subject::Part(part) => row().child(component(part, &tile.words, scheme, group)),
         Subject::Scheme(_) => {
             let bar = group.piece("bar", regular).size(178.0, 56.0).pill();
             let ink = bar.ink();
@@ -338,10 +412,11 @@ fn pieces(tile: &Tile, scheme: &Scheme, env: &Env, group: &mut Group) -> El {
 }
 
 /// A component as an app has it. Nobody presses it here.
-fn component(subject: Subject, scheme: &Scheme, group: &mut Group) -> El {
+fn component(part: Part, words: &TextEdit, scheme: &Scheme, group: &mut Group) -> El {
     let nothing = |_: &mut Tile| {};
-    match subject {
-        Subject::Connected => {
+    let tool = |key, sign, name| IconButton::new(scheme, key, sign, name).on_press(nothing);
+    match part {
+        Part::Speeds => {
             let speeds = ButtonGroup::new("Speed")
                 .size(Size::Medium)
                 .connected()
@@ -352,32 +427,66 @@ fn component(subject: Subject, scheme: &Scheme, group: &mut Group) -> El {
             });
             speeds.el(group)
         }
-        Subject::Split => SplitButton::new(scheme, "play", "Play", "More ways to play")
+        Part::Split => SplitButton::new(scheme, "play", "Play", "More ways to play")
             .icon(&icons::PLAY)
             .size(Size::Medium)
             .color(Role::Primary)
             .on_press(nothing)
             .on_more(nothing)
             .el(group),
-        Subject::Song => {
-            let pause = IconButton::new(scheme, "pause", &icons::PAUSE, "Pause").on_press(nothing);
+        Part::Choices => {
+            let on = Switch::new("on", "Shuffle", true).on_press(nothing);
+            let off = Switch::new("off", "Repeat", false).on_press(nothing);
+            let mark = Checkbox::new("mark", "Mix", true).on_press(nothing);
+            Toolbar::new(scheme, "choices", "Options")
+                .child(|ground| {
+                    let parts = [on.on(ground), off.on(ground), mark.on(ground)];
+                    row().items_center().px(8.0).gap(8.0).children(parts)
+                })
+                .el(group)
+        }
+        Part::Song => {
             let place = Slider::new("place", "Place in the song", 0.6)
-                .width(220.0)
+                .width(150.0)
                 .wavy(true)
                 .on_change(|_: &mut Tile, _, _| {});
             Toolbar::new(scheme, "player", "Player")
-                .item(pause)
+                .item(tool("pause", &icons::PAUSE, "Pause"))
                 .child(|ground| row().px(8.0).child(place.on(ground)))
                 .el(group)
         }
-        _ => {
-            let line = Progress::linear("line", "Download").value(0.6).size(200.0);
+        Part::Work => {
+            let line = Progress::linear("line", "Download").value(0.6).size(140.0);
             let ring = Progress::circular("ring", "Download").value(0.6);
             Toolbar::new(scheme, "work", "Download")
                 .child(|ground| row().px(8.0).child(line.wavy().on(ground)))
                 .child(|ground| ring.wavy().on(ground))
                 .el(group)
         }
+        Part::Search => SearchBar::new(scheme, "search", "Search in music", words)
+            .width(248.0)
+            .on_edit(|tile: &mut Tile| &mut tile.words)
+            .el(group),
+        Part::Places => NavigationBar::new(scheme, "places", "Places", 0)
+            .item(&icons::HOME_LINE, &icons::HOME, "Home")
+            .item(&icons::DISC_LINE, &icons::DISC, "Albums")
+            .badge(Badge::count(3, "3 new"))
+            .item(&icons::PERSON_LINE, &icons::PERSON, "You")
+            .on_choose(group, |_: &mut Tile, _, _| {}),
+        Part::Message => Snackbar::new(scheme, "message", "Added", true)
+            .width(248.0)
+            .action("Undo", nothing)
+            .dismiss("Dismiss", nothing)
+            .el(group),
+        Part::Tools => Toolbar::new(scheme, "tools", "Song")
+            .item(tool("like", &icons::HEART, "Like").checked(true))
+            .item(tool("rate", &icons::STAR_LINE, "Rate"))
+            .item(tool("queue", &icons::LIST, "Queue"))
+            .action(
+                Fab::new(scheme, "add", &icons::PLUS, "Add").on_press(nothing),
+                true,
+            )
+            .el(group),
     }
 }
 
@@ -444,7 +553,7 @@ fn draw_tile(
     }
     stepper.runtime_mut().state.glass.settle();
     stepper.step_frame()?;
-    if matches!(subject, Subject::Song | Subject::Work) {
+    if matches!(subject, Subject::Part(Part::Song | Part::Work)) {
         // A wave rises from a straight line.
         for _ in 0..90 {
             stepper.step_frame()?;
@@ -468,6 +577,8 @@ fn draw_tile(
 #[derive(Default)]
 struct Sheet {
     dark: bool,
+    /// Behind it all is white instead of black.
+    white: bool,
     columns: usize,
     size: (f32, f32),
     tiles: Vec<(Pixels, &'static str, &'static str)>,
@@ -480,11 +591,16 @@ fn caption(figure: &Figure) -> f32 {
 }
 
 fn sheet_view(sheet: &Sheet, _: &mut Cx<Sheet>) -> El {
-    // GitHub's page, its ink and its quiet ink.
-    let [ground, ink, quiet] = if sheet.dark {
-        [0x000d_1117, 0x00f0_f6fc, 0x0091_98a1]
+    let ground = if sheet.white {
+        Color::WHITE
     } else {
-        [0x00ff_ffff, 0x001f_2328, 0x0059_636e]
+        Color::BLACK
+    };
+    // GitHub's ink and its quiet ink.
+    let [ink, quiet] = if sheet.dark {
+        [0x00f0_f6fc, 0x0091_98a1]
+    } else {
+        [0x001f_2328, 0x0059_636e]
     }
     .map(Color::srgb);
     let (width, height) = sheet.size;
@@ -532,15 +648,149 @@ fn draw(figure: &Figure, pictures: &Pictures, dark: bool) -> Result<FramePixels>
     stepper.update(|sheet, _| {
         *sheet = Sheet {
             dark,
+            white: false,
             columns,
             size,
             tiles,
         };
     });
+    let mut on = |white: bool| {
+        stepper.update(|sheet, _| sheet.white = white);
+        for _ in 0..3 {
+            stepper.step_frame()?;
+        }
+        read(&mut stepper)
+    };
+    let (black, white) = (on(false)?, on(true)?);
+    Ok(cut_out(&black, &white))
+}
+
+/// The same picture over black and over white, without either.
+fn cut_out(black: &FramePixels, white: &FramePixels) -> FramePixels {
+    let pixels = black.rgba.as_chunks::<4>().0;
+    let others = white.rgba.as_chunks::<4>().0;
+    let rgba: Vec<u8> = pixels
+        .iter()
+        .zip(others)
+        .flat_map(|([r, g, b, _], [_, other, _, _])| {
+            let alpha = 255 - other.saturating_sub(*g);
+            let full = u16::from(alpha.max(1));
+            let [r, g, b] = [r, g, b].map(|v| {
+                let v = (u16::from(*v) * 255 + full / 2) / full;
+                u8::try_from(v).unwrap_or(u8::MAX)
+            });
+            [r, g, b, alpha]
+        })
+        .collect();
+    FramePixels {
+        rgba: rgba.into(),
+        ..black.clone()
+    }
+}
+
+/// Corners as round as those of the tiles, and a fine line, without which a light window has no end
+/// on a light page.
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "pixels of a picture, and shares of a byte"
+)]
+fn round(picture: &FramePixels) -> FramePixels {
+    let radius = shape::EXTRA_LARGE * picture.scale;
+    let [wide, high] = [picture.width, picture.height].map(|side| side as f32 * 0.5);
+    let width = picture.width.max(1) as usize;
+    let pixels = picture.rgba.as_chunks::<4>().0.iter().enumerate();
+    let rgba: Vec<u8> = pixels
+        .flat_map(|(index, [r, g, b, a])| {
+            // From where the bow of the nearest corner has its middle.
+            let past = |at: usize, half: f32| (at as f32 + 0.5 - half).abs() - half + radius;
+            let (across, down) = (past(index % width, wide), past(index / width, high));
+            // How far inside of the edge the middle of the pixel is.
+            let inside = radius - across.max(0.0).hypot(down.max(0.0)) - across.max(down).min(0.0);
+            let line = 0.22 * (picture.scale + 0.5 - inside).clamp(0.0, 1.0);
+            let [r, g, b] = [r, g, b].map(|v| (f32::from(*v) * (1.0 - line) + 128.0 * line) as u8);
+            let cover = (inside + 0.5).clamp(0.0, 1.0);
+            [r, g, b, (f32::from(*a) * cover) as u8]
+        })
+        .collect();
+    FramePixels {
+        rgba: rgba.into(),
+        ..picture.clone()
+    }
+}
+
+/// The head of the README.
+fn draw_hero(dark: bool) -> Result<FramePixels> {
+    let app = App::new(AppSpec::new("hero", hero::SIZE, Hero::default, hero::view))
+        .compositor(GlassCompositor::new(|hero: &Hero| &hero.glass));
+    let mut stepper = app.headless_stepper(config(dark))?;
+    let dunes = dunes::picture(dark, [2400, 1040]);
+    stepper.update(|hero, _| {
+        hero.dunes = Some(dunes);
+        hero.dark = dark;
+    });
     for _ in 0..3 {
         stepper.step_frame()?;
     }
-    read(&mut stepper)
+    stepper.runtime_mut().state.glass.settle();
+    // The wave of the slider rises from a straight line.
+    for _ in 0..90 {
+        stepper.step_frame()?;
+    }
+    Ok(round(&read(&mut stepper)?))
+}
+
+/// Every frame of the film, at a scale at which it is still quick to load.
+fn draw_film(dark: bool, folder: &Path) -> Result<()> {
+    let app = App::new(AppSpec::new("film", film::SIZE, Film::default, film::view))
+        .compositor(GlassCompositor::new(|film: &Film| &film.glass));
+    let mut stepper = app.headless_stepper(config(dark).scale(FILM_SCALE))?;
+    let dunes = dunes::picture(dark, [1356, 504]);
+    stepper.update(|film, _| {
+        film.dunes = Some(dunes);
+        film.dark = dark;
+    });
+    for _ in 0..3 {
+        stepper.step_frame()?;
+    }
+    fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+    for frame in 0..film::FRAMES {
+        film::happen(&mut stepper, frame)?;
+        stepper.step_frame()?;
+        let mut picture = read(&mut stepper)?;
+        picture.scale = FILM_SCALE;
+        write(&round(&picture), &folder.join(format!("{frame:03}.png")))?;
+    }
+    Ok(())
+}
+
+fn write(picture: &FramePixels, path: &Path) -> Result<()> {
+    let png = picture.to_png().ok_or("no pixels")?;
+    fs::write(path, png).map_err(|error| error.to_string())
+}
+
+/// Rounds the corners of the windows that the other examples drew into this directory.
+fn frame_shots(folder: &Path) -> Result<()> {
+    let say = |error: io::Error| error.to_string();
+    for entry in fs::read_dir(folder).map_err(say)? {
+        let path = entry.map_err(say)?.path();
+        let name = path.file_name().and_then(|name| name.to_str());
+        let Some(name) = name.and_then(|name| name.strip_prefix("shot-")) else {
+            continue;
+        };
+        let png = fs::read(&path).map_err(say)?;
+        let shot = rune::image::png_rgba8(&png).map_err(|error| error.to_string())?;
+        let picture = FramePixels {
+            width: shot.width(),
+            height: shot.height(),
+            scale: SCALE,
+            rgba: shot.into_raw().into(),
+        };
+        write(&round(&picture), &folder.join(name))?;
+        fs::remove_file(&path).map_err(say)?;
+    }
+    Ok(())
 }
 
 fn main() -> io::Result<()> {
@@ -549,22 +799,47 @@ fn main() -> io::Result<()> {
         return Err(io::Error::other("name a directory for the pictures"));
     };
     let only = arguments.next();
-    fs::create_dir_all(&folder)?;
+    let folder = Path::new(&folder);
+    fs::create_dir_all(folder)?;
+    let wanted = |name: &str| only.as_ref().is_none_or(|only| only == name);
+    draw_all(folder, wanted).map_err(io::Error::other)
+}
+
+fn draw_all(folder: &Path, wanted: impl Fn(&str) -> bool) -> Result<()> {
+    const THEMES: [(&str, bool); 2] = [("light", false), ("dark", true)];
+    frame_shots(folder)?;
+    for (theme, dark) in THEMES {
+        if wanted("hero") {
+            write(&draw_hero(dark)?, &folder.join(format!("hero-{theme}.png")))?;
+        }
+    }
+    if wanted("film") {
+        // It takes minutes, and half as many like this.
+        std::thread::scope(|scope| {
+            let film = |theme: &str, dark| draw_film(dark, &folder.join(format!("film-{theme}")));
+            let films = THEMES.map(|(theme, dark)| scope.spawn(move || film(theme, dark)));
+            films.into_iter().try_for_each(|film| {
+                let done = film.join();
+                done.map_err(|_| "a film broke off".to_owned())?
+            })
+        })?;
+    }
+    let mut wanted = FIGURES
+        .iter()
+        .filter(|figure| wanted(figure.name))
+        .peekable();
+    if wanted.peek().is_none() {
+        return Ok(());
+    }
     let pictures = Pictures {
         covers: covers::all(),
         leaves: leaves::picture(),
+        dunes: [false, true].map(|night| dunes::picture(night, [1440, 624])),
     };
-    for figure in &FIGURES {
-        if only.as_ref().is_some_and(|name| name != figure.name) {
-            continue;
-        }
-        for (theme, dark) in [("light", false), ("dark", true)] {
-            let picture = draw(figure, &pictures, dark).map_err(io::Error::other)?;
-            let png = picture
-                .to_png()
-                .ok_or_else(|| io::Error::other("no pixels"))?;
+    for figure in wanted {
+        for (theme, dark) in THEMES {
             let name = format!("{}-{theme}.png", figure.name);
-            fs::write(Path::new(&folder).join(name), png)?;
+            write(&draw(figure, &pictures, dark)?, &folder.join(name))?;
         }
     }
     Ok(())

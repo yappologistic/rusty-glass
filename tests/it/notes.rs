@@ -101,7 +101,7 @@ struct Model {
 impl Model {
     fn new() -> Self {
         let titles = [
-            "Weekend in the hills",
+            "Weekend in the dunes",
             "Colours for the kitchen",
             "Poster for the summer party",
             "Groceries",

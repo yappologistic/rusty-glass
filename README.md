@@ -1,56 +1,46 @@
-# Rusty Glass
+<h1 align="center">Rusty Glass</h1>
 
-**Liquid glass and Material 3, together, for apps in Rust.**
+<p align="center">
+  <b>Liquid glass and Material 3, together, for apps in Rust.</b><br>
+  Bars, buttons and menus that bend what is behind them, join and part like drops,<br>
+  and take their colours from a Material scheme.
+</p>
 
-Bars, buttons and menus of glass that bend what is behind them, join and part like drops, and take
-their colours from a Material scheme. For [Rune](https://github.com/anomalyco/rune), a user
-interface framework that draws on the GPU.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.webp">
+    <img src="assets/hero-light.webp" width="100%" alt="A music player made of glass over sand dunes, by day in the light theme and under a full moon in the dark one. At the left a card with two switches and a slider, in the middle a large pause button between two narrow ones, at the right an open menu that covers part of the sun, and at the foot a bar with a slider whose line is a wave.">
+  </picture>
+</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.webp">
-  <img src="assets/hero-light.webp" width="1200" alt="Controls of glass over violet hills at dusk: a row of three choices at the top, a pause button between two narrow ones in the middle, and at the foot a toolbar with a slider and a floating button beside it.">
-</picture>
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#components">Components</a> ·
+  <a href="#motion">Motion</a> ·
+  <a href="#materials">Materials</a> ·
+  <a href="#material-3">Material 3</a> ·
+  <a href="#accessibility">Accessibility</a> ·
+  <a href="#performance">Performance</a> ·
+  <a href="#good-to-know">Good to know</a>
+</p>
 
-[Why both](#why-both) · [Install](#install) · [Quick start](#quick-start) ·
-[When glass](#when-glass-when-material) · [Components](#components) · [Materials](#materials) ·
-[How much glass](#how-much-glass) · [Material 3](#material-3) · [Motion](#motion) ·
-[Accessibility](#accessibility) · [Performance](#performance) · [Limits](#known-limits)
+Rusty Glass is a crate for [Rune](https://github.com/anomalyco/rune), a user interface framework
+that draws on the GPU. It gives an app:
 
-## Why both
+- **Glass that behaves like glass.** A thick rim bends the picture and catches light, pieces cast
+  shadows, and they flow into one another when they come near.
+- **Material 3, complete with its colours.** One seed colour makes the whole scheme, for the page and
+  for the glass above it. Sizes, shapes, type and springs are Material's own.
+- **Words you can read, over any picture.** The contrast is worked out for the worst case, not hoped
+  for: at least 4.5 to 1 under text and 3 to 1 under symbols.
+- **Motion without animation code.** The app says what is there, and springs find the way.
+- **Respect for the system.** Reduced motion, reduced transparency, increased contrast, the keyboard
+  and screen readers all work from the start.
 
-Google's Material 3 and Apple's Liquid Glass answer different questions.
+## Quick start
 
-- **Material 3 says what an app looks like.** Every colour, corner, spring and line of type comes
-  from a system, and one seed colour is enough to begin.
-- **Liquid Glass says what floats over it.** Controls and navigation are a layer of their own, and
-  the content goes on underneath. Apple keeps glass out of the [content
-  layer](https://developer.apple.com/design/human-interface-guidelines/materials).
-
-So they fit into one another: Material makes the page, glass carries what lies on top, and both take
-their colours from the same scheme. The hard part is where they meet: Material's inks are chosen for
-opaque surfaces and can fail on glass, and thin glass loses its colour to the picture behind it.
-Rusty Glass works out how much glass each pair of colours can bear before words become hard to read,
-and stops there.
-
-## What is in it
-
-- **Glass** as an optical material: a faint sharp picture in a haze, a thick rim that bends it and
-  catches light, shadows, and pieces that join when they come near.
-- **Motion** that needs no animation code. The app says what is there, and springs find the way.
-  Colours run into each other while pieces join, and one symbol turns into the next.
-- **Material 3**: schemes from a seed with the 2025 rules, the type and shape scales, motion
-  springs, elevation, states, window classes, and the way from every colour role to glass.
-- **Components**: buttons alone and connected, toolbar, navigation, menus, slider, switch, progress
-  with Material's wave and more, with Material's sizes and roles on glass.
-- **Parts around the glass**: a selection that slides, soft and hard ends for content that scrolls
-  under a bar, concentric corners.
-- **Answers to the system**: reduced motion, reduced transparency, increased contrast, windows that
-  are not in use.
-
-## Install
-
-Rusty Glass and Rune are used from git. Your app has to name the same revision of Rune as this
-crate:
+Add both crates to your `Cargo.toml`. They are used from git, and your app has to name the same
+revision of Rune as this crate:
 
 ```toml
 [dependencies]
@@ -58,17 +48,18 @@ rusty-glass = { git = "https://github.com/yappologistic/rusty-glass" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
 ```
 
-It needs Rust 1.100 or later. On Linux, Rune opens windows with [two small
-libraries](https://github.com/anomalyco/rune/blob/fe9b5cfd5409a32d66958d3ecad4645197ae2c75/crates/rune/README.md#linux-system-packages).
+You need Rust 1.100 or later, and on Linux the [two small
+libraries](https://github.com/anomalyco/rune/blob/fe9b5cfd5409a32d66958d3ecad4645197ae2c75/crates/rune/README.md#linux-system-packages)
+with which Rune opens windows.
 
-Both are young. Rune calls itself pre-release, and Rusty Glass has no release yet: names and looks
-can still change, and the [changelog](CHANGELOG.md) says when they do. Cargo stays at the commit in
-your `Cargo.lock` until you run `cargo update`. Rusty Glass is developed and tested on Linux. Rune
-runs on macOS, Windows and other systems too, but the glass has not been tested there.
+Then this is a whole app. A press on the first button sends the second one back into it:
 
-## Quick start
-
-Two buttons over a page. A press on the first sends the second back into it.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/hello-dark.webp">
+    <img src="assets/hello-light.webp" width="480" alt="The window of the quick start: two buttons of glass, Pause and Next, over a pink disc whose edge shows through both.">
+  </picture>
+</p>
 
 ```rust,no_run
 use rune::{App, AppSpec, Color, Cx, El, el, row};
@@ -109,7 +100,7 @@ fn view(player: &Player, cx: &mut Cx<Player>) -> El {
 
     // What stands before the glass in the view is what shows through it.
     let layer = || row().absolute(0.0, 0.0).w_full().h_full().center();
-    let disc = el().size(224.0, 224.0).radius(112.0);
+    let disc = el().size(136.0, 136.0).radius(68.0);
     el().w_full()
         .h_full()
         .fill(scheme.surface)
@@ -126,131 +117,185 @@ fn main() {
 }
 ```
 
-`cargo run --example hello` runs it from this repository. Two more examples to look at and to copy
-from:
+`cargo run --example hello` runs it from this repository. Two larger examples are there to look at
+and to copy from:
 
 | Command | Shows |
 |---|---|
-| `cargo run --example notes` | a whole small app: two panes, a menu, a message, settings |
-| `cargo run --example gallery` | every component in one window, with all kinds of glass |
+| `cargo run --example notes` | a small but whole app: two panes, a menu, a message, settings |
+| `cargo run --example gallery` | every component in one window, with every kind of glass |
 
-An app draws a picture of itself, without a window, when it is started with `-- --snap app.png`. Add
-`--theme dark`, `--size 412x860`, `--text-scale 1.6` or `--prefer increase-contrast` to see it as
-others will.
+> [!NOTE]
+> Both crates are young. Names and looks can still change, and the [changelog](CHANGELOG.md) says
+> when they do. Cargo stays at the commit in your `Cargo.lock` until you run `cargo update`. Rusty
+> Glass is developed and tested on Linux. Rune runs on macOS, Windows and other systems too, but the
+> glass has not been tested there.
 
-Glass takes some arithmetic in every frame. If your debug builds stutter, let Cargo optimise your
-dependencies. They are compiled only once:
+<details>
+<summary><b>Tips for development</b></summary>
 
-```toml
-[profile.dev.package."*"]
-opt-level = 2
-```
+- **Pictures without a window.** Every app draws itself when it is started with `-- --snap app.png`.
+  Add `--theme dark`, `--size 412x860`, `--text-scale 1.6` or `--prefer increase-contrast` to see it
+  as others will.
+- **Smooth debug builds.** Glass takes some arithmetic in every frame. If a debug build stutters, let
+  Cargo optimise your dependencies. They are compiled only once:
 
-`cargo doc --open` has the rest, with a list of [what to look at when no glass
-shows](src/lib.rs). [ARCHITECTURE.md](ARCHITECTURE.md) says how it works inside.
+  ```toml
+  [profile.dev.package."*"]
+  opt-level = 2
+  ```
+
+- **Documentation.** `cargo doc --open` has the rest, with a list of [what to look at when no glass
+  shows](src/lib.rs). [ARCHITECTURE.md](ARCHITECTURE.md) says how it works inside.
+
+</details>
+
+## Components
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/parts-dark.webp">
+    <img src="assets/parts-light.webp" width="100%" alt="Nine components of glass over colourful pictures: three connected buttons for the speed of a song, a split button with Play and an arrow, a bar with switches and a checkbox, a slider that is a wave up to its handle, a wavy progress bar and ring, a search bar, a navigation bar with three places and a badge, a dark message with Undo, and a toolbar with a floating button.">
+  </picture>
+</p>
+
+Material 3 decides sizes, icons, type and colour roles. Glass takes the place of the container, with
+its press, its light and its shadow. What lies on glass is solid or a thin film of ink, so there is
+never glass on glass.
+
+Your app keeps what is chosen, open or shown, and the component draws it. For anything that is not
+here, `Group::piece` makes glass of any size with your own content.
+
+<details>
+<summary><b>All components</b></summary>
+<br>
+
+| Component | For |
+|---|---|
+| `Button`, `IconButton` | one action or one switch, in five sizes, of glass or on it |
+| `ButtonGroup` | buttons side by side that make room for the one that is pressed, or `connected` ones with the shape of a single button, as tools or as a choice |
+| `SplitButton` | one action, and a menu of more like it |
+| `Fab`, `FabMenu` | the main action of a page, and a few more that come out of it |
+| `Toolbar` | actions for what is on screen, with a floating button that can part from it |
+| `NavigationBar`, `NavigationRail` | the places of an app, at the foot or at the side |
+| `Badge` | news at a place or a button: a dot or a count on its icon |
+| `Segments` | one of two to five choices, with a marker that slides |
+| `SearchBar` | a field to search from, with room for an action at its end |
+| `Menu` | a list of actions or choices that opens out of its button |
+| `Snackbar` | a message that comes out of a bar, with one answer |
+| `Dialog` | a question or a few settings that come first, solid and over a scrim |
+| `RadioGroup`, `Checkbox`, `Switch` | one of several, each by itself, and on or off |
+| `Slider` | a value, or the place in a song, where `wavy` makes it a wave |
+| `Progress` | how far work is, or that it goes on, as a bar or a ring, straight or `wavy` |
+| `symbol` | an icon that turns into the one that replaces it, on glass of your own |
+| `tooltip` | the name of a button that has only a symbol |
+
+The documentation of each has an example.
+
+</details>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/window-dark.webp">
+    <img src="assets/window-light.webp" width="100%" alt="The gallery: a wall of colourful covers, and over it a navigation rail, three segments, play controls and a toolbar with a slider, all of glass. In the light theme a panel with switches is open, in the dark one a menu and three actions above the floating button.">
+  </picture>
+</p>
+
+## Motion
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="assets/motion-dark.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/motion-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/film-dark.webp">
+    <img src="assets/film-light.webp" width="100%" alt="A moving picture. A play button is pressed and turns into pause while two more buttons flow out of its sides. A menu pours out of a round button and goes back. A floating button sends out three actions one after the other, and its plus turns into a cross.">
+  </picture>
+</p>
+
+One press each. The app keeps a `bool` for every piece and passes it to `Piece::shown`, and the
+`Stage` does the rest. Any motion can turn round half way, and carries its speed over.
+
+| Written as | A piece |
+|---|---|
+| `behind` | comes out of another one, joined to it on the way |
+| `behind` with `opens` | leaves the button as a drop and spreads to a panel, as a menu does |
+| `behind` with `unrolls` and `stagger` | comes in rows, one after the other |
+| `quick` | comes and goes without a scene, for titles and messages |
+
+While two pieces are one drop, their colours run into each other. Pressed glass grows, lights up
+from under the finger and leans after it, and its neighbours make room.
 
 ## When glass, when Material
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/notes-dark.webp">
-  <img src="assets/notes-light.webp" width="1200" alt="An app for notes. At the left a list of solid cards in soft violet and pink, with a row of three choices and a new note button of glass at its foot. At the right the open note, with a wide picture of hills at dusk, a title, text and two more pictures. A round button floats over the first picture and a small toolbar over the others.">
-</picture>
+Google's Material 3 and Apple's Liquid Glass answer different questions, and so they fit together.
+**Material says what an app looks like:** every colour, corner, spring and line of type comes from
+one system. **Liquid Glass says what floats over it:** controls and navigation are a layer of their
+own, and glass stays [out of the
+content](https://developer.apple.com/design/human-interface-guidelines/materials) underneath.
 
-The page, the cards, the text and the settings are Material's: solid, in the colours of the scheme.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/notes-dark.webp">
+    <img src="assets/notes-light.webp" width="100%" alt="An app for notes. At the left a list of solid cards, with a row of three choices and a button for a new note of glass at its foot. At the right the open note, with a wide picture of sand dunes, a title, text and two more pictures. A round button floats over the first picture and a small toolbar over the others.">
+  </picture>
+</p>
+
+In this app the page, the cards and the text are Material's, solid and in the colours of the scheme.
 Only what floats over them is glass, and there is little of it.
 
-| Ask | Then |
+| Ask | Then use |
 |---|---|
 | Does it navigate or act, and does content go on underneath? | glass |
 | Is it there to be read, such as a card, a list or a dialog? | Material |
 | Does it lie on glass? | Material, solid or a film, on a `Ground` |
 | Is it the one action that matters? | glass in the accent, and only once |
 
-[DESIGN.md](DESIGN.md) has the whole of it, with what to do, what not to do, and what Apple and
-Google say.
-
-## Components
-
-<p>
-  <img src="assets/window-light.webp" width="49%" alt="A window in the light theme: a wall of colourful covers, and over it a navigation rail, three segments, play controls, a toolbar with a slider, a dark message with Undo, and an open panel of glass with switches.">
-  <img src="assets/window-dark.webp" width="49%" alt="The same window in the dark theme, with a menu open under its button at the top right and three actions above the floating button at the bottom right.">
-</p>
-
-Material 3 decides sizes, icons, type and colour roles. Glass takes the place of the container, with
-its press, its light and its shadow. What lies on glass is solid or a film of ink, so there is never
-glass on glass.
-
-| Component | For |
-|---|---|
-| `Button`, `IconButton` | one action or one switch, in five sizes, of glass or on it |
-| `ButtonGroup` | buttons side by side that give way to the one that is pressed, or that have the shape of one, as tools or as a choice |
-| `SplitButton` | one action, and a menu of more of its kind beside it |
-| `Fab`, `FabMenu` | the main action of a page, and a few more that come out of it |
-| `Toolbar` | actions for what is on screen, with a floating button that can part from it |
-| `NavigationBar`, `NavigationRail` | the places of an app, at the foot or at the side |
-| `Badge` | news at a place or a button: a dot or a count on its icon |
-| `Segments` | one of two to five choices |
-| `SearchBar` | a field to search from, with room for an action at its end |
-| `Menu` | a list of actions or choices that opens out of its button |
-| `Snackbar` | a message that comes out of a bar, with one answer |
-| `RadioGroup`, `Checkbox` | one of several, and each by itself, in a dialog, on a page or on glass |
-| `Dialog` | a question or a few settings that come first, solid and over a scrim |
-| `Slider`, `Switch` | a value or the place in a song, and on or off, on a bar of glass or a solid page |
-| `Progress` | how far work is, or that it goes on, as a bar or a ring, straight or a wave, on glass or a solid page |
-| `symbol` | an icon that goes over into the one that replaces it, on glass of your own |
-| `tooltip` | the name of a button that has only a symbol |
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/parts-dark.webp">
-  <img src="assets/parts-light.webp" width="904" alt="Four components of glass over colourful covers. Three connected buttons for the speed 1x, 1.5x and 2x, of which the middle one is on and round. A split button with Play and an arrow. A player bar with a pause button and a slider that is a wave up to its handle. A bar with a wavy line and a wavy ring for work that is going on.">
-</picture>
-
-Buttons that belong together can be `connected` to the shape of one, and with `choice` one of them is
-on at any time. `Progress::wavy` and `Slider::wavy` have Material's wave. It lies straight under a
-hand, while nothing runs, and where motion is reduced.
-
-The app keeps what is chosen, open or shown, and the component draws it. The documentation of each
-has an example. For anything that is not in the table, `Group::piece` makes glass of any size with
-your own content.
+[DESIGN.md](DESIGN.md) goes further, with what to do, what to avoid, and what Apple and Google say.
 
 ## Materials
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/materials-dark.webp">
-  <img src="assets/materials-light.webp" width="904" alt="Four pieces of glass over different pictures. Regular glass carries two lines of text, icon glass a symbol on each of two round buttons, clear glass a white heart, and prominent glass the words Play all in a strong tone.">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/materials-dark.webp">
+    <img src="assets/materials-light.webp" width="100%" alt="Four pieces of glass over different pictures. Regular glass carries two lines of text, icon glass a symbol on each of two round buttons, clear glass a white heart, and prominent glass the words Play all in a strong tone.">
+  </picture>
+</p>
 
-| Glass | Carries | Least contrast, over anything | What is behind it |
+| Glass | Carries | Contrast | What shows through |
 |---|---|---|---|
-| `Glass::regular` | text of any size | 4.5 to 1 | faint and sharp in a haze, bright and dark brought closer together |
-| `Glass::icon` | a symbol | 3 to 1 | the same, with more of its range |
-| `Glass::clear` | a bold white symbol over photos or video | 3 to 1 | sharp, only bright parts dimmed |
-| `.prominent()` | the one action that matters | as before | mostly the tone of the glass |
+| `Glass::regular` | text of any size | 4.5 to 1 | a faint picture in a haze |
+| `Glass::icon` | a symbol | 3 to 1 | the same, but clearer |
+| `Glass::clear` | a white symbol over photos or video | 3 to 1 | the picture, sharp and a little dimmed |
+| `.prominent()` | the one action that matters | as before | little, mostly its own tone |
 
-The contrast is calculated for the worst picture there can be, not measured from the one that is
-there. It holds for the next picture too.
+Material's inks are chosen for opaque surfaces and can fail on glass, and thin glass loses its
+colour to the picture behind it. So Rusty Glass works out how much glass each pair of colours can
+bear before words become hard to read, and stops there. That holds for the next picture too.
 
-Two colours need care on glass. For quieter text, `Env::ink_at` gives an ink that keeps the promise:
-a theme's colour for secondary text is made for opaque surfaces. For the shade under a hovered row,
-`Env::film` gives a thin layer that lets the glass through and never takes the words on it below
-their contrast. `Env::fill` gives an opaque one.
+Two colours need care. For quieter text use `Env::ink_at`, which keeps the promise where a theme's
+secondary colour would not. For the shade under a hovered row use `Env::film`, which lets the glass
+through, or `Env::fill`, which is opaque.
 
-## How much glass
+### How much glass
 
 One number for the window, `Env::strength`, goes from solid to clear. It can follow a slider in the
 settings: a new value glides, and everything stays readable at every step.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/strength-dark.webp">
-  <img src="assets/strength-light.webp" width="904" alt="The same two pieces of glass over branches and berries at five strengths. At 0 they are solid, at 0.25 frosted, at 0.5 a faint picture shows in a haze and is bent at the rim, and at 0.75 and 1 it grows sharp.">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/strength-dark.webp">
+    <img src="assets/strength-light.webp" width="100%" alt="The same two pieces of glass over branches and berries at five strengths. At 0 they are solid, at 0.25 frosted, at 0.5 a faint picture shows in a haze and is bent at the rim, and at 0.75 and 1 it grows sharp.">
+  </picture>
+</p>
 
 ## Material 3
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/schemes-dark.webp">
-  <img src="assets/schemes-light.webp" width="902" alt="One violet seed in six styles. Each tile is a page with round shapes in the colours of its scheme, a bar of glass with four symbols and a glass button in the accent. The styles are tonal spot, neutral, vibrant, expressive, content and monochrome.">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/schemes-dark.webp">
+    <img src="assets/schemes-light.webp" width="100%" alt="One violet seed in six styles. Each tile is a page with round shapes in the colours of its scheme, a bar of glass with four symbols and a glass button in the accent. The styles are tonal spot, neutral, vibrant, expressive, content and monochrome.">
+  </picture>
+</p>
 
 A scheme grows from a seed, a style and a level of contrast. Its roles are opaque colours for the
 page and tones for the glass above it:
@@ -279,29 +324,6 @@ test checks in 120 schemes. The rest of the module holds Material's published to
 | `MotionScheme` | the expressive and the standard springs |
 | `Elevation`, `state` | shadows, and layers for hover, focus and press on opaque surfaces |
 | `WindowClass` | what a layout does with its width: panes, how wide, and margins |
-
-## Motion
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/motion-dark.webp">
-  <img src="assets/motion-light.webp" width="904" alt="Five moments of one press. A round glass button grows longer, a second button swells out of its side, a neck joins the two for a moment, and they stand apart after half a second.">
-</picture>
-
-The app keeps one `bool` for each piece and passes it to `Piece::shown`. The `Stage` does the rest.
-It steps every spring once a frame without running the view again. Any motion can turn round half
-way, and carries its speed over.
-
-- `behind` lets a piece come out of another one, joined to it on the way.
-- `behind` with `opens` makes a menu: a drop leaves the button and spreads to a panel.
-- `behind` with `unrolls` and `stagger` sends out rows one after the other.
-- `quick` is for titles and messages, which must not be a scene of their own.
-
-While two pieces are one drop, the colour of one runs softly into that of the other, and the edge
-between them is there only once they part. The symbol on a button goes over into the next one: play
-into pause, and the plus of a `FabMenu` into its cross.
-
-Pressed glass grows, lights up from under the finger and leans after it. Its neighbours give way, and
-the light goes on into them. The marker of a row of choices can be taken along by hand.
 
 ## Accessibility
 
@@ -334,7 +356,9 @@ the light goes on into them. The marker of a row of choices can be taken along b
 `cargo run --release --example bench` measures what glass adds to a frame, scene by scene. Compare
 its numbers only with others from the same computer.
 
-## What it asks of an app
+## Good to know
+
+**For your app**
 
 - Pieces that can meet belong to one `Group`. Glass on glass has nothing left to show.
 - Send a piece away with `shown(false)` and keep writing it. One that is left out is gone at once.
@@ -343,7 +367,7 @@ its numbers only with others from the same computer.
 - Do not fade, blur or rotate a parent of a group. Rune then paints that parent on a surface of its
   own, with nothing behind the glass.
 
-## Known limits
+**Known limits**
 
 - Glass and what stands on it move together, one frame after the input that moves them.
 - A group shows at most 16 pieces as glass. Any more are painted opaque.
@@ -360,15 +384,12 @@ its numbers only with others from the same computer.
 - Mesa's software renderer compiles the glass anew for every size a window has had, and keeps about a
   tenth of a megabyte for each.
 
-## Checks
+## Contributing
 
-```sh
-scripts/check.sh
-```
-
-runs the formatter, the linter, the documentation and all tests. Many of the tests draw without a
-window and read the pixels back. [CONTRIBUTING.md](CONTRIBUTING.md) has more, and
-[CHANGELOG.md](CHANGELOG.md) says what is new.
+`scripts/check.sh` runs the formatter, the linter, the documentation and all tests. Many of the
+tests draw without a window and read the pixels back. [CONTRIBUTING.md](CONTRIBUTING.md) has more,
+and [CHANGELOG.md](CHANGELOG.md) says what is new. All pictures on this page are drawn by the crate
+itself, with `scripts/pictures.sh`.
 
 ## Sources and thanks
 
