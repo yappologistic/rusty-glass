@@ -7,8 +7,8 @@
 //! `o` an order to choose and `r` something longer to read, each in a dialog.
 //!
 //! Pictures without a window: `cargo run --example gallery -- --snap light.png --scene light
-//! --scale 2`. `--list-scenes` names the scenes. `phone` is made for `--size 412x860` and `banner`
-//! for `--size 1200x500`, and `sizes` shows every size of the buttons.
+//! --scale 2`. `--list-scenes` names the scenes. `phone` is made for `--size 412x860`,
+//! and `sizes` shows every size of the buttons.
 
 mod covers;
 mod icons;
@@ -43,7 +43,6 @@ const SEEDS: [(u32, &str); 5] = [
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     App,
-    Banner,
     Sizes,
     Sheet(Sheet),
 }
@@ -179,7 +178,6 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
             narrow(window, state, &scheme)
         }
         Page::App => wide(window, state, &scheme),
-        Page::Banner => banner(window, state, &scheme),
         Page::Sheet(sheet) => window.child(sheets::sheet(sheet, state, &scheme)),
         Page::Sizes => window.child(middle(parts::sizes(state, &scheme))),
     };
@@ -255,14 +253,6 @@ fn wide(window: El, state: &State, scheme: &Scheme) -> El {
         .child(end(EDGE, Some(EDGE), None, parts::more(state, scheme)).key("more place"))
 }
 
-/// For the head of a page: few things, and one quiet picture.
-fn banner(window: El, state: &State, scheme: &Scheme) -> El {
-    window
-        .child(across(Some(48.0), None, parts::spans(state, scheme)))
-        .child(middle(parts::transport(state, scheme)))
-        .child(across(None, Some(48.0), parts::tools(state, scheme)))
-}
-
 fn key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
     let Key::Text(text) = &event.key else {
         return false;
@@ -281,7 +271,7 @@ fn key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
         "l" => {
             state.wall = match state.wall {
                 Wall::Leaves => Wall::Covers,
-                Wall::Covers | Wall::Hills | Wall::Plain(_) => Wall::Leaves,
+                Wall::Covers | Wall::Plain(_) => Wall::Leaves,
             };
         }
         _ => return false,
@@ -293,11 +283,6 @@ fn key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
 fn hero(state: &mut State) {
     state.panel = true;
     state.told = true;
-}
-
-fn banner_scene(state: &mut State) {
-    state.page = Page::Banner;
-    state.wall = Wall::Hills;
 }
 
 /// Everything else that opens is open.
@@ -323,14 +308,9 @@ fn main() {
                 s.told = true;
                 s.dark = true;
             }),
-            ("banner", banner_scene),
-            ("banner-dark", |s| {
-                banner_scene(s);
-                s.dark = true;
-            }),
             ("sizes", |s| {
                 s.page = Page::Sizes;
-                s.wall = Wall::Hills;
+                s.wall = Wall::Covers;
             }),
             ("sizes-dark", |s| {
                 s.page = Page::Sizes;

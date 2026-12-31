@@ -40,7 +40,7 @@ fn view(player: &Player, cx: &mut Cx<Player>) -> El {
 
     // What stands before the glass in the view is what shows through it.
     let layer = || row().absolute(0.0, 0.0).w_full().h_full().center();
-    let disc = el().size(224.0, 224.0).radius(112.0);
+    let disc = el().size(136.0, 136.0).radius(68.0);
     el().w_full()
         .h_full()
         .fill(scheme.surface)

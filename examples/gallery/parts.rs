@@ -9,7 +9,7 @@ use rusty_glass::components::{
 use rusty_glass::material3::{Role, Scheme, type_scale};
 use rusty_glass::{Glass, Group};
 
-use crate::{Asks, Page, SEEDS, State, icons};
+use crate::{Asks, SEEDS, State, icons};
 
 const PLACES: [(&rune::Icon, &rune::Icon, &str); 4] = [
     (&icons::HOME_LINE, &icons::HOME, "Home"),
@@ -168,14 +168,11 @@ pub(crate) fn tools(state: &State, scheme: &Scheme) -> El {
             state.told = !state.told;
         },
     );
-    let mut bar = Toolbar::new(scheme, "tools", "Song")
+    let bar = Toolbar::new(scheme, "tools", "Song")
         .item(like)
         .item(rate)
-        .item(queue);
-    // At the head of a page there is nothing that cannot be used.
-    if state.page != Page::Banner {
-        bar = bar.item(album);
-    }
+        .item(queue)
+        .item(album);
     let bar = bar
         .child(|ground| {
             rune::row()

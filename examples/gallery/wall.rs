@@ -1,7 +1,5 @@
 //! What moves behind the glass.
 
-use std::cell::OnceCell;
-
 use rune::{Color, El, Pixels, ScrollSpec, SurfaceFit};
 
 use crate::{covers, leaves};
@@ -11,8 +9,6 @@ use crate::{covers, leaves};
 pub(crate) enum Wall {
     Covers,
     Leaves,
-    /// One quiet picture, as wide as the window.
-    Hills,
     Plain(f32),
 }
 
@@ -29,8 +25,6 @@ const ORDER: [usize; 20] = [
 pub(crate) struct Pictures {
     covers: Vec<Pixels>,
     leaves: Pixels,
-    /// Painted when it is first seen.
-    hills: OnceCell<Pixels>,
 }
 
 impl Pictures {
@@ -38,7 +32,6 @@ impl Pictures {
         Self {
             covers: covers::all(),
             leaves: leaves::picture(),
-            hills: OnceCell::new(),
         }
     }
 }
@@ -59,12 +52,6 @@ pub(crate) fn wall(wall: Wall, pictures: &Pictures, width: f32) -> El {
     match wall {
         Wall::Plain(v) => return area.fill(grey(v)),
         Wall::Leaves => return area.pixels_fit(&pictures.leaves, SurfaceFit::Fill),
-        Wall::Hills => {
-            let hills = pictures
-                .hills
-                .get_or_init(|| covers::paint(2, [2400, 1000]));
-            return area.pixels_fit(hills, SurfaceFit::Fill);
-        }
         Wall::Covers => {}
     }
     let columns = if width < 600.0 { 2 } else { 5 };
